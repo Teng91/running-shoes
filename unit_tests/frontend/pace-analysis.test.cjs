@@ -176,6 +176,28 @@ test('SPEC-119 the weekly plan lays out backend targets, actual distance and sta
   assert.equal(none.nodes['race-plan-table'].innerHTML, '');
 });
 
+test('SPEC-151 each week lists its runs and this week says how far each one is', async () => {
+  const runs = {
+    3: [{ kind: 'long', km: 13 }, { kind: 'race', km: 6 }, { kind: 'easy', km: 6 }, { kind: 'easy', km: 6 }],
+    5: [{ kind: 'event', km: 21.1 }, { kind: 'easy', km: 4.3 }, { kind: 'easy', km: 4.3 }, { kind: 'easy', km: 4.3 }],
+  };
+  const split = { ...plan, runs_per_week: 4, weeks: plan.weeks.map((week, index) => ({ ...week,
+    ...(index === 3 ? { km: 31, long_km: 13, quality_runs: { easy: 3, steady: 0, race: 1, fast: 0 } } : {}),
+    ...(runs[index] ? { runs: runs[index] } : {}) })) };
+  const { context, nodes } = racePrepContext({ race: { ...race, plan: split }, pace });
+  await context.renderPaceAnalysis();
+  const rows = nodes['race-plan-table'].innerHTML.split('</tr>').filter(row => row.includes('<tr'));
+  assert.match(rows[3], /<td class="numeric">13<\/td>\s*<td>長跑 13 · 比賽配速 6 · 輕鬆 6×2<\/td>/);
+  assert.match(rows[3], /輕鬆 0\/3<\/span>[\s\S]*比賽配速 0\/1<\/span>/, 'easy runs have a suggested count too');
+  assert.match(rows[5], /<td>比賽 21\.1 · 輕鬆 4\.3×3<\/td>/);
+  assert.match(rows[0], /<td class="numeric">7<\/td>\s*<td>—<\/td>/, 'a week without runs shows a dash');
+  const note = nodes['race-plan-note'].textContent;
+  assert.match(note, /還差 24\.5 km。本週建議跑 4 次：長跑 13 km、比賽配速 6 km（5:31–5:56）、輕鬆 6 km × 2。課表從/);
+  assert.match(note, /每週排 4 次（課表開始前 4 週平均每週跑的次數，3～6 次）：1 次長跑、1 次比賽配速跑，累積期跑量夠時再加 1 次更快或穩定的跑步，品質跑每次約週跑量 2 成，剩下的平分成輕鬆跑；比賽週是比賽加輕鬆跑。/);
+  assert.match(note, /長跑與輕鬆跑配速 6:26 以上；強度欄是「實際／建議」次數，長跑算輕鬆、比賽算比賽配速；每次有填時間的路跑/);
+  assert.doesNotMatch(note, /其餘輕鬆跑/);
+});
+
 test('SPEC-065 race prep shows the backend prediction, long-run gap and intensity mix', async () => {
   const { context, nodes, charts, reads } = racePrepContext({ race, pace });
   await context.renderPaceAnalysis();

@@ -29,6 +29,40 @@ function qualityText(week, zones, format) {
   return runs.length ? `強度建議：${runs.join('、')}，其餘輕鬆跑。` : '';
 }
 
+// SPEC-151: what each suggested run is called; quality runs use their zone's label.
+const RUN_KINDS = Object.freeze({ long: '長跑', easy: '輕鬆', event: '比賽' });
+const kmText = km => String(Number(km));
+
+// Consecutive runs of the same kind and distance, so three 6 km easy runs read as one group.
+function runGroups(week, zones) {
+  const groups = [];
+  for (const run of week.runs || []) {
+    const last = groups[groups.length - 1];
+    if (last && last.kind === run.kind && last.km === run.km) last.count += 1;
+    else groups.push({ kind: run.kind, km: run.km, count: 1 });
+  }
+  return groups.map(group => ({ ...group, zone: zones.find(zone => zone.key === group.kind),
+    label: RUN_KINDS[group.kind] || zones.find(zone => zone.key === group.kind)?.label || group.kind }));
+}
+
+// SPEC-151: the table's runs, e.g. 長跑 13 · 比賽配速 6 · 輕鬆 6×2.
+function runsCell(week, zones, format) {
+  const groups = runGroups(week, zones);
+  if (!groups.length) return '—';
+  return groups.map(group => format.esc(`${group.label} ${kmText(group.km)}${group.count > 1 ? `×${group.count}` : ''}`)).join(' · ');
+}
+
+// SPEC-151: this week's runs with their distances and the quality runs' pace ranges.
+function runsText(week, zones, format) {
+  const groups = runGroups(week, zones);
+  if (!groups.length) return qualityText(week, zones, format);
+  const parts = groups.map(group => {
+    const pace = group.zone && group.kind !== 'easy' ? `（${format.zoneRangeText(group.zone)}）` : '';
+    return `${group.label} ${kmText(group.km)} km${pace}${group.count > 1 ? ` × ${group.count}` : ''}`;
+  });
+  return `本週建議跑 ${week.runs.length} 次：${parts.join('、')}。`;
+}
+
 // SPEC-123/150: a week planned from what was actually run says which way it moved.
 const adjustedText = week => (week.adjusted ? '<small> · 已調降</small>' : week.raised ? '<small> · 已調升</small>' : '');
 
@@ -44,6 +78,7 @@ function weekRow(week, zones, format) {
       <td>${esc(phaseName(week.phase))}${adjustedText(week)}</td>
       <td class="numeric">${week.km}</td>
       <td class="numeric">${esc(longText)}</td>
+      <td>${runsCell(week, zones, format)}</td>
       <td class="numeric">${actual}</td>
       <td>${zoneText(week, zones, format)}</td>
       <td>${status ? `<span class="race-plan-status">${esc(status)}</span>` : ''}</td>
@@ -57,7 +92,7 @@ function currentText(plan, zones, format) {
   const done = Number(week.actual_km).toFixed(1);
   const progress = left > 0 ? `已跑 ${done} km，還差 ${left.toFixed(1)} km` : `已跑 ${done} km，達到建議跑量`;
   const long = week.phase === 'race' ? `比賽 ${Number(week.long_km).toFixed(1)} km` : `最長一次 ${week.long_km} km`;
-  return `本週是第 ${week.week} 週（${phaseName(week.phase)}）：建議 ${week.km} km、${long}，${progress}。${qualityText(week, zones, format)}`;
+  return `本週是第 ${week.week} 週（${phaseName(week.phase)}）：建議 ${week.km} km、${long}，${progress}。${runsText(week, zones, format)}`;
 }
 
 // SPEC-122: the backend says which plan length or weekly base would reach the long-run threshold.
@@ -69,6 +104,18 @@ function longText(plan) {
   return `依目前跑量，課表最長只排到 ${plan.longest_planned_km} km，不到比賽距離 75% 的 ${Number(plan.long_threshold_km).toFixed(1)} km；${advice}`;
 }
 
+// SPEC-124/151: how the week's runs and the intensity column are built; a plan without
+// `runs_per_week` (an older response) keeps the SPEC-124 wording.
+function scheduleText(plan, easyPace) {
+  const zones = '每次有填時間的路跑依平均配速歸到下方強度分布的區間。達到建議跑量與最長一次的 9 成算達成。';
+  if (!plan.runs_per_week) {
+    return `輕鬆跑配速 ${easyPace} 以上；強度欄是「實際／建議」次數：每週 1 次比賽配速跑，累積期跑量夠時再加 1 次更快或穩定的跑步，其餘輕鬆跑，比賽週只有比賽；${zones}`;
+  }
+  return `每週排 ${plan.runs_per_week} 次（課表開始前 4 週平均每週跑的次數，3～6 次）：1 次長跑、1 次比賽配速跑，`
+    + '累積期跑量夠時再加 1 次更快或穩定的跑步，品質跑每次約週跑量 2 成，剩下的平分成輕鬆跑；比賽週是比賽加輕鬆跑。'
+    + `長跑與輕鬆跑配速 ${easyPace} 以上；強度欄是「實際／建議」次數，長跑算輕鬆、比賽算比賽配速；${zones}`;
+}
+
 function noteText(race, format) {
   const { plan, zones } = race;
   const date = format.raceShortDate;
@@ -78,7 +125,7 @@ function noteText(race, format) {
     : `課表會從 ${date(plan.start_date)} 開始，共 ${plan.weeks_total} 週。`];
   const floor = plan.baseline_km < 15 ? '，不到 15 km 以 15 km 起算' : '';
   parts.push(`起點是 ${date(plan.baseline_start)}–${date(plan.baseline_end)} 平均每週 ${Number(plan.baseline_km).toFixed(1)} km${floor}，每週最多加 10%，每 4 週一次恢復週，最後減量進入比賽週。`);
-  parts.push(`輕鬆跑配速 ${format.paceClock(easy?.min_pace)} 以上；強度欄是「實際／建議」次數：每週 1 次比賽配速跑，累積期跑量夠時再加 1 次更快或穩定的跑步，其餘輕鬆跑，比賽週只有比賽；每次有填時間的路跑依平均配速歸到下方強度分布的區間。達到建議跑量與最長一次的 9 成算達成。`);
+  parts.push(scheduleText(plan, format.paceClock(easy?.min_pace)));
   if (!plan.weeks_chosen) {
     parts.push(`課表週數沿用${format.raceDistanceName(race.goal.distance_km)}預設的 ${plan.default_weeks} 週；按「調整比賽」可以改成 4～24 週，例如從本週開始的 ${Math.max(4, plan.weeks_until_race)} 週。`);
   }

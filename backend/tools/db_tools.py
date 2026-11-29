@@ -182,7 +182,9 @@ def race_training_plan(db: Session, user_id: int) -> str:
             "plan.weeks": "每週課表：km 是建議週跑量、long_km 是建議最長一次、zone_runs 是該週有填時間的路跑落在各強度區間（zones）的次數；"
                           "phase 為 build（累積）、recovery（恢復週）、peak（高峰）、taper（減量）、race（比賽週）",
             "plan.weeks.status": "done 達成、partial 部分完成、missed 未達、current 本週進行中、upcoming 未開始",
-            "plan.weeks.quality_runs": "該週建議在各強度區間（zones）跑幾次，其餘都是輕鬆跑；與 zone_runs 的實際次數對照",
+            "plan.weeks.quality_runs": "該週建議在各強度區間（zones）跑幾次，由 runs 加總（長跑算 easy、比賽算 race）；與 zone_runs 的實際次數對照",
+            "plan.weeks.runs": "該週建議的每一次跑步與距離（km）：kind 為 long（長跑，輕鬆配速）、race（比賽配速）、steady（穩定）、fast（更快）、easy（輕鬆）、event（比賽本身）；不指定哪一天",
+            "plan.runs_per_week": "每週建議跑幾次：課表開始前 4 週平均每週跑的次數，限制在 3～6 次",
             "plan.weeks.adjusted": "true 代表前兩週不到建議跑量的 6 成，這週起改從實際跑量重新累積；已開始的週不會再變，之後的週跟著調整",
             "plan.weeks.raised": "true 代表前兩週都比建議多跑 1 成以上，這週起改從實際跑量往上排（最長一次不跟著加）；已開始的週不會再變，之後的週跟著調整",
             "plan.baseline_km": "課表開始前 4 週的平均週跑量，課表由此每週最多增加 10%",
