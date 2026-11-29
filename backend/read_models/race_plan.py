@@ -12,9 +12,11 @@ same data always gives the same plan and past weeks never move:
   plan tapers into race week. The long run grows the same way, is at most half the week, and
   the last full long run ends at least two weeks before the race (as race readiness asks).
   A long run that already exceeds the distance's usual peak is kept, never cut (SPEC-122).
-- A build week whose two previous weeks reached less than 60% of their distance starts again
-  from what was actually run, and the weeks after it grow from there; weeks that already
-  started keep their targets, so only the weeks ahead move (SPEC-123).
+- A week whose two previous weeks reached less than 60% of their distance starts again from
+  what was actually run (SPEC-123); when both of them ran at least 10% more than planned, it
+  continues from the runner's real volume instead (SPEC-150). The weeks after it grow from
+  there, taper and race week included, and weeks that already started keep their targets, so
+  only the weeks ahead move. The long run is only ever lowered this way, never raised.
 - Every week suggests how many runs to do in each intensity zone (SPEC-124): build weeks one
   race-pace run plus one faster (5K/10K) or steady (half/full) run, a single race-pace run in
   light weeks and below 25 km, nothing extra in race week; the rest is easy running.
@@ -48,7 +50,8 @@ BASELINE_WEEKS = 4
 MIN_BASE_KM = 15
 MIN_LONG_KM = 5
 WEEKLY_GROWTH = 1.10
-# Peak volume is at most 50% above the baseline, however long the plan is.
+# Peak volume is at most 50% above the baseline, however long the plan is, unless the runner
+# already runs more (SPEC-150).
 MAX_PEAK_GROWTH = 1.5
 RECOVERY_EVERY = 4
 RECOVERY_SHARE = 0.8
@@ -57,8 +60,10 @@ RACE_WEEK_EASY_SHARE = 0.3
 # A week counts as done at 90% of its distance and long run, as partly done at 60%.
 DONE_SHARE = 0.9
 PARTIAL_SHARE = 0.6
-# A build week looks back at this many finished weeks before it adapts (SPEC-123).
+# A week looks back at this many finished weeks before it adapts (SPEC-123).
 ADAPT_WEEKS = 2
+# Both finished weeks ran at least this share of their target: plan from the real volume (SPEC-150).
+RAISE_SHARE = 1.1
 
 
 # Weeks below this distance get a single quality run (SPEC-124).
@@ -110,21 +115,31 @@ def _monday(day: date) -> date:
     return day - timedelta(days=day.weekday())
 
 
-def _adapted(weeks: list[dict], recent: list[tuple[float, float]], volume: float, long: float) -> tuple[float, float] | None:
-    """Lower volume and long run to what was run when the last finished weeks fell short (SPEC-123)."""
+def _adapted(weeks: list[dict], recent: list[tuple[float, float]], volume: float,
+             long: float) -> tuple[str, float, float] | None:
+    """Move the volume to what the last finished weeks actually ran, or None to keep the plan.
+
+    Weeks that fell short lower volume and long run to what was run (SPEC-123). Weeks that both
+    ran at least 10% more raise the volume by the smaller of the two overshoots, so the plan never
+    asks for more than was already run twice; the long run keeps its own growth (SPEC-150).
+    """
+    planned = weeks[-ADAPT_WEEKS:]
     actual = sum(km for km, _ in recent)
-    if actual >= sum(week["km"] for week in weeks[-ADAPT_WEEKS:]) * PARTIAL_SHARE:
-        return None
-    volume = min(volume, max(MIN_BASE_KM, actual / ADAPT_WEEKS))
-    longest = max(MIN_LONG_KM, max(longest for _, longest in recent))
-    return volume, min(long, longest, volume * LONG_RUN_MAX_SHARE)
+    if actual < sum(week["km"] for week in planned) * PARTIAL_SHARE:
+        volume = min(volume, max(MIN_BASE_KM, actual / ADAPT_WEEKS))
+        longest = max(MIN_LONG_KM, max(longest for _, longest in recent))
+        return "lowered", volume, min(long, longest, volume * LONG_RUN_MAX_SHARE)
+    overshoot = min(km / max(week["km"], 1) for (km, _), week in zip(recent, planned, strict=True))
+    if overshoot >= RAISE_SHARE:
+        return "raised", volume * overshoot, long
+    return None
 
 
 def _planned_weeks(profile: Profile, total: int, base: float, long_base: float, distance: float,
                    finished: list[tuple[float, float]] | None = None) -> list[dict]:
     """Weekly targets; `finished` holds the (distance, longest run) of plan weeks that have ended.
 
-    A build week decides on its Monday from finished weeks only, so a started week never moves.
+    Every week decides on its Monday from finished weeks only, so a started week never moves.
     """
     finished = finished or []
     # Taper and race week follow the highest volume the plan reaches, so a short plan never
@@ -135,33 +150,55 @@ def _planned_weeks(profile: Profile, total: int, base: float, long_base: float, 
     build_count = total - len(profile.taper) - 1
     weeks: list[dict] = []
     volume, long = base, long_base
-    # Weeks judged after an adjustment are both planned from it, so one shortfall lowers once.
+    # Weeks judged after an adjustment are both planned from it, so one change counts once.
     next_check = ADAPT_WEEKS
-    for index in range(build_count):
-        recovery = index % RECOVERY_EVERY == RECOVERY_EVERY - 1 and index != build_count - 1
+    for index in range(total):
         adapted = None
         if next_check <= index <= len(finished):
             adapted = _adapted(weeks, finished[index - ADAPT_WEEKS:index], volume, long)
+        kind = adapted[0] if adapted else None
         if adapted:
-            volume, long = adapted
+            _, volume, long = adapted
+            # A raised volume is kept: later weeks never plan below what was already run.
+            peak = max(peak, volume)
             next_check = index + ADAPT_WEEKS
-        if recovery:
-            week_km, long_km = volume * RECOVERY_SHARE, long * RECOVERY_SHARE
+        if index < build_count:
+            recovery = index % RECOVERY_EVERY == RECOVERY_EVERY - 1 and index != build_count - 1
+            if index and not recovery:
+                volume, long = _grown(volume, long, peak, long_peak, kind)
+            week = _build_week(volume, long, recovery)
         else:
-            if index and not adapted:
-                volume = min(peak, volume * WEEKLY_GROWTH)
-                long = min(long_peak, max(long * WEEKLY_GROWTH, long + 1))
-            long = min(long, volume * LONG_RUN_MAX_SHARE) if index else long
-            week_km, long_km = volume, long
-        weeks.append({"phase": "recovery" if recovery else "build", "km": _km(week_km), "long_km": _km(long_km),
-                      "adjusted": adapted is not None})
-    if weeks and weeks[-1]["phase"] == "build":
-        weeks[-1]["phase"] = "peak"
-    for share in profile.taper:
-        weeks.append({"phase": "taper", "km": _km(volume * share), "long_km": _km(long * share), "adjusted": False})
-    weeks.append({"phase": "race", "km": _km(volume * RACE_WEEK_EASY_SHARE + distance),
-                  "long_km": round_metric(distance, 1), "adjusted": False})
+            week = _closing_week(profile, index - build_count, volume, long, distance)
+        weeks.append({**week, "adjusted": kind == "lowered", "raised": kind == "raised"})
+    if build_count and weeks[build_count - 1]["phase"] == "build":
+        weeks[build_count - 1]["phase"] = "peak"
     return weeks
+
+
+def _grown(volume: float, long: float, peak: float, long_peak: float, kind: str | None) -> tuple[float, float]:
+    """A build week's volume and long run: 10% more each, except what the week just adapted.
+
+    A lowered week keeps both (SPEC-123); a raised week keeps its volume, but its long run
+    still grows by its own rule (SPEC-150). The long run is never more than half the week.
+    """
+    if kind is None:
+        volume = min(peak, volume * WEEKLY_GROWTH)
+    if kind != "lowered":
+        long = min(long_peak, max(long * WEEKLY_GROWTH, long + 1))
+    return volume, min(long, volume * LONG_RUN_MAX_SHARE)
+
+
+def _build_week(volume: float, long: float, recovery: bool) -> dict:
+    share = RECOVERY_SHARE if recovery else 1
+    return {"phase": "recovery" if recovery else "build", "km": _km(volume * share), "long_km": _km(long * share)}
+
+
+def _closing_week(profile: Profile, offset: int, volume: float, long: float, distance: float) -> dict:
+    """A taper week (by its offset after the build) or race week, scaled from the volume reached."""
+    if offset < len(profile.taper):
+        share = profile.taper[offset]
+        return {"phase": "taper", "km": _km(volume * share), "long_km": _km(long * share)}
+    return {"phase": "race", "km": _km(volume * RACE_WEEK_EASY_SHARE + distance), "long_km": round_metric(distance, 1)}
 
 
 def _longest_planned(weeks: list[dict]) -> float:

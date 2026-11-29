@@ -29,6 +29,9 @@ function qualityText(week, zones, format) {
   return runs.length ? `強度建議：${runs.join('、')}，其餘輕鬆跑。` : '';
 }
 
+// SPEC-123/150: a week planned from what was actually run says which way it moved.
+const adjustedText = week => (week.adjusted ? '<small> · 已調降</small>' : week.raised ? '<small> · 已調升</small>' : '');
+
 function weekRow(week, zones, format) {
   const { esc } = format;
   const started = week.status !== 'upcoming';
@@ -38,7 +41,7 @@ function weekRow(week, zones, format) {
   return `<tr class="race-plan-${esc(week.status)}${week.phase === 'recovery' || week.phase === 'taper' ? ' race-plan-light' : ''}">
       <td>第 ${week.week} 週</td>
       <td>${esc(format.raceShortDate(week.week_start))}</td>
-      <td>${esc(phaseName(week.phase))}${week.adjusted ? '<small> · 已調降</small>' : ''}</td>
+      <td>${esc(phaseName(week.phase))}${adjustedText(week)}</td>
       <td class="numeric">${week.km}</td>
       <td class="numeric">${esc(longText)}</td>
       <td class="numeric">${actual}</td>
@@ -83,6 +86,11 @@ function noteText(race, format) {
   if (adjusted) {
     // SPEC-123: a shortfall lowers the weeks ahead; started weeks keep their targets.
     parts.push(`前兩週不到建議跑量的 6 成，第 ${adjusted.week} 週起改從實際跑量重新累積，之後的週跟著調整，已開始的週不變。`);
+  }
+  const raised = plan.weeks.filter(week => week.raised).pop();
+  if (raised) {
+    // SPEC-150: two weeks both 10% over their target raise the weeks ahead to what was run.
+    parts.push(`前兩週都比建議多跑 1 成以上，第 ${raised.week} 週起改從實際跑量往上排，之後的週跟著調整，最長一次照原本慢慢加，已開始的週不變。`);
   }
   if (plan.long_below_threshold) parts.push(longText(plan));
   return parts.join('');

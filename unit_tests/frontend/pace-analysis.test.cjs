@@ -147,6 +147,17 @@ test('SPEC-119 the weekly plan lays out backend targets, actual distance and sta
   assert.match(adaptedRows[3], /恢復週<small> · 已調降<\/small>/);
   assert.doesNotMatch(adaptedRows[2], /已調降/);
   assert.match(adapted.nodes['race-plan-note'].textContent, /前兩週不到建議跑量的 6 成，第 4 週起改從實際跑量重新累積，之後的週跟著調整，已開始的週不變。/);
+  assert.doesNotMatch(adapted.nodes['race-plan-note'].textContent, /往上排/);
+
+  // SPEC-150: a raised week is marked and the note says the weeks ahead follow the extra volume.
+  const extra = { ...plan, weeks: plan.weeks.map(week => ({ ...week, raised: week.week === 5 })) };
+  const raised = racePrepContext({ race: { ...race, plan: extra }, pace });
+  await raised.context.renderPaceAnalysis();
+  const raisedRows = raised.nodes['race-plan-table'].innerHTML.split('</tr>');
+  assert.match(raisedRows[4], /減量<small> · 已調升<\/small>/);
+  assert.doesNotMatch(raised.nodes['race-plan-table'].innerHTML, /已調降/);
+  assert.match(raised.nodes['race-plan-note'].textContent,
+    /前兩週都比建議多跑 1 成以上，第 5 週起改從實際跑量往上排，之後的週跟著調整，最長一次照原本慢慢加，已開始的週不變。/);
 
   // A goal saved before plan lengths existed keeps the default and says how to change it.
   const legacy = racePrepContext({ race: { ...race, plan: { ...plan, weeks_chosen: false } }, pace });
