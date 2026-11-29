@@ -1,8 +1,10 @@
 # SPEC-078: a daily encrypted copy of the production database outside Fly.
 #
 # The repository is public, so its artifacts and logs are visible to any signed-in
-# GitHub user. Only an AES-256 archive encrypted with the BACKUP_PASSPHRASE secret is
-# uploaded; the job refuses to run without it, and logs never print account data.
+# GitHub user. SPEC-148: only an age archive encrypted to the BACKUP_AGE_RECIPIENT public
+# key (a repository variable) is uploaded. The runner never holds a key that decrypts it,
+# so neither a leaked secret nor an edited workflow can open an artifact. The job refuses
+# to run without the key, and logs never print account data.
 name: offsite-backup
 
 on:
@@ -20,21 +22,23 @@ concurrency:
 jobs:
   backup:
     runs-on: ubuntu-latest
+    # SPEC-148: FLY_API_TOKEN is a secret of the production environment, which only main may use.
+    environment: production
     timeout-minutes: 20
     env:
       FLY_APP: running-shoes
     steps:
-      - name: Require the encryption passphrase and the Fly token
+      - name: Require the backup public key and the Fly token
         env:
-          BACKUP_PASSPHRASE: ${{ secrets.BACKUP_PASSPHRASE }}
+          BACKUP_AGE_RECIPIENT: ${{ vars.BACKUP_AGE_RECIPIENT }}
           FLY_API_TOKEN: ${{ secrets.FLY_API_TOKEN }}
         run: |
-          if [ "${#BACKUP_PASSPHRASE}" -lt 20 ]; then
-            echo "::error::BACKUP_PASSPHRASE is missing or shorter than 20 characters; refusing to create a backup that could be uploaded unencrypted"
+          if ! [[ "$BACKUP_AGE_RECIPIENT" =~ ^age1[ac-hj-np-z02-9]{58}$ ]]; then
+            echo "::error::Variable BACKUP_AGE_RECIPIENT is missing or not an age public key (age1...); refusing to create a backup that could be uploaded unencrypted"
             exit 1
           fi
           if [ -z "$FLY_API_TOKEN" ]; then
-            echo "::error::FLY_API_TOKEN is not set"
+            echo "::error::Secret FLY_API_TOKEN of the production environment is not set"
             exit 1
           fi
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -44,6 +48,12 @@ jobs:
         with:
           python-version: "3.13"
       - uses: superfly/flyctl-actions/setup-flyctl@ed8efb33836e8b2096c7fd3ba1c8afe303ebbff1 # 1.6
+      - name: Install age
+        # Ubuntu's signed package; installed before any step that holds the Fly token.
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq --no-install-recommends age
+          age --version
       - name: Wake the production machine
         run: |
           for attempt in $(seq 1 12); do
@@ -57,29 +67,37 @@ jobs:
         # RUNNER_TEMP is outside the checkout, as offsite_backup.py requires. Its output
         # names only the snapshot file, never account data.
         run: python scripts/offsite_backup.py --app "$FLY_APP" --output-dir "$RUNNER_TEMP/offsite"
-      - name: Encrypt the snapshot and delete the plain copy
+      - name: Encrypt the snapshot to the public key and delete the plain copy
         env:
-          BACKUP_PASSPHRASE: ${{ secrets.BACKUP_PASSPHRASE }}
+          BACKUP_AGE_RECIPIENT: ${{ vars.BACKUP_AGE_RECIPIENT }}
         run: |
           set -euo pipefail
           snapshot_dir=$(find "$RUNNER_TEMP/offsite" -mindepth 1 -maxdepth 1 -type d -name "$FLY_APP-*" | head -n 1)
           test -n "$snapshot_dir"
-          archive="$RUNNER_TEMP/upload/$FLY_APP-$(date -u +%Y%m%dT%H%M%SZ).tar.gz.enc"
+          plain="$RUNNER_TEMP/snapshot.tar.gz"
+          trap 'rm -rf "$RUNNER_TEMP/offsite" "$plain"' EXIT
+          archive="$RUNNER_TEMP/upload/$FLY_APP-$(date -u +%Y%m%dT%H%M%SZ).tar.gz.age"
           mkdir -p "$RUNNER_TEMP/upload"
-          tar -C "$snapshot_dir" -czf - . \
-            | openssl enc -aes-256-cbc -salt -pbkdf2 -iter 600000 -pass env:BACKUP_PASSPHRASE -out "$archive"
-          rm -rf "$RUNNER_TEMP/offsite"
-          # Prove the archive decrypts to the database, checksum and manifest before uploading it.
-          # Read the whole listing first: `grep -q` would exit early and break tar's pipe under pipefail.
-          listing=$(openssl enc -d -aes-256-cbc -pbkdf2 -iter 600000 -pass env:BACKUP_PASSPHRASE -in "$archive" | tar -tzf -)
+          tar -C "$snapshot_dir" -czf "$plain" .
+          # The runner cannot decrypt the archive, so prove the database, checksum and manifest
+          # are in it before encrypting. Read the whole listing first: `grep -q` would exit early
+          # and break tar's pipe under pipefail.
+          listing=$(tar -tzf "$plain")
           for part in '\.db$' '\.db\.sha256$' 'manifest\.json$'; do
-            grep -Eq "$part" <<< "$listing" || { echo "::error::encrypted archive is missing $part"; exit 1; }
+            grep -Eq "$part" <<< "$listing" || { echo "::error::snapshot archive is missing $part"; exit 1; }
           done
+          age --encrypt --recipient "$BACKUP_AGE_RECIPIENT" --output "$archive" "$plain"
+          # Only an age file may leave the runner: its first line is the format's header.
+          if [ "$(head -n 1 "$archive")" != "age-encryption.org/v1" ]; then
+            rm -f "$archive"
+            echo "::error::the archive is not age-encrypted"
+            exit 1
+          fi
           echo "Encrypted archive ready: $(basename "$archive") ($(stat -c %s "$archive") bytes)"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: encrypted-database-${{ github.run_id }}
-          path: ${{ runner.temp }}/upload/*.tar.gz.enc
+          path: ${{ runner.temp }}/upload/*.tar.gz.age
           if-no-files-found: error
           retention-days: 30
           compression-level: 0
