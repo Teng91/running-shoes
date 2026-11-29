@@ -3,10 +3,13 @@
 import json
 import os
 import re
+import shutil
 import subprocess
 import sys
 import textwrap
 from pathlib import Path
+
+import pytest
 
 ROOT = Path(__file__).resolve().parents[1]
 WORKFLOW = (ROOT / ".github" / "workflows" / "verify.yml").read_text(encoding="utf-8").replace("\r\n", "\n")
@@ -189,23 +192,87 @@ def test_daily_offsite_backup_uploads_only_an_encrypted_archive():
     assert "workflow_dispatch:" in code
     assert re.search(r"^permissions:\n  contents: read$", code, re.M) and "contents: write" not in code
     steps = code.split("    steps:\n", 1)[1]
-    # The passphrase check is the first step, before any data leaves Fly.
-    assert steps.index("BACKUP_PASSPHRASE}\" -lt 20") < steps.index("offsite_backup.py")
+    # SPEC-148: the public-key check is the first step, before any data leaves Fly.
+    recipient = r'[[ "$BACKUP_AGE_RECIPIENT" =~ ^age1[ac-hj-np-z02-9]{58}$ ]]'
+    assert steps.index(recipient) < steps.index("offsite_backup.py")
     assert "exit 1" in steps.split("- uses: actions/checkout", 1)[0]
-    assert "openssl enc -aes-256-cbc -salt -pbkdf2 -iter 600000 -pass env:BACKUP_PASSPHRASE" in steps
-    assert 'rm -rf "$RUNNER_TEMP/offsite"' in steps
+    # The runner gets only the public key; nothing in the workflow can decrypt an artifact.
+    assert steps.count("BACKUP_AGE_RECIPIENT: ${{ vars.BACKUP_AGE_RECIPIENT }}") == 2
+    for decrypting in ("BACKUP_PASSPHRASE", "openssl enc", "age --decrypt", "age -d", "--identity", "AGE-SECRET-KEY"):
+        assert decrypting not in OFFSITE, decrypting
+    assert 'age --encrypt --recipient "$BACKUP_AGE_RECIPIENT" --output "$archive" "$plain"' in steps
+    assert steps.index("sudo apt-get install -y -qq --no-install-recommends age") < steps.index("offsite_backup.py")
+    assert """trap 'rm -rf "$RUNNER_TEMP/offsite" "$plain"' EXIT""" in steps
     upload = steps.split("actions/upload-artifact", 1)[1]
-    assert "path: ${{ runner.temp }}/upload/*.tar.gz.enc" in upload
+    assert "path: ${{ runner.temp }}/upload/*.tar.gz.age" in upload
     assert "retention-days: 30" in upload and "if-no-files-found: error" in upload
-    assert steps.index("openssl enc -d") < steps.index("actions/upload-artifact"), "decrypt check before upload"
+    assert steps.index('listing=$(tar -tzf "$plain")') < steps.index("age --encrypt"), "contents checked first"
+    assert steps.index('!= "age-encryption.org/v1"') < steps.index("actions/upload-artifact"), "format checked"
     assert '--output-dir "$RUNNER_TEMP/offsite"' in steps, "plain snapshots stay outside the checkout"
     assert "persist-credentials: false" in steps
     # SPEC-078 (v4.20.4): grep -q must not close tar's pipe early under pipefail.
-    assert "tar -tzf - | grep -Eq" not in steps and 'listing=$(openssl enc -d' in steps
-    for part in (r"\.db$", r"manifest\.json$"):
+    assert "tar -tzf - | grep -Eq" not in steps
+    for part in (r"\.db$", r"\.db\.sha256$", r"manifest\.json$"):
         assert part in steps, part
     for leak in ("cat ", "sqlite3", "row_counts", "set -x"):
         assert leak not in steps, leak
+
+
+def _encrypt_step_script() -> str:
+    step = OFFSITE.split("      - name: Encrypt the snapshot to the public key and delete the plain copy\n", 1)[1]
+    body = step.split("        run: |\n", 1)[1].split("\n      - uses: actions/upload-artifact", 1)[0]
+    return textwrap.dedent(body)
+
+
+@pytest.mark.skipif(os.name != "posix" or shutil.which("bash") is None, reason="runs the workflow's bash step")
+@pytest.mark.parametrize("case", ["complete", "missing_manifest", "unencrypted_output"])
+def test_offsite_encrypt_step_uploads_only_an_age_file_and_removes_the_plain_copy(tmp_path, case):
+    """SPEC-148: the runner cannot decrypt, so the step proves the contents before and the format after."""
+    runner_temp = tmp_path / "runner"
+    snapshot = runner_temp / "offsite" / "running-shoes-20261129T000000Z"
+    snapshot.mkdir(parents=True)
+    names = ["shoes.db", "shoes.db.sha256"] + ([] if case == "missing_manifest" else ["manifest.json"])
+    for name in names:
+        (snapshot / name).write_text("synthetic", encoding="utf-8")
+    fake_bin = tmp_path / "bin"
+    fake_bin.mkdir()
+    header = "not-age" if case == "unencrypted_output" else "age-encryption.org/v1"
+    fake_age = fake_bin / "age"
+    # Stands in for `age --encrypt --recipient R --output OUT IN`: the header line, then the input.
+    fake_age.write_text(f'#!/bin/sh\nprintf "%s\\n" "{header}" > "$5"\ncat "$6" >> "$5"\n', encoding="utf-8")
+    fake_age.chmod(0o755)
+    result = subprocess.run(
+        ["bash", "-c", _encrypt_step_script()],
+        env={**os.environ, "PATH": f"{fake_bin}{os.pathsep}{os.environ['PATH']}", "RUNNER_TEMP": str(runner_temp),
+             "FLY_APP": "running-shoes", "BACKUP_AGE_RECIPIENT": "age1" + "q" * 58},
+        capture_output=True, text=True, check=False)
+    archives = list((runner_temp / "upload").glob("*.tar.gz.age"))
+    assert not (runner_temp / "offsite").exists() and not (runner_temp / "snapshot.tar.gz").exists()
+    if case == "complete":
+        assert result.returncode == 0, result.stderr
+        assert len(archives) == 1 and archives[0].read_bytes().startswith(b"age-encryption.org/v1\n")
+        assert "Encrypted archive ready: running-shoes-" in result.stdout
+    elif case == "missing_manifest":
+        assert result.returncode != 0 and "missing manifest" in result.stdout and archives == []
+    else:
+        assert result.returncode != 0 and "not age-encrypted" in result.stdout and archives == []
+
+
+def test_fly_token_jobs_run_in_the_production_environment():
+    """SPEC-148: FLY_API_TOKEN is a secret of the production environment, which only main may use.
+
+    Every job that reads it names the environment and no other job does, so a test or browser
+    job never runs with production's secrets.
+    """
+    offsite = "\n".join(line for line in OFFSITE.splitlines() if not line.lstrip().startswith("#"))
+    backup, keepalive = offsite.split("\n  backup:\n", 1)[1].split("\n  keep-schedules-enabled:\n", 1)
+    blocks = {**jobs(), "offsite-backup": backup, "keep-schedules-enabled": keepalive}
+    holders = {name for name, block in blocks.items() if "secrets.FLY_API_TOKEN" in block}
+    assert holders == {"deploy", "rollback", "offsite-backup"}
+    production = re.compile(r"^    environment:(?: production|\n      name: production\n      url: \S+)$", re.M)
+    for name, block in blocks.items():
+        assert bool(production.search(block)) == (name in holders), name
+        assert ("environment:" in block) == (name in holders), name
 
 
 def test_offsite_backup_keeps_every_scheduled_workflow_enabled():
@@ -278,3 +345,13 @@ def test_ci_lint_and_lock_files_target_the_image_python_version():
     compiles = re.findall(r"uv pip compile .*?--python-version (\S+) .*requirements(?:-dev)?\.in",
                           (ROOT / "README.md").read_text(encoding="utf-8"))
     assert len(compiles) == 2 and set(compiles) == {version}
+
+
+def test_security_policy_offers_private_reporting():
+    """SPEC-148: a public repository tells reporters how to disclose privately and what not to test."""
+    policy = (ROOT / "SECURITY.md").read_text(encoding="utf-8")
+    assert "https://github.com/Teng91/running-shoes/security/advisories/new" in policy
+    assert "## 支援的版本" in policy and "## 測試規範" in policy and "## 範圍" in policy
+    assert "不要" in policy.split("## 回報漏洞", 1)[1].split("##", 1)[0], "public issues are ruled out"
+    assert not re.search(r"[\w.+-]+@[\w-]+\.[\w.]+", policy), "no personal address in a public file"
+    assert "[SECURITY.md](SECURITY.md)" in (ROOT / "README.md").read_text(encoding="utf-8")

@@ -7,6 +7,7 @@ Python 3.13 · FastAPI · SQLAlchemy · SQLite · 原生 JavaScript（不需要�
 - 線上網址：https://running-shoes.fly.dev （邀請制註冊：向管理員索取邀請碼；每個帳號的資料完全隔離）
 - 版本紀錄：[`CHANGELOG.md`](CHANGELOG.md)、相容性與回滾細節 [`docs/release-notes.md`](docs/release-notes.md)
 - 授權：[MIT](LICENSE)；內建的 Chart.js 與 marked 也是 MIT，授權全文在 `frontend/vendor/`
+- 資安回報：請依 [SECURITY.md](SECURITY.md) 用 GitHub 私下回報，不要開公開 issue
 - 設計文件：[`docs/architecture.md`](docs/architecture.md)（SDD）、[`docs/testing-strategy.md`](docs/testing-strategy.md)、[`docs/specs/`](docs/specs/)（每個功能一份規格）、[`docs/adr/`](docs/adr/)
 
 ---
@@ -55,8 +56,8 @@ Python 3.13 · FastAPI · SQLAlchemy · SQLite · 原生 JavaScript（不需要�
 | 項目 | 數量 |
 | --- | --- |
 | 正式版本 | 2026-06 開始，目前 v5.5；每個版本都有 tag 與 GitHub Release |
-| 自動化測試 | Python 882 項、前端 Node 回歸 286 項、40 組版面設定（WebKit／Chromium × 亮暗 × 10 種尺寸）、真實 CRUD E2E 與 PWA 升級／離線測試 |
-| 功能規格 | 146 份 SPEC，每份含 Goals、帳號隔離、migration／rollback 與 AC 追蹤 |
+| 自動化測試 | Python 887 項、前端 Node 回歸 286 項、40 組版面設定（WebKit／Chromium × 亮暗 × 10 種尺寸）、真實 CRUD E2E 與 PWA 升級／離線測試 |
+| 功能規格 | 147 份 SPEC，每份含 Goals、帳號隔離、migration／rollback 與 AC 追蹤 |
 | API | 69 個端點，與 `unit_tests/api_contract.json` 及下方 API 表自動比對 |
 | 資料庫 | SQLite schema 15，每一版都有守衛的回滾腳本 |
 | 部署 | Fly.io 1 台 256MB 機器＋加密 volume，閒置自動休眠 |
@@ -173,12 +174,13 @@ flowchart LR
 | 陌生人註冊、帳號被接管 | 預設邀請制註冊，伺服器只存邀請碼雜湊，沒有有效邀請碼時試不出哪些名稱已被使用；邀請碼不能註冊管理員名稱，管理員帳號也不能刪除（權限跟著名稱走）；帳號名稱不分大小寫；改密碼、email 重設或管理員臨時密碼都讓所有舊 token 失效，綁定 email 的帳號會收到通知信；token 綁定帳號本身，帳號刪除後同名重新註冊，舊 token 也進不去；可以一鍵登出所有裝置 |
 | 忘記密碼流程被濫用 | 驗證碼 6 位數、10 分鐘、每組最多試 5 次（比對前就計入），每個帳號每天最多試 10 次，只存 HMAC；不論帳號是否存在都回同樣結果；每 IP／帳號／全站都有寄送上限；寄信的 STARTTLS 驗證 Gmail 憑證 |
 | 大量請求灌爆服務 | 每個來源位址每分鐘 600 次 API 上限（記憶體計數，不寫資料庫），Fly 另設同時請求上限；每個 `/api/` 請求在解析前限制 1 MB（Strava 與備份上傳各有自己的上限），超過直接回 413（SPEC-142） |
-| 資料遺失 | 每次部署前在 volume 快照；每天把正式資料庫加密（AES-256）後存到 GitHub artifact，保留 30 天 |
+| 資料遺失 | 每次部署前在 volume 快照；每天把正式資料庫以公鑰（age）加密後存到 GitHub artifact，保留 30 天；CI 只有公鑰，解不開自己上傳的備份 |
 | 偷換模型、燒付費額度 | 後端只接受當日免費 tools 模型清單內的模型 ID，前端傳任意 ID 也不會使用伺服器金鑰 |
 | 提示注入 | 搜尋結果以不可信的 tool 結果傳入、限制長度並過濾網址；私人資料只來自資料庫工具 |
 | 憑證外流 | JSON 備份不含密碼雜湊或 token；改密碼後舊 token 立即失效；log 只記 metadata，不記內容或密碼 |
 | 上傳攻擊 | Strava CSV 與備份上傳在 multipart 解析前就限制大小，CSV 逐列解析並限制列數 |
-| CI 被植入惡意程式 | 外部 GitHub Actions 全部釘選到 commit SHA，Dependabot 每月更新；Fly 金鑰與備份通行碼只給部署與異地備份的 job，測試 job 拿不到任何 secret |
+| CI 被植入惡意程式 | 外部 GitHub Actions 全部釘選到 commit SHA（repo 設定強制），Dependabot 每月更新；Fly 金鑰是只有 `main` 能用的 `production` environment secret，分支上改過的 workflow 也讀不到；測試 job 拿不到任何 secret |
+| 漏洞回報 | 依 [SECURITY.md](SECURITY.md) 用 GitHub 的 private vulnerability reporting 私下回報 |
 
 ---
 
@@ -197,7 +199,7 @@ flowchart LR
 
 ## 品質：測試與規格
 
-- **Python 882 項**：API、交易與並行、migration 與回滾、備份往返、帳號隔離、Agent 規劃與工具（外部 LLM 與搜尋一律 mock），一律使用暫存或記憶體資料庫，不碰正式 `shoes.db`。
+- **Python 887 項**：API、交易與並行、migration 與回滾、備份往返、帳號隔離、Agent 規劃與工具（外部 LLM 與搜尋一律 mock），一律使用暫存或記憶體資料庫，不碰正式 `shoes.db`。
 - **前端 Node 回歸 286 項**：以 `vm` 載入實際前端程式，驗證狀態、競態、草稿、串流與圖表資料。
 - **瀏覽器**：Playwright 在 WebKit 與 Chromium 跑 40 組版面設定（含幾何對齊與無溢出）、真實 FastAPI＋暫存 SQLite 的 CRUD E2E、Service Worker 升級與離線；失敗時保存截圖與 trace。
 - **修 bug 先寫重現測試**：例如 v4.17.0 的 CI 抓到新圖表檔案重複宣告全域常數，修正時同時加上掃描所有 script 的測試。
@@ -218,7 +220,7 @@ merge 到 main ─▶ 喚醒機器 → volume 上快照資料庫 → 部署 → 
 每週一        ─▶ 在 main 排程跑一次，抓新公布的 CVE
 ```
 
-- 只有部署與回滾 job 拿得到 `FLY_API_TOKEN`；測試 job 沒有任何 secret，fork 的 PR 也拿不到。
+- 只有部署、回滾與異地備份 job 拿得到 `FLY_API_TOKEN`：它是 `production` environment 的 secret，只有 `main` 能用；測試 job 沒有任何 secret，fork 的 PR 和其他分支也拿不到。
 - 瀏覽器 job 失敗會重跑一次；重跑後通過時仍留下警告、run summary 的一行說明與第一次的診斷 artifact，不穩定的測試不會被藏起來（SPEC-144）。
 - 資料庫：每次部署前在 volume 上快照；另有異地備份、checksum 驗證與隔離還原演練工具（見下方維運手冊）。
 - 每次 schema 升級都有守衛的回滾腳本，回到舊映像時舊程式仍能讀資料。
@@ -246,6 +248,8 @@ merge 到 main ─▶ 喚醒機器 → volume 上快照資料庫 → 部署 → 
 | 2026-11-25～26 | v5.1–5.2 | 帳號備份含目標賽事（v6）；目標賽事的異動歷史與誤刪復原；課表排版拆成獨立模組；本機離線資料與瀏覽器設定改依帳號識別碼存放；正式映像內含回滾腳本；AI 教練、網路搜尋、管理員名稱、邀請碼與 Strava 預覽的程式碼檢查修正 |
 | 2026-11-27～28 | v5.3 | 個人最佳成績（5K／10K／15K／半馬）；移除跑鞋「月跑量」欄位，退役只依實際使用預估；健行與步行配速上限每公里 120:00；讀取模型分層檢查；月報與 AI 工具的例外寫入伺服器紀錄；Strava 衝突連結的健行補上移動時間 |
 | 2026-11-28 | v5.4 | 所有 API 請求先限制大小再解析；新鞋退役預估改依開穿天數；登入自動續期（最長 30 天）；CI 重跑保留第一次的診斷、部署後檢查失敗自動回滾；前端共用格式化模組與功能間解耦；執行環境升級到 Python 3.13 |
+| 2026-11-28 | v5.5 | 帳號時區：「今天」、跑步日期上限、本週／本月、目標進度與月報月份依帳號的時區，出國比賽時可改成當地時區 |
+| 2026-11-29 | v5.5.1 | 公開 repo 強化：Fly 金鑰改為只有 `main` 能用的 environment secret；異地備份改用公鑰（age）加密，CI 解不開；新增 SECURITY.md 與私下漏洞回報；repo 強制 Actions 釘選 SHA |
 
 ---
 
@@ -510,6 +514,7 @@ running-shoes/
 ├── CLAUDE.md             # 讓 Claude Code 匯入共用的 AGENTS.md
 ├── CHANGELOG.md          # 版本演進與 release 摘要
 ├── LICENSE               # MIT 授權
+├── SECURITY.md           # 私下回報漏洞的方式、支援版本與測試規範
 ├── pyproject.toml        # pytest、Ruff 與 mypy 設定
 ├── requirements.in       # 正式環境直接依賴與核准版本
 ├── requirements.txt      # 含雜湊的完整正式環境鎖定檔
@@ -966,7 +971,7 @@ Playwright／Chromium／WebKit 齊全時，也會執行版面測試。
 避免每次停止都重跑。Hook 不會呼叫其他模型、外部 API，或傳送提示、diff、原始碼與測試輸出。
 GitHub Actions 仍會在 push／pull request 執行 `verify`，並以三個可獨立重跑的 browser jobs 執行完整版面矩陣、真實 CRUD E2E 與 PWA 升級／離線測試；push 到 main 時再依序快照、部署、檢查並發版（見「日常開發流程、自動部署與發版」）；Dependabot 每月以單一 PR 合併 GitHub Actions 更新；Python 只接收安全性更新 PR，例行升級依下方 `uv pip compile --universal` 步驟手動重編鎖定檔（Dependabot 產生的鎖定檔會遺失 Windows 條件）。
 
-本次驗證基線為 Python **882 passed**、前端回歸測試 **286 passed**；測試數量會隨功能與修正持續增加，實際結果以 `python3 scripts/task.py verify` 與 CI 當次輸出為準。
+本次驗證基線為 Python **887 passed**、前端回歸測試 **286 passed**；測試數量會隨功能與修正持續增加，實際結果以 `python3 scripts/task.py verify` 與 CI 當次輸出為準。
 版面檢查涵蓋 WebKit／Chromium、亮／暗模式與 10 組直橫向尺寸，共 40 組設定，檢查四個功能分頁與月報、三個認證表單、圖表、全部彈窗、行內編輯、停用／錯誤及空資料狀態。
 
 主要表單、工具列與彈窗操作統一為 44px 控制項；桌面表格內的緊湊操作為 36px，手機至少 44px。
@@ -1131,19 +1136,45 @@ unset MIGRATION_PASSWORD_VALUE
 - commit 訊息含 `[skip ci]` 時整個 workflow 都不跑；PR 會因為缺少必要檢查而無法合併。
 - main 的執行一次跑一個，正在部署的不會被取消；排隊時 GitHub 只保留最新的一個，中間那次會被跳過，最後部署的一定是最新的 main。
 - 想手動重新部署：GitHub → Actions → Verify and deploy → Run workflow（選 `main`）。偶發失敗時用 **Re-run failed jobs**，後面被跳過的部署與發版會跟著重跑。
-- 權限分開：只有部署 job 拿得到 `FLY_API_TOKEN`，而且不安裝、不執行專案套件；只有發版 job 能寫入 repo；測試與部署後檢查都沒有任何 secret。
+- 權限分開：只有部署與回滾 job 拿得到 `FLY_API_TOKEN`（`production` environment，只有 `main` 能用），而且不安裝、不執行專案套件；只有發版 job 能寫入 repo；測試與部署後檢查都沒有任何 secret。
 
 發新版時：修 bug 加第三碼、加功能加第二碼，同時改 `package.json`、`package-lock.json`（根目錄兩處）與 `frontend/assets.json`（含 `cache_name`），然後執行 `python3 scripts/build_frontend.py --write`，並在 `CHANGELOG.md` 寫好 `## [版號] - 日期` 段落。
 
-#### 一次性設定：FLY_API_TOKEN
+#### 一次性設定：production environment 與 FLY_API_TOKEN
 
-1. 建立只能部署這個 app 的 deploy token：Fly 網頁 → `running-shoes` → **Tokens** → 建立 deploy token；或用 Fly CLI 執行 `fly tokens create deploy -a running-shoes -n github-actions -x 8760h`。完整複製輸出的整串文字（以 `FlyV1 ` 開頭）。
-2. GitHub repo → **Settings → Secrets and variables → Actions → New repository secret**，名稱 `FLY_API_TOKEN`，值貼上剛才那串。
-3. 記下到期日（上例 8760h 為一年）。到期後部署 job 會在快照步驟失敗；照同樣步驟重新產生並覆蓋這個 secret 即可。
+`FLY_API_TOKEN` 放在 `production` environment，不放 repository secret：repository secret 會交給任何分支上改過的 workflow，environment secret 只交給 `main` 上宣告 `environment: production` 的部署、回滾與異地備份 job（SPEC-148）。
+
+1. 建立 environment：GitHub repo → **Settings → Environments → New environment**，名稱 `production`；**Deployment branches and tags** 選 **Selected branches and tags**，只加 `main`。用 GitHub CLI 也可以：
+
+   ```bash
+   gh api -X PUT repos/Teng91/running-shoes/environments/production \
+     -F 'deployment_branch_policy[protected_branches]=false' \
+     -F 'deployment_branch_policy[custom_branch_policies]=true'
+   gh api -X POST repos/Teng91/running-shoes/environments/production/deployment-branch-policies \
+     -f name=main -f type=branch
+   ```
+
+2. 建立只能部署這個 app 的 deploy token，直接存成 environment secret，token 不會出現在畫面上：
+
+   ```bash
+   fly tokens create deploy -a running-shoes -n github-actions -x 8760h | gh secret set FLY_API_TOKEN --env production
+   ```
+
+   也可以在 Fly 網頁 → `running-shoes` → **Tokens** 建立 deploy token，再到 **Settings → Environments → production → Add environment secret** 新增 `FLY_API_TOKEN`，值貼上整串（以 `FlyV1 ` 開頭）。
+3. **Settings → Secrets and variables → Actions** 的 repository secret 裡不要有 `FLY_API_TOKEN`；有的話刪除，否則 environment 的限制沒有作用。
+4. 記下到期日（上例 8760h 為一年）。到期後部署 job 會在快照步驟失敗；照第 2 步重新產生並覆蓋這個 secret 即可。
 
 目前的 token（名稱 `github-actions`）建立於 2026-11-11，**2027-11-11 到期**。
 
 沒有設定這個 secret 時，部署 job 會在第一步明確失敗，測試照常執行。
+
+repo 另外開啟了 private vulnerability reporting（[SECURITY.md](SECURITY.md)），Actions 設定強制外部 action 釘選完整 commit SHA：
+
+```bash
+gh api -X PUT repos/Teng91/running-shoes/private-vulnerability-reporting
+gh api -X PUT repos/Teng91/running-shoes/actions/permissions \
+  -F enabled=true -f allowed_actions=all -F sha_pinning_required=true
+```
 
 #### 手動部署（備援）
 
@@ -1255,24 +1286,36 @@ Machine 若已停止，先用 `fly machine start <id> -a running-shoes` 啟動�
 `.github/workflows/offsite-backup.yml` 每天 03:30（台北時間）自動執行，也可以在 Actions 頁手動觸發：
 
 1. 用 `offsite_backup.py` 從 Fly 下載一致快照到 GitHub runner 的暫存目錄，驗證 checksum、完整性並做隔離還原演練。
-2. 把 `.db`、`.sha256`、`manifest.json` 打包，以 `BACKUP_PASSPHRASE` 用 AES-256（PBKDF2 600,000 次）加密，刪除明文；上傳前先解密一次確認完整。
-3. 只上傳 `.tar.gz.enc` 為 artifact，保留 30 天。
+2. 把 `.db`、`.sha256`、`manifest.json` 打包並確認三個檔案都在，再用 [age](https://age-encryption.org) 以公鑰 `BACKUP_AGE_RECIPIENT` 加密；明文不論成功或失敗都會刪除，輸出不是 age 格式就不上傳（SPEC-148）。
+3. 只上傳 `.tar.gz.age` 為 artifact，保留 30 天。
 
-repo 是公開的，任何登入 GitHub 的人都看得到 artifact 和 log，所以只上傳加密檔，log 只印檔名與大小。公開 repo 的 Actions 與 artifact 不收費。
+repo 是公開的，任何登入 GitHub 的人都看得到 artifact 和 log，所以只上傳加密檔，log 只印檔名與大小。CI 只有公鑰，整個 workflow 沒有能解密備份的東西：就算 CI 的 secret 外洩，公開的備份也解不開。私鑰只在你手上。公開 repo 的 Actions 與 artifact 不收費。
 
-設定（只需一次）：repo 的 **Settings → Secrets and variables → Actions → New repository secret**，新增 `BACKUP_PASSPHRASE`（至少 20 字元，建議 32 字元以上的隨機字串），並另外存在密碼管理器；**遺失就無法解密備份**。沒有這個 secret 時 workflow 會在第一步失敗，不會產生任何備份。部署用的 `FLY_API_TOKEN` 共用。
+設定（只需一次）：
+
+1. 安裝 age（Windows：`winget install FiloSottile.age`；macOS：`brew install age`；Debian／Ubuntu：`sudo apt install age`），產生金鑰：
+
+   ```bash
+   age-keygen -o running-shoes-backup.key
+   ```
+
+   畫面印出的 `Public key: age1…` 是公鑰。`running-shoes-backup.key` 是私鑰：把整個檔案內容存進密碼管理器並另留一份離線副本，然後刪除這個檔案；不要放進 Git、GitHub 或 Fly。**私鑰遺失就無法解密任何備份。**
+2. 把公鑰設成 repository variable（不是 secret，公鑰可以公開）：**Settings → Secrets and variables → Actions → Variables → New repository variable**，名稱 `BACKUP_AGE_RECIPIENT`；或 `gh variable set BACKUP_AGE_RECIPIENT --body "age1…"`。
+3. 沒有這個 variable 或格式不對時，workflow 會在第一步失敗，不會產生任何備份。下載快照用的 `FLY_API_TOKEN` 與部署共用（`production` environment）。
+
+換金鑰：產生新的一組、更新 `BACKUP_AGE_RECIPIENT`；舊私鑰保留到用它加密的最後一份 artifact 到期（30 天）為止。
 
 排程續命（SPEC-116）：公開 repo 連續 60 天沒有 commit 時，GitHub 會悄悄停用所有排程 workflow。同一個 workflow 的 `keep-schedules-enabled` job 每天以 `GITHUB_TOKEN` 重新啟用 `offsite-backup.yml` 與 `verify.yml`，不產生 commit；只有這個 job 有 `actions: write`，失敗只發警告，不影響備份。GitHub 沒有文件保證這會重設 60 天計時；若仍收到排程停用的通知信，改用 repo 以外的 cron 呼叫 `workflow_dispatch`。
 
-還原：從 Actions 執行頁下載 artifact（zip 解開後是 `.tar.gz.enc`），然後：
+還原：從 Actions 執行頁下載 artifact（zip 解開後是 `.tar.gz.age`），把私鑰從密碼管理器暫存到 Git 以外的私人位置，然後：
 
 ```bash
-read -rsp 'BACKUP_PASSPHRASE: ' BACKUP_PASSPHRASE && echo && export BACKUP_PASSPHRASE
-openssl enc -d -aes-256-cbc -pbkdf2 -iter 600000 -pass env:BACKUP_PASSPHRASE \
-  -in running-shoes-<時間>.tar.gz.enc | tar -xzf - -C /path/to/private/restore
-unset BACKUP_PASSPHRASE
+age --decrypt --identity /path/to/private/running-shoes-backup.key \
+  running-shoes-<時間>.tar.gz.age | tar -xzf - -C /path/to/private/restore
 python3 scripts/database_backup.py drill --backup /path/to/private/restore/shoes-<時間>.db
 ```
+
+用完刪除暫存的私鑰。
 
 ### PWA 升級與離線邊界
 

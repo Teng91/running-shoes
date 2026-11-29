@@ -2,6 +2,16 @@
 
 ## [Unreleased]
 
+## [5.5.1] - 2026-11-29
+
+### Security
+- **Fly 部署金鑰只給 `main`**（SPEC-148）：`FLY_API_TOKEN` 改為 `production` environment 的 secret，environment 只允許 `main` 使用；部署、回滾與異地備份 job 宣告這個 environment，其他 job 都不宣告。分支上改過的 workflow 不再讀得到正式站的金鑰。
+- **異地備份改用公鑰加密**：每日備份改以 age 加密給 repository variable `BACKUP_AGE_RECIPIENT` 的公鑰，CI 只有公鑰、解不開自己上傳的 artifact，就算 CI 的 secret 外洩，公開的備份也打不開。加密前確認封存內有資料庫、checksum 與 manifest，加密後確認是 age 格式才上傳，明文在成功或失敗時都刪除。
+- 新增 `SECURITY.md`，開啟 GitHub 的 private vulnerability reporting；repo 設定強制 Actions 釘選完整 commit SHA。
+
+### Changed
+- 備份 artifact 由 `.tar.gz.enc` 改為 `.tar.gz.age`；`BACKUP_PASSPHRASE` 不再使用，保留到最後一份舊備份到期（30 天）。README 補上 v5.5 的開發歷程。Asset 5.5.1／shell v149，schema 15 不變。
+
 ## [5.5.0] - 2026-11-28
 
 ### Added

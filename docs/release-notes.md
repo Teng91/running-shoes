@@ -4,6 +4,14 @@
 每版的摘要見 [CHANGELOG.md](../CHANGELOG.md)；目前的功能與操作方式以 [README](../README.md) 為準。
 這裡保留當時的文字，後續版本可能已調整其中的行為。
 
+### 公開 repo 的 secret 範圍與公鑰加密備份（SPEC-148，v5.5.1）
+
+- `verify.yml` 的 `deploy`、`rollback` 與 `offsite-backup.yml` 的 `backup` 宣告 `environment: production`；`production` 的部署分支規則只有 `main`。`FLY_API_TOKEN` 要存成這個 environment 的 secret，並刪除 repository 層級的同名 secret，限制才完整（environment secret 優先於同名的 repository secret，但沒宣告 environment 的 job 仍讀得到後者）。
+- 異地備份：`vars.BACKUP_AGE_RECIPIENT` 必須是 `age1…` 公鑰，否則第一步失敗。runner 以 Ubuntu 套件安裝 `age`，打包後先確認 `.db`、`.db.sha256`、`manifest.json`，`age --encrypt --recipient` 產生 `.tar.gz.age`，第一行不是 `age-encryption.org/v1` 就刪除並失敗；`trap` 保證明文刪除。CI 不再能解密 artifact，所以「上傳前解密一次」改為加密前的內容檢查與加密後的格式檢查；完整的還原演練仍在加密前由 `offsite_backup.py` 執行。
+- 相容性：v5.5.0 以前的 `.tar.gz.enc` artifact 仍以原指令解密（`openssl enc -d -aes-256-cbc -pbkdf2 -iter 600000 -pass env:BACKUP_PASSPHRASE -in <檔案> | tar -xzf - -C <目錄>`），最後一份在上線後 30 天到期，之後才刪除 `BACKUP_PASSPHRASE`。
+- GitHub 設定（不在 Git 內）：`production` environment、private vulnerability reporting 與 Actions 的 `sha_pinning_required`；指令在 README「一次性設定：production environment 與 FLY_API_TOKEN」。
+- 回滾：revert 這次的 workflow 變更即可回到通行碼加密；若已刪除 repository 層級的 `FLY_API_TOKEN` 或 `BACKUP_PASSPHRASE`，要先加回 repository secret。正式映像與 schema 15 不變。
+
 ### 帳號時區（SPEC-147，v5.5.0）
 
 - Schema 15 在 `users` 加上 `timezone VARCHAR(64) NOT NULL DEFAULT 'Asia/Taipei'`，既有帳號的「今天」與 v5.4 相同。`clock.py` 以 `zoneinfo` 計算每個帳號的日期（`user_today(user)`、`local_today(zone)`），只有 user id 的讀取模型、`services/runs.py` 與 AI 工具經 `read_models/account_clock.py` 讀時區；`tzdata` 加入 `requirements.in`，slim 映像不依賴系統時區資料庫。
