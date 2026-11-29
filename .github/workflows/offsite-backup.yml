@@ -22,7 +22,7 @@ concurrency:
 jobs:
   backup:
     runs-on: ubuntu-latest
-    # SPEC-148: FLY_API_TOKEN is a secret of the production environment, which only main may use.
+    # SPEC-148: runs only on main, in the production environment, like the deploy job.
     environment: production
     timeout-minutes: 20
     env:
@@ -38,7 +38,7 @@ jobs:
             exit 1
           fi
           if [ -z "$FLY_API_TOKEN" ]; then
-            echo "::error::Secret FLY_API_TOKEN of the production environment is not set"
+            echo "::error::Secret FLY_API_TOKEN is not set"
             exit 1
           fi
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

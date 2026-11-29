@@ -2,6 +2,9 @@
 
 ## [Unreleased]
 
+### Fixed
+- 文件更正（SPEC-148）：`FLY_API_TOKEN` 仍是 repository secret。v5.5.1 起部署、回滾與異地備份 job 只能在 `main` 的 `production` environment 中執行，但改放該 environment 的新 deploy token 在 CI 無法 `fly ssh console`，已刪除並撤銷；README、AGENTS.md、架構文件與 workflow 註解改為實際狀況，README 補上之後改放 environment 時的驗證與退回步驟。
+
 ## [5.5.2] - 2026-11-29
 
 ### Changed
