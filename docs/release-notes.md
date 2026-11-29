@@ -4,6 +4,14 @@
 每版的摘要見 [CHANGELOG.md](../CHANGELOG.md)；目前的功能與操作方式以 [README](../README.md) 為準。
 這裡保留當時的文字，後續版本可能已調整其中的行為。
 
+### 課表跟著多跑的量往上排（SPEC-150，v5.5.3）
+
+- `read_models/race_plan._adapted` 回傳 `lowered`／`raised`：兩週合計不到建議的 60% 時沿用 SPEC-123 往下調；否則兩週各自「實際／建議」的較小值至少 1.1 時，週跑量水準乘上這個比例（最長一次不變），並成為之後的高峰上限。調升的累積週不再另加 10%，但最長一次照常成長。
+- `_planned_weeks` 改為逐週處理所有階段，減量週與比賽週也在週一依已結束的週判斷；過去 4 週半馬只有 2 個累積週、從不調整的情況因此消失。調降也會發生在減量與比賽週（例如減量前兩週幾乎沒跑）。
+- 回報的課表（33 km 起算，第 1、2 週各 41 km）：第 3 週減量 27 → 31 km，比賽週 32 → 34 km；已結束的週不變。規則上線時，正在進行的週依新規則重算一次，之後不再變動。
+- API：`plan.weeks` 新增 `raised`；`adjusted` 仍只代表往下調，舊前端不會把調升標成「已調降」。AI 工具補上欄位說明。
+- 回滾：直接部署 v5.5.2 image；沒有資料或 schema 相依。
+
 ### 前端 transport 收進 appApi 命名空間（SPEC-149，v5.5.2）
 
 - `app-api.js` 檔尾新增凍結的 `appApi`（`API_BASE`、`apiGet`／`apiPost`／`apiPut`／`apiDelete`／`apiUpload`、`authHeaders`、`authRequest`、`authenticatedFetch`、`responseSession`、`jsonRequest`、`newOperationKey`、`readAuthenticatedBody`、`readAuthenticatedError`、`withRequestDeadline`）；原本的頂層函式保留，`appApi` 只是引用它們。

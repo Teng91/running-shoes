@@ -109,6 +109,53 @@ def test_weeks_ahead_restart_from_what_was_run_after_a_shortfall():
     assert [(week["km"], week["adjusted"]) for week in resumed["weeks"][2:6]] == [(15, True), (12, False), (17, False), (18, False)]
     assert [week["km"] for week in resumed["weeks"][:3]] == [week["km"] for week in plan["weeks"][:3]], "started weeks never move"
 
+
+def test_a_short_plan_follows_a_runner_who_runs_more_into_taper_and_race_week():
+    # SPEC-150: the reported 4-week half marathon plan from 33 km, with 41 km run in weeks 1 and 2.
+    goal = {**HALF, "race_date": "2026-12-06", "plan_weeks": 4}
+    runs = weekly_runs(date(2026, 10, 12), date(2026, 11, 9), 33)
+    runs += weekly_runs(date(2026, 11, 9), date(2026, 11, 23), 41)
+    runs += [(date(2026, 11, 24), 10), (date(2026, 11, 27), 10), (date(2026, 11, 29), 10.4)]
+    planned = [(week["phase"], week["km"], week["long_km"]) for week in build_plan(goal, runs[:12], date(2026, 11, 9))["weeks"]]
+    assert planned == [("build", 33, 17), ("peak", 36, 18), ("taper", 27, 14), ("race", 32, 21.1)]
+
+    # Both weeks ran over 10% more (41/33, 41/36), so the taper starts from 36 × 41/36 = 41 km.
+    plan = build_plan(goal, runs, date(2026, 11, 25))
+    weeks = [(week["phase"], week["km"], week["long_km"], week["raised"], week["adjusted"]) for week in plan["weeks"]]
+    assert weeks == [("build", 33, 17, False, False), ("peak", 36, 18, False, False),
+                     ("taper", 31, 14, True, False), ("race", 34, 21.1, False, False)]
+    assert plan["weeks"][2]["status"] == "current"
+    # The raised week has started, so race week stays put once the taper week is over.
+    later = build_plan(goal, runs, date(2026, 11, 30))
+    assert [week["km"] for week in later["weeks"]] == [week["km"] for week in plan["weeks"]]
+    assert later["weeks"][2]["status"] == "partial", "the long run still counts toward done"
+
+    # One big week is not enough: week 2 at its target keeps the plan.
+    once = weekly_runs(date(2026, 10, 12), date(2026, 11, 16), 33) + weekly_runs(date(2026, 11, 9), date(2026, 11, 16), 8)
+    once += weekly_runs(date(2026, 11, 16), date(2026, 11, 23), 36)
+    kept = build_plan(goal, once, date(2026, 11, 25))
+    assert [week["km"] for week in kept["weeks"]] == [33, 36, 27, 32]
+    assert not any(week["raised"] for week in kept["weeks"])
+
+
+def test_a_raised_volume_keeps_growing_from_what_was_run_but_never_the_long_run():
+    # SPEC-150: a 10K plan from 20 km weeks (from Monday 2026-10-19) whose runner runs 36 km weeks.
+    goal = {**HALF, "race_date": "2026-12-27", "distance_km": 10}
+    runs = weekly_runs(date(2026, 9, 1), date(2026, 10, 19), 20) + weekly_runs(date(2026, 10, 19), date(2026, 11, 2), 36)
+    before = build_plan(goal, runs[:-6], date(2026, 10, 19))
+    assert [week["km"] for week in before["weeks"]] == [20, 22, 24, 19, 27, 29, 30, 30, 21, 19]
+
+    plan = build_plan(goal, runs, date(2026, 11, 4))
+    weeks = plan["weeks"]
+    # Week 3 continues from 22 × 36/22 = 36 km instead of adding 10% to the plan; nothing grows above it.
+    assert [week["km"] for week in weeks] == [20, 22, 36, 29, 36, 36, 36, 36, 25, 21]
+    assert [week["raised"] for week in weeks] == [False, False, True] + [False] * 7
+    assert plan["peak_km"] == 36, "a raised volume may pass the usual 50% cap"
+    # The long run keeps its own 10% growth instead of jumping to the 18 km actually run.
+    assert [week["long_km"] for week in weeks[:5]] == [10, 11, 12, 10, 13]
+    assert weeks[2]["quality_runs"]["fast"] == 1, "the raised week gets a second quality run"
+
+
 def test_the_runner_chooses_how_many_weeks_the_plan_lasts():
     # Seven weeks before a half marathon: the default 12-week plan began five weeks ago.
     as_of = date(2027, 1, 6)
@@ -159,7 +206,8 @@ def test_the_api_stores_suggested_plan_weeks_so_the_plan_start_stays_put(client,
 def test_a_short_plan_never_tapers_above_its_own_peak_and_counts_zones():
     # SPEC-121: four weeks before a half marathon from 33 km a week (the reported plan).
     goal = {**HALF, "race_date": "2026-12-06", "plan_weeks": 4}
-    runs = weekly_runs(date(2026, 10, 12), date(2026, 11, 9), 33)
+    # Weeks 1 and 2 run 33 km as well, so the taper does not adapt (SPEC-123, SPEC-150).
+    runs = weekly_runs(date(2026, 10, 12), date(2026, 11, 23), 33)
     goal_pace = HALF["target_seconds"] / HALF["distance_km"]  # 341 s/km
     timed = [(date(2026, 11, 10), 10, round(10 * (goal_pace + 60))),   # easy
              (date(2026, 11, 12), 8, round(8 * (goal_pace + 20))),     # steady

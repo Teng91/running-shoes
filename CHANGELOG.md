@@ -2,6 +2,11 @@
 
 ## [Unreleased]
 
+## [5.5.3] - 2026-11-29
+
+### Changed
+- **課表跟著多跑的量往上排**（SPEC-150）：某週開始前的兩週都比建議多跑 1 成以上時，這週起改從實際跑量往上排並標示「已調升」，之後的週（含恢復、減量與比賽週）跟著調整；不超過連續兩週已跑的量，最長一次仍照原本每週最多加 10%。往上與往下（SPEC-123）的調整都改為每週判斷，包含減量週與比賽週，所以 4 週的短課表也會調整。已開始的週不變；規則上線時，正在進行的週依新規則重算一次。`plan.weeks` 新增 `raised`。Asset 5.5.3／shell v151，schema 15 不變。
+
 ### Fixed
 - 文件更正（SPEC-148）：`FLY_API_TOKEN` 仍是 repository secret。v5.5.1 起部署、回滾與異地備份 job 只能在 `main` 的 `production` environment 中執行，但改放該 environment 的新 deploy token 在 CI 無法 `fly ssh console`，已刪除並撤銷；README、AGENTS.md、架構文件與 workflow 註解改為實際狀況，README 補上之後改放 environment 時的驗證與退回步驟。
 
