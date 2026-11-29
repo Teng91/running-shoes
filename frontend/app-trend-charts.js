@@ -57,7 +57,7 @@ async function renderTrends() {
       key: windowEnd ? `${year}|${windowEnd}` : String(year), refresh: false,
       loader: async () => {
         const query = windowEnd ? `&weeks_end=${encodeURIComponent(windowEnd)}` : '';
-        const value = await apiGet(`/analytics/trends?year=${year}${query}`);
+        const value = await appApi.apiGet(`/analytics/trends?year=${year}${query}`);
         if (!Array.isArray(value.daily) || !Array.isArray(value.weekly) || !value.cumulative) {
           throw new Error('訓練趨勢資料格式錯誤');
         }

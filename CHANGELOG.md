@@ -2,6 +2,11 @@
 
 ## [Unreleased]
 
+## [5.5.2] - 2026-11-29
+
+### Changed
+- **前端 transport 收進 `appApi` 命名空間**（SPEC-149）：`app-api.js` 對其他 script 只提供凍結的 `appApi`，24 個 script 改以 `appApi.apiGet(...)` 等呼叫，串流改用 `appApi.responseSession()`，不再直接讀 transport 的私有紀錄。跨 script 共用名稱由 132 降為 118。請求、逾時、重試與登入過期的行為不變。Asset 5.5.2／shell v150，schema 15 不變。
+
 ## [5.5.1] - 2026-11-29
 
 ### Security

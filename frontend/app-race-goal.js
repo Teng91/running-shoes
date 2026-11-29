@@ -124,7 +124,7 @@ async function saveRaceGoal() {
   raceGoalSaving = true;
   document.getElementById('save-race-btn').disabled = true;
   try {
-    raceGoal = await apiPut('/race-goal', payload);
+    raceGoal = await appApi.apiPut('/race-goal', payload);
     if (!isCurrentAuthSession(session)) return;
     invalidateDataResources(['race-readiness', 'pace-analysis']);
     status.textContent = '比賽目標已儲存。';
@@ -146,7 +146,7 @@ async function deleteRaceGoal() {
   const session = captureAuthSession();
   raceGoalSaving = true;
   try {
-    await apiDelete(`/race-goal?expected_version=${Number(raceGoal.version)}`);
+    await appApi.apiDelete(`/race-goal?expected_version=${Number(raceGoal.version)}`);
     if (!isCurrentAuthSession(session)) return;
     raceGoal = null;
     invalidateDataResources(['race-readiness', 'pace-analysis']);

@@ -1,6 +1,6 @@
 // SPEC-086: the model's reasoning streams into a block above the answer.
 const nodeVm = require('node:vm');
-const { test, assert, readText, extract } = require('./helpers.cjs');
+const { test, assert, readText, extract, installApiNamespace } = require('./helpers.cjs');
 
 class FakeText {
   constructor(data) { this.data = data; this.parentNode = null; }
@@ -109,6 +109,8 @@ function agentContext() {
     context.authenticatedResponses.set(response, { current: true });
     return response;
   };
+  context.responseSession = response => context.authenticatedResponses.get(response);
+  installApiNamespace(context);
   nodeVm.runInContext(extract('readJsonEventStream'), context);
   nodeVm.runInContext(readText('frontend/app-agent.js'), context);
   const settle = async () => { for (let i = 0; i < 6; i += 1) await new Promise(resolve => setImmediate(resolve)); };

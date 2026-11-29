@@ -19,7 +19,7 @@ async function inlineEditRow(arr, idx, field, el) {
     const val = parseFloat(input.value);
     if (Number.isFinite(val) && val >= 0) {
       try {
-        await apiPut('/shoes/' + shoe.id, { [field]: val, expected_version: shoe.version });
+        await appApi.apiPut('/shoes/' + shoe.id, { [field]: val, expected_version: shoe.version });
         if (operations.current(operation)) {
           if (typeof discardWorkspaceEditor === 'function') discardWorkspaceEditor('shoe', shoe.id);
           if (typeof persistWorkspaceDrafts === 'function') persistWorkspaceDrafts();
@@ -210,9 +210,9 @@ class ShoeModal {
     const data = this._payload();
     if (!data.brand || !data.model || !data.date) return alert('請填寫品牌、鞋款、日期');
     return this._mutate(context, () => {
-      if (context.mode === 'create') return apiPost('/shoes', data);
+      if (context.mode === 'create') return appApi.apiPost('/shoes', data);
       const changes = Object.fromEntries(Object.entries(data).filter(([key, value]) => JSON.stringify(value) !== JSON.stringify((context.draftBase || context.shoe)[key])));
-      return apiPut('/shoes/' + context.shoe.id, { ...changes, expected_version: context.shoe.version });
+      return appApi.apiPut('/shoes/' + context.shoe.id, { ...changes, expected_version: context.shoe.version });
     }, '儲存失敗');
   }
 
@@ -221,7 +221,7 @@ class ShoeModal {
     if (!this._canSubmit(context) || !context.shoe) return;
     const shoe = context.shoe;
     if (!confirm(`確定刪除 ${shoe.brand} ${shoe.model}？跑步紀錄會保留，但鞋款無法復原。`)) return;
-    return this._mutate(context, () => apiDelete('/shoes/' + shoe.id + '?expected_version=' + (shoe.version || 0)), '刪除失敗');
+    return this._mutate(context, () => appApi.apiDelete('/shoes/' + shoe.id + '?expected_version=' + (shoe.version || 0)), '刪除失敗');
   }
 
   async move() {
@@ -239,7 +239,7 @@ class ShoeModal {
       baseline.fields[id] = String(context.draftBase[key] ?? '');
     }
     baseline.categories = JSON.stringify(context.draftBase.categories);
-    return this._mutate(context, () => apiPut('/shoes/' + shoe.id, payload), '移動失敗', baseline);
+    return this._mutate(context, () => appApi.apiPut('/shoes/' + shoe.id, payload), '移動失敗', baseline);
   }
 }
 

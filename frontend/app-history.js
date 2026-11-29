@@ -7,7 +7,7 @@ async function loadWorkspaceHistory(more = false) {
   if (!more) target.textContent = '載入異動紀錄…';
   try {
     const result = await resourceStore.read('history', { key: String(cursor || ''),
-      loader: () => apiGet('/history?limit=30' + (cursor ? '&before=' + cursor : '')) });
+      loader: () => appApi.apiGet('/history?limit=30' + (cursor ? '&before=' + cursor : '')) });
     if (!resourceStore.current(result) || !isCurrentAuthSession(session) || request !== workspaceHistory.request) return;
     if (result.status === 'rejected') throw result.error;
     if (!more) target.replaceChildren();
@@ -26,14 +26,14 @@ async function loadWorkspaceHistory(more = false) {
       row.append(text);
       if (event.can_restore) {
         const button = document.createElement('button'); button.className = 'btn btn-edit'; button.textContent = '復原誤刪';
-        const operationId = newOperationKey();
+        const operationId = appApi.newOperationKey();
         let committed = false;
         button.onclick = async () => {
           if (!isCurrentAuthSession(session)) return;
           button.disabled = true;
           try {
             if (!committed) {
-              await apiPost('/operations', { operation_id: operationId, kind: 'history.restore', entity_id: event.id });
+              await appApi.apiPost('/operations', { operation_id: operationId, kind: 'history.restore', entity_id: event.id });
               committed = true;
             }
             if (!isCurrentAuthSession(session)) return;

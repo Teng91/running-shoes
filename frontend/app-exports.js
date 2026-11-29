@@ -30,12 +30,12 @@ async function doExport() {
       mode: backendMode
     });
 
-    const res = await authenticatedFetch(API_BASE + '/export?' + params.toString(), {
-      headers: authHeaders()
+    const res = await appApi.authenticatedFetch(appApi.API_BASE + '/export?' + params.toString(), {
+      headers: appApi.authHeaders()
     });
 
     if (!res.ok) {
-      const err = await readAuthenticatedError(res);
+      const err = await appApi.readAuthenticatedError(res);
       throw new Error(err.detail || `匯出失敗: ${res.status}`);
     }
 
@@ -48,7 +48,7 @@ async function doExport() {
     }
 
     // Download the file
-    const blob = await readAuthenticatedBody(res, 'blob');
+    const blob = await appApi.readAuthenticatedBody(res, 'blob');
     if (!isCurrentAuthSession(session)) return;
     const url = window.URL.createObjectURL(blob);
     const a = document.createElement('a');
@@ -81,14 +81,14 @@ async function exportAccountData(fromWorkspace = false) {
   error.textContent = fromWorkspace ? '正在從目前網站下載此帳號的資料…' : '';
   try {
     const includeHistory = document.getElementById(fromWorkspace ? 'workspace-export-history' : 'export-account-history')?.checked !== false;
-    const res = await authenticatedFetch(API_BASE + '/export/account?include_history=' + includeHistory, { headers: authHeaders() });
+    const res = await appApi.authenticatedFetch(appApi.API_BASE + '/export/account?include_history=' + includeHistory, { headers: appApi.authHeaders() });
     if (!res.ok) {
-      const detail = await readAuthenticatedError(res);
+      const detail = await appApi.readAuthenticatedError(res);
       throw new Error(detail.detail || '帳號資料下載失敗：' + res.status);
     }
     const disposition = res.headers.get('Content-Disposition') || '';
     const match = disposition.match(/filename="([^"]+)"/);
-    const blob = await readAuthenticatedBody(res, 'blob');
+    const blob = await appApi.readAuthenticatedBody(res, 'blob');
     if (!isCurrentAuthSession(session)) return;
     const url = window.URL.createObjectURL(blob);
     const link = document.createElement('a');

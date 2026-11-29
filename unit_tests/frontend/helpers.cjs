@@ -76,6 +76,7 @@ function featureContext(globals = {}) {
   vm.runInContext(`const resourceCacheHooks = [];\n${extract('registerResourceCache')}\n${featureRegistrations(/^registerResourceCache\(/gm)}`, context);
   context.registerResourceCaches();
   installFormatNamespaces(context);
+  installApiNamespace(context);
   // SPEC-112: what a test passes in wins over the shared helpers installed above (for example a
   // prepareGoalForm or updateRunActivityHint spy), so a test never has to re-assign it afterwards.
   for (const [name, value] of Object.entries(rest)) {
@@ -122,6 +123,13 @@ function installFormatNamespaces(context) {
   return context;
 }
 
+// SPEC-149: features reach the transport only through appApi (app-api.js). In a test context each
+// appApi member is the context's own global of that name when the code reads it, so a test keeps
+// stubbing apiGet, API_BASE or authenticatedFetch (even after the context was built).
+function installApiNamespace(context) {
+  context.appApi = new Proxy({}, { get: (_target, key) => context[key] });
+  return context;
+}
 
 function authOperationContext() {
   const controls = [{ disabled: false }];
@@ -142,6 +150,7 @@ function authOperationContext() {
     'setAuthControlsDisabled', 'cancelAuthOperation', 'beginAuthOperation', 'isCurrentAuthOperation',
     'finishAuthOperation', 'handleLogin', 'handleRegister',
   ].map(extract).join('\n'), context);
+  installApiNamespace(context);
   context.captureAuthSession = () => ({ generation: vm.runInContext('authGeneration', context) });
   context.isCurrentAuthSession = session => session.generation === vm.runInContext('authGeneration', context);
   context.clearAuth = () => { context.cancelAuthOperation(); vm.runInContext('authGeneration++', context); state.account = null; };
@@ -155,6 +164,8 @@ function streamContext() {
     requireAuthSession: session => { if (!session?.current) throw new DOMException('stale', 'AbortError'); },
     readAuthenticatedError: async response => response.json(),
   });
+  context.responseSession = response => context.authenticatedResponses.get(response);
+  installApiNamespace(context);
   vm.runInContext(extract('readJsonEventStream'), context);
   context.bind = response => { context.authenticatedResponses.set(response, { current: true }); return response; };
   return context;
@@ -243,4 +254,4 @@ function transportContext() {
   return context;
 }
 
-module.exports = { installFormatNamespaces, runContext, test, assert, fs, path, readText, vm: { ...vm, createContext: featureContext }, htmlSource, scriptPaths, scriptSource, styleSource, source, authOperationContext, streamContext, editContext, tableHeaders, extract, panelWiring, featureRegistrations, reportGenerationSource, transportContext };
+module.exports = { installFormatNamespaces, installApiNamespace, runContext, test, assert, fs, path, readText, vm: { ...vm, createContext: featureContext }, htmlSource, scriptPaths, scriptSource, styleSource, source, authOperationContext, streamContext, editContext, tableHeaders, extract, panelWiring, featureRegistrations, reportGenerationSource, transportContext };

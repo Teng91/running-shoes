@@ -5,7 +5,7 @@ async function initializeRunFeature() {
   const version = document.querySelector('meta[name="app-asset-version"]').content;
   const { createRunController } = await import('./runtime/run-controller.mjs?v=' + encodeURIComponent(version));
   runController = createRunController({
-    transport: { post: submitWorkspaceRun, put: apiPut, delete: apiDelete },
+    transport: { post: submitWorkspaceRun, put: appApi.apiPut, delete: appApi.apiDelete },
     session: { capture: captureAuthSession, current: isCurrentAuthSession },
     newKey: () => globalThis.crypto?.randomUUID?.() || `${Date.now()}-${Math.random()}-${Math.random()}`,
   });
@@ -164,7 +164,7 @@ function runsResourceReader() {
       const [year, monthNumber] = month.split('-').map(Number);
       const requestId = ++runController.state.listRequest;
       return Promise.all([fetchRunPage({ year, month: monthNumber }),
-        apiGet(`/runs/summary?year=${year}&month=${monthNumber}`)])
+        appApi.apiGet(`/runs/summary?year=${year}&month=${monthNumber}`)])
         .then(([page, summary]) => ({ page, summary, requestId }));
     },
     current: month => month === selectedRunMonth(),
@@ -184,7 +184,7 @@ const RUN_PAGE_SIZE = 200;
 async function fetchRunPage({ year, month, offset = 0, day = null }) {
   const params = new URLSearchParams({ year, month, offset, limit: RUN_PAGE_SIZE + 1 });
   if (day !== null) params.set('day', String(day));
-  const rows = await apiGet('/runs?' + params);
+  const rows = await appApi.apiGet('/runs?' + params);
   return { rows: rows.slice(0, RUN_PAGE_SIZE), hasMore: rows.length > RUN_PAGE_SIZE };
 }
 
@@ -195,7 +195,7 @@ async function loadRunsForSelectedMonth({ offset = 0, day = null } = {}) {
   try {
     const [page, summary] = await Promise.all([
       fetchRunPage({ year, month, offset, day }),
-      apiGet(`/runs/summary?year=${year}&month=${month}`),
+      appApi.apiGet(`/runs/summary?year=${year}&month=${month}`),
     ]);
     if (requestId !== runController.state.listRequest) return;
     runController.state.rows = page.rows;

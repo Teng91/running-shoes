@@ -1,5 +1,5 @@
 const nodeVm = require('node:vm');
-const { runContext, test, assert, fs, vm, extract, transportContext, readText, scriptSource } = require('./helpers.cjs');
+const { runContext, test, assert, fs, vm, extract, transportContext, readText, scriptSource, installApiNamespace } = require('./helpers.cjs');
 
 test('SPEC-019 run retry clears only its own error and keeps aggregate failures visible', async () => {
   const nodes = { 'run-load-error': { hidden: true }, 'data-load-error': { hidden: false } };
@@ -49,6 +49,7 @@ function sessionContext(token, extra = {}) {
     document: { visibilityState: 'visible' }, clearAuth() {}, showLoginView() {},
     showAuthError: text => notices.push(text), ...extra,
   });
+  installApiNamespace(context);
   nodeVm.runInContext(['readStoredValue', 'writeStoredValue', 'removeStoredValue', 'isLocalStorageEvent']
     .map(extract).join('\n'), context);
   nodeVm.runInContext(readText('frontend/app-session.js'), context, { filename: 'app-session.js' });

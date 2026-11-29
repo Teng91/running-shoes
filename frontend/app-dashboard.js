@@ -47,7 +47,7 @@ async function renderRunTotalCard() {
   const requestId = ++runTotalsRequestId;
   let result;
   try {
-    result = await resourceStore.read('run-totals', { refresh: false, loader: () => apiGet('/runs/totals') });
+    result = await resourceStore.read('run-totals', { refresh: false, loader: () => appApi.apiGet('/runs/totals') });
   } catch (error) {
     result = { status: 'rejected', error };
   }

@@ -57,7 +57,7 @@ async function renderShoeStackedChart() {
     const result = await resourceStore.read('annual-summary', {
       key: String(year), refresh: false,
       loader: async () => {
-        const value = await apiGet(`/runs/year-summary?year=${year}`);
+        const value = await appApi.apiGet(`/runs/year-summary?year=${year}`);
         if (!Array.isArray(value.shoes)) throw new Error('年度彙總資料格式錯誤');
         return value;
       },
@@ -325,7 +325,7 @@ async function renderYearReview() {
     const result = await resourceStore.read('year-review', {
       key: String(year), refresh: false,
       loader: async () => {
-        const value = await apiGet(`/analytics/year-review?year=${year}`);
+        const value = await appApi.apiGet(`/analytics/year-review?year=${year}`);
         if (value?.year !== year || typeof value.has_runs !== 'boolean') throw new Error('年度回顧資料格式錯誤');
         return value;
       },

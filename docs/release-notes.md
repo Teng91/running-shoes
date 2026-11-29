@@ -4,6 +4,13 @@
 每版的摘要見 [CHANGELOG.md](../CHANGELOG.md)；目前的功能與操作方式以 [README](../README.md) 為準。
 這裡保留當時的文字，後續版本可能已調整其中的行為。
 
+### 前端 transport 收進 appApi 命名空間（SPEC-149，v5.5.2）
+
+- `app-api.js` 檔尾新增凍結的 `appApi`（`API_BASE`、`apiGet`／`apiPost`／`apiPut`／`apiDelete`／`apiUpload`、`authHeaders`、`authRequest`、`authenticatedFetch`、`responseSession`、`jsonRequest`、`newOperationKey`、`readAuthenticatedBody`、`readAuthenticatedError`、`withRequestDeadline`）；原本的頂層函式保留，`appApi` 只是引用它們。
+- 其他 24 個 script 的 98 處裸名稱改為 `appApi.<名稱>`；`app-streams.js` 改以 `appApi.responseSession(response)` 取代直接讀 `authenticatedResponses`。`registries.test.cjs` 確認其他 script 不再用 `app-api.js` 的任何頂層名稱；`architecture_ratchet.json` 的 `cross_script_names` 由 132 降為 118。
+- 測試以 `helpers.installApiNamespace()` 讓 `appApi.X` 解析為 context 自己的 `X`，既有替身寫法不變。
+- 回滾：直接部署 v5.5.1 image；沒有資料、API 或 schema 相依。
+
 ### 公開 repo 的 secret 範圍與公鑰加密備份（SPEC-148，v5.5.1）
 
 - `verify.yml` 的 `deploy`、`rollback` 與 `offsite-backup.yml` 的 `backup` 宣告 `environment: production`；`production` 的部署分支規則只有 `main`。`FLY_API_TOKEN` 要存成這個 environment 的 secret，並刪除 repository 層級的同名 secret，限制才完整（environment secret 優先於同名的 repository secret，但沒宣告 environment 的 job 仍讀得到後者）。

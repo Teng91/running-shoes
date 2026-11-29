@@ -98,6 +98,11 @@ async function readAuthenticatedBody(response, method = 'json') {
   return body;
 }
 
+// The session an authenticated response was fetched in, so a stream can keep checking it.
+function responseSession(response) {
+  return authenticatedResponses.get(response);
+}
+
 async function readAuthenticatedError(response) {
   try {
     return await readAuthenticatedBody(response);
@@ -174,3 +179,11 @@ async function apiUpload(url, file, fields = {}, signal = undefined) {
   if (authToken) headers['Authorization'] = 'Bearer ' + authToken;
   return jsonRequest(url, { method: 'POST', headers, body: form, signal }, { timeoutMs: 90_000 });
 }
+
+// SPEC-149: the transport's only name other scripts use. Features call appApi.apiGet(...) and
+// friends, so app-api.js is one frozen dependency instead of fifteen bare globals; its request
+// bookkeeping (activeHttpRequests, mutationKeys, authenticatedResponses) stays private to it.
+const appApi = Object.freeze({
+  API_BASE, apiGet, apiPost, apiPut, apiDelete, apiUpload, authHeaders, authRequest, authenticatedFetch,
+  responseSession, jsonRequest, newOperationKey, readAuthenticatedBody, readAuthenticatedError, withRequestDeadline,
+});

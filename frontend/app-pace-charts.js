@@ -52,7 +52,7 @@ async function readAnalytics(name, path, check) {
   const result = await resourceStore.read(name, {
     key: 'all', refresh: false,
     loader: async () => {
-      const value = await apiGet(path);
+      const value = await appApi.apiGet(path);
       if (!check(value)) throw new Error('配速資料格式錯誤');
       return value;
     },

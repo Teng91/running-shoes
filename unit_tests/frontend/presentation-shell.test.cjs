@@ -57,7 +57,7 @@ test('monthly reports progressively render markdown with document styling', () =
 
 test('temporary auth connectivity failures preserve the stored session', () => {
   const initSource = source.slice(source.indexOf('async function init()'), source.indexOf('\ninit();'));
-  assert.match(initSource, /authenticatedFetch\(API_BASE \+ '\/auth\/me'/);
+  assert.match(initSource, /appApi\.authenticatedFetch\(appApi\.API_BASE \+ '\/auth\/me'/);
   assert.match(extract('authenticatedFetch'), /response\.status === 401/);
   assert.match(initSource, /catch \(error\)[\s\S]+showAppView\(\{ keepBoot: true \}\);[\s\S]+await loadData\(\);/);
   assert.doesNotMatch(initSource.match(/catch \(error\) \{[\s\S]+?\n    \}/)[0], /clearAuth\(\)/);

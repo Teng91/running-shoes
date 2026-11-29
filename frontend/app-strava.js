@@ -9,14 +9,14 @@ function stravaRangeKey() {
 async function initializeStravaFeature() {
   const version = document.querySelector('meta[name="app-asset-version"]').content;
   const { createStravaController } = await import('./runtime/strava-controller.mjs?v=' + encodeURIComponent(version));
-  stravaController = createStravaController({ transport: { upload: apiUpload }, session: { capture: captureAuthSession, current: isCurrentAuthSession } });
+  stravaController = createStravaController({ transport: { upload: appApi.apiUpload }, session: { capture: captureAuthSession, current: isCurrentAuthSession } });
 }
 registerFeatureReset('strava-import', () => {
   stravaController?.reset();
   document.getElementById('strava-modal').classList.remove('active');
 });
 async function loadStravaHistory() {
-  const result = await resourceStore.read('strava-history', { loader: () => apiGet('/runs/import/strava/history') });
+  const result = await resourceStore.read('strava-history', { loader: () => appApi.apiGet('/runs/import/strava/history') });
   const [accepted] = resourceStore.accept([result]);
   if (!accepted) return;
   document.getElementById('data-load-error').hidden = !resourceStore.hasErrors();

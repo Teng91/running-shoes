@@ -21,7 +21,7 @@ async function loadSpendingData() {
   const requestId = ++spendingLoadRequestId;
   spendingLoadPending = true;
   try {
-    const summary = await apiGet('/spending/summary');
+    const summary = await appApi.apiGet('/spending/summary');
     if (!isCurrentAuthSession(session) || requestId !== spendingLoadRequestId) return;
     applyCoreResource('spending', summary);  // rejects a malformed summary (SPEC-094)
     if (document.querySelector('.tab-panel.active')?.dataset.panel === 'shoes') renderSpendingCharts();
