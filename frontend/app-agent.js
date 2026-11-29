@@ -239,7 +239,7 @@ async function sendAgentMessage(retryText) {
   const turn = createAgentTurn(document.getElementById('agent-messages'));
   setAgentLoading(true);
   try {
-    const res = await authenticatedFetch(API_BASE + '/agent/chat/stream', {
+    const res = await appApi.authenticatedFetch(appApi.API_BASE + '/agent/chat/stream', {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',

@@ -107,7 +107,7 @@ async function renewSessionIfDue(now = Date.now()) {
   if (now - lastSessionRenewal < SESSION_RENEW_INTERVAL_MS) return false;
   lastSessionRenewal = now;
   try {
-    const body = await apiPost('/auth/refresh', {});
+    const body = await appApi.apiPost('/auth/refresh', {});
     return isCurrentAuthSession(session) && typeof body?.access_token === 'string'
       && startAuthSession(body.access_token, currentUser, { renewal: true });
   } catch {
@@ -209,7 +209,7 @@ async function handleLogin() {
   let authenticatedSession = null;
   showAppBoot('正在登入並載入資料…');
   try {
-    const res = await authRequest(API_BASE + '/auth/login', {
+    const res = await appApi.authRequest(appApi.API_BASE + '/auth/login', {
       method: 'POST', headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ username, password }),
       signal: operation.controller.signal,
@@ -258,7 +258,7 @@ async function handleRegister() {
   let authenticatedSession = null;
   showAppBoot('正在建立帳號並載入資料…');
   try {
-    const regRes = await authRequest(API_BASE + '/auth/register', {
+    const regRes = await appApi.authRequest(appApi.API_BASE + '/auth/register', {
       method: 'POST', headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ username, password, invite_code: inviteCode }),
       signal: operation.controller.signal,
@@ -271,7 +271,7 @@ async function handleRegister() {
       if (regRes.status === 500) msg = '伺服器錯誤，請稍後再試';
       throw new Error(msg);
     }
-    const loginRes = await authRequest(API_BASE + '/auth/login', {
+    const loginRes = await appApi.authRequest(appApi.API_BASE + '/auth/login', {
       method: 'POST', headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ username, password }),
       signal: operation.controller.signal,

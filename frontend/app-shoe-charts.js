@@ -288,7 +288,7 @@ async function loadShoeTimeline(requestId) {
     const result = await resourceStore.read('shoe-timeline', {
       refresh: false,
       loader: async () => {
-        const value = await apiGet('/analytics/shoe-timeline');
+        const value = await appApi.apiGet('/analytics/shoe-timeline');
         if (!Array.isArray(value.shoes)) throw new Error('跑鞋時間軸資料格式錯誤');
         return value;
       },
@@ -403,7 +403,7 @@ async function renderDistanceMix() {
     const result = await resourceStore.read('shoe-distance-mix', {
       refresh: false,
       loader: async () => {
-        const value = await apiGet('/analytics/shoe-distance-mix');
+        const value = await appApi.apiGet('/analytics/shoe-distance-mix');
         if (!Array.isArray(value.shoes) || !Array.isArray(value.buckets)) throw new Error('距離分布資料格式錯誤');
         return value;
       },

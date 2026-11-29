@@ -74,9 +74,9 @@ async function loadReportHistory() {
   const requestId = ++reportHistoryRequestId;
   const select = document.getElementById('report-history');
   try {
-    const res = await authenticatedFetch(API_BASE + '/reports', { headers: authHeaders() });
+    const res = await appApi.authenticatedFetch(appApi.API_BASE + '/reports', { headers: appApi.authHeaders() });
     if (!res.ok) return;
-    const rows = await readAuthenticatedBody(res);
+    const rows = await appApi.readAuthenticatedBody(res);
     if (!isCurrentAuthSession(session) || requestId !== reportHistoryRequestId) return;
     select.replaceChildren();
     const placeholder = document.createElement('option');
@@ -118,8 +118,8 @@ async function loadSavedReport() {
   document.getElementById('report-title').textContent = '報告內容 — ' + reportMonthLabel(requestedMonth);
   content.textContent = '載入中…';
   try {
-    const res = await authenticatedFetch(API_BASE + '/reports/' + parts[0] + '/' + parts[1], {
-      headers: authHeaders(),
+    const res = await appApi.authenticatedFetch(appApi.API_BASE + '/reports/' + parts[0] + '/' + parts[1], {
+      headers: appApi.authHeaders(),
       signal: controller.signal,
     });
     if (requestId !== reportLoadRequestId || selectedReportMonth() !== requestedMonth) return;
@@ -132,7 +132,7 @@ async function loadSavedReport() {
       setReportStatus('讀取報告失敗（HTTP ' + res.status + '）');
       return;
     }
-    const report = await readAuthenticatedBody(res);
+    const report = await appApi.readAuthenticatedBody(res);
     if (requestId !== reportLoadRequestId || selectedReportMonth() !== requestedMonth) return;
     renderReport(report);
   } catch (e) {
@@ -169,7 +169,7 @@ async function generateReport() {
   const { controller } = report;
   try {
     report.content.classList.add('is-streaming');
-    const res = await authenticatedFetch(API_BASE + '/reports/generate', {
+    const res = await appApi.authenticatedFetch(appApi.API_BASE + '/reports/generate', {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',

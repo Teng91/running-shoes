@@ -1,7 +1,7 @@
 // Shared provider/model menus; no conversation state or Markdown.
 async function loadAgentModels() {
   try {
-    const providers = await apiGet('/agent/providers');
+    const providers = await appApi.apiGet('/agent/providers');
     const orProv = providers.find(p => p.id === 'openrouter');
     if (!orProv) return;
     for (const selectId of ['agent-model', 'report-model']) {
@@ -36,7 +36,7 @@ async function refreshAgentModels() {
   btn.disabled = true;
   btn.textContent = '⏳';
   try {
-    await apiPost('/agent/models/refresh', {});
+    await appApi.apiPost('/agent/models/refresh', {});
     await loadAgentModels();
   } catch (e) {
     alert('刷新模型列表失敗：' + e.message);

@@ -1,13 +1,13 @@
 // Shared authenticated JSON/SSE transport. Features own only event presentation.
 async function readJsonEventStream(response, { signal, isCurrent = () => true, onEvent }) {
-  const session = authenticatedResponses.get(response);
+  const session = appApi.responseSession(response);
   const guard = () => {
     requireAuthSession(session);
     if (signal?.aborted || !isCurrent()) throw new DOMException('串流已取消', 'AbortError');
   };
   guard();
   if (!response.ok) {
-    const error = await readAuthenticatedError(response);
+    const error = await appApi.readAuthenticatedError(response);
     guard();
     const detail = Array.isArray(error.detail)
       ? error.detail.map(item => item.msg || String(item)).join('；') : error.detail;

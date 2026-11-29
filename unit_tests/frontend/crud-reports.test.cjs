@@ -62,9 +62,9 @@ test('the report tab wires its panel and only loads data after login', () => {
 });
 
 test('the report tab talks to the monthly report endpoints', () => {
-  assert.match(reportGenerationSource(), /authenticatedFetch\(API_BASE \+ '\/reports\/generate'/);
-  assert.match(extract('loadReportHistory'), /authenticatedFetch\(API_BASE \+ '\/reports', \{ headers: authHeaders\(\) \}\)/);
-  assert.match(extract('loadSavedReport'), /authenticatedFetch\(API_BASE \+ '\/reports\/' \+ parts\[0\] \+ '\/' \+ parts\[1\]/);
+  assert.match(reportGenerationSource(), /appApi\.authenticatedFetch\(appApi\.API_BASE \+ '\/reports\/generate'/);
+  assert.match(extract('loadReportHistory'), /appApi\.authenticatedFetch\(appApi\.API_BASE \+ '\/reports', \{ headers: appApi\.authHeaders\(\) \}\)/);
+  assert.match(extract('loadSavedReport'), /appApi\.authenticatedFetch\(appApi\.API_BASE \+ '\/reports\/' \+ parts\[0\] \+ '\/' \+ parts\[1\]/);
 });
 
 test('monthly reports have their own selector backed by the daily model list', () => {

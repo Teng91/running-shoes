@@ -118,15 +118,15 @@ async function loadData({ mutation = null } = {}) {
   // since left) is not applied.
   const scopes = {};
   const readers = {
-    shoes: () => Promise.all([apiGet('/shoes/active'), apiGet('/shoes/retired')]),
-    monthly: () => apiGet('/monthly-mileage'),
+    shoes: () => Promise.all([appApi.apiGet('/shoes/active'), appApi.apiGet('/shoes/retired')]),
+    monthly: () => appApi.apiGet('/monthly-mileage'),
   };
   for (const [name, reader] of resourceReaders) {
     const scope = reader.scope?.();
     if (scope !== undefined) scopes[name] = scope;
     readers[name] = () => reader.read(scope);
   }
-  readers.goal = () => apiGet('/running-goal');
+  readers.goal = () => appApi.apiGet('/running-goal');
   const applyResource = result => {
     const [accepted] = resourceStore.accept([result], mutation);
     if (!accepted || !isCurrentAuthSession(session)) return;

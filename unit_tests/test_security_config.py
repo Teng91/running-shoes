@@ -110,7 +110,7 @@ def test_agent_frontend_handles_http_auth_and_non_sse_errors_before_streaming():
     source = FRONTEND_SOURCE
 
     fetch_start = source.index(
-        "const res = await authenticatedFetch(API_BASE + '/agent/chat/stream'"
+        "const res = await appApi.authenticatedFetch(appApi.API_BASE + '/agent/chat/stream'"
     )
     reader_start = source.index("readJsonEventStream(res", fetch_start)
     guarded_section = source[fetch_start:reader_start]
@@ -166,7 +166,7 @@ def test_run_log_frontend_keeps_calendar_actions_and_select_state_safe():
     assert "nextStart ? today" in source
     assert "async function loadStravaHistory()" in source
     assert "resourceStore.read('strava-history'" in source
-    assert "apiGet('/runs/import/strava/history')" in source
+    assert "appApi.apiGet('/runs/import/strava/history')" in source
     assert "載入 Strava 匯入歷史失敗:" in source
     assert "id === 'edit-run-shoe' && selectedId !== null" in source
     assert "原鞋款已刪除，請重新選擇" in source

@@ -92,7 +92,7 @@ async function loadGoalProgress(year) {
   try {
     const result = await resourceStore.read('goal-progress', { key, refresh: false,
       loader: async () => {
-        const value = await apiGet(`/running-goal/year?year=${year}`);
+        const value = await appApi.apiGet(`/running-goal/year?year=${year}`);
         if (value?.year !== year || !Array.isArray(value.months)) throw new Error('年度目標資料格式錯誤');
         return value;
       } });
@@ -190,7 +190,7 @@ async function saveRunningGoal() {
   goalSaveOperation = operation;
   document.getElementById('save-goal-btn').disabled = true;
   try {
-    const goal = await apiPut('/running-goal', payload);
+    const goal = await appApi.apiPut('/running-goal', payload);
     if (goalSaveOperation !== operation || !isCurrentAuthSession(operation.session)) return;
     invalidateDataResources(['goal', 'goal-progress', 'dashboard-analytics']);
     const serverValues = goalFormValues(goal);

@@ -56,8 +56,8 @@ Python 3.13 · FastAPI · SQLAlchemy · SQLite · 原生 JavaScript（不需要�
 | 項目 | 數量 |
 | --- | --- |
 | 正式版本 | 2026-06 開始，目前 v5.5；每個版本都有 tag 與 GitHub Release |
-| 自動化測試 | Python 887 項、前端 Node 回歸 286 項、40 組版面設定（WebKit／Chromium × 亮暗 × 10 種尺寸）、真實 CRUD E2E 與 PWA 升級／離線測試 |
-| 功能規格 | 147 份 SPEC，每份含 Goals、帳號隔離、migration／rollback 與 AC 追蹤 |
+| 自動化測試 | Python 887 項、前端 Node 回歸 287 項、40 組版面設定（WebKit／Chromium × 亮暗 × 10 種尺寸）、真實 CRUD E2E 與 PWA 升級／離線測試 |
+| 功能規格 | 148 份 SPEC，每份含 Goals、帳號隔離、migration／rollback 與 AC 追蹤 |
 | API | 69 個端點，與 `unit_tests/api_contract.json` 及下方 API 表自動比對 |
 | 資料庫 | SQLite schema 15，每一版都有守衛的回滾腳本 |
 | 部署 | Fly.io 1 台 256MB 機器＋加密 volume，閒置自動休眠 |
@@ -200,7 +200,7 @@ flowchart LR
 ## 品質：測試與規格
 
 - **Python 887 項**：API、交易與並行、migration 與回滾、備份往返、帳號隔離、Agent 規劃與工具（外部 LLM 與搜尋一律 mock），一律使用暫存或記憶體資料庫，不碰正式 `shoes.db`。
-- **前端 Node 回歸 286 項**：以 `vm` 載入實際前端程式，驗證狀態、競態、草稿、串流與圖表資料。
+- **前端 Node 回歸 287 項**：以 `vm` 載入實際前端程式，驗證狀態、競態、草稿、串流與圖表資料。
 - **瀏覽器**：Playwright 在 WebKit 與 Chromium 跑 40 組版面設定（含幾何對齊與無溢出）、真實 FastAPI＋暫存 SQLite 的 CRUD E2E、Service Worker 升級與離線；失敗時保存截圖與 trace。
 - **修 bug 先寫重現測試**：例如 v4.17.0 的 CI 抓到新圖表檔案重複宣告全域常數，修正時同時加上掃描所有 script 的測試。
 - **文件也被測**：`docs-check` 比對 README 的測試數、工具數、API 表、目錄樹與規格的 AC 追蹤，數字對不上 CI 就失敗。
@@ -250,6 +250,7 @@ merge 到 main ─▶ 喚醒機器 → volume 上快照資料庫 → 部署 → 
 | 2026-11-28 | v5.4 | 所有 API 請求先限制大小再解析；新鞋退役預估改依開穿天數；登入自動續期（最長 30 天）；CI 重跑保留第一次的診斷、部署後檢查失敗自動回滾；前端共用格式化模組與功能間解耦；執行環境升級到 Python 3.13 |
 | 2026-11-28 | v5.5 | 帳號時區：「今天」、跑步日期上限、本週／本月、目標進度與月報月份依帳號的時區，出國比賽時可改成當地時區 |
 | 2026-11-29 | v5.5.1 | 公開 repo 強化：Fly 金鑰改為只有 `main` 能用的 environment secret；異地備份改用公鑰（age）加密，CI 解不開；新增 SECURITY.md 與私下漏洞回報；repo 強制 Actions 釘選 SHA |
+| 2026-11-29 | v5.5.2 | 前端 transport 收進凍結的 `appApi` 命名空間，跨 script 共用名稱 132 → 118 |
 
 ---
 
@@ -427,7 +428,7 @@ running-shoes/
 │   ├── app-state.js      # 共用記憶體 state、presentation constants 與帳號時區的日曆
 │   ├── app-session.js    # 登入 session 身分（token、使用者、世代）、續期與過期通知
 │   ├── app-format.js     # 共用格式化：runFormat／shoeFormat／raceFormat／goalFormat（SPEC-145）
-│   ├── app-api.js        # HTTP／upload helpers
+│   ├── app-api.js        # HTTP／upload helpers，其他 script 只經凍結的 appApi 命名空間使用
 │   ├── app-auth.js       # 登入、註冊、登出與帳號切換
 │   ├── app-streams.js    # 共用 SSE 解碼、取消與完成狀態
 │   ├── app-resources.js  # 原生資源模組、session 與功能快取的過渡橋接
@@ -971,7 +972,7 @@ Playwright／Chromium／WebKit 齊全時，也會執行版面測試。
 避免每次停止都重跑。Hook 不會呼叫其他模型、外部 API，或傳送提示、diff、原始碼與測試輸出。
 GitHub Actions 仍會在 push／pull request 執行 `verify`，並以三個可獨立重跑的 browser jobs 執行完整版面矩陣、真實 CRUD E2E 與 PWA 升級／離線測試；push 到 main 時再依序快照、部署、檢查並發版（見「日常開發流程、自動部署與發版」）；Dependabot 每月以單一 PR 合併 GitHub Actions 更新；Python 只接收安全性更新 PR，例行升級依下方 `uv pip compile --universal` 步驟手動重編鎖定檔（Dependabot 產生的鎖定檔會遺失 Windows 條件）。
 
-本次驗證基線為 Python **887 passed**、前端回歸測試 **286 passed**；測試數量會隨功能與修正持續增加，實際結果以 `python3 scripts/task.py verify` 與 CI 當次輸出為準。
+本次驗證基線為 Python **887 passed**、前端回歸測試 **287 passed**；測試數量會隨功能與修正持續增加，實際結果以 `python3 scripts/task.py verify` 與 CI 當次輸出為準。
 版面檢查涵蓋 WebKit／Chromium、亮／暗模式與 10 組直橫向尺寸，共 40 組設定，檢查四個功能分頁與月報、三個認證表單、圖表、全部彈窗、行內編輯、停用／錯誤及空資料狀態。
 
 主要表單、工具列與彈窗操作統一為 44px 控制項；桌面表格內的緊湊操作為 36px，手機至少 44px。

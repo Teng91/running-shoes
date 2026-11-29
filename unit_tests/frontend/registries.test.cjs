@@ -1,6 +1,6 @@
 // SPEC-135: features register their dialogs, update busy checks and redraws with the shell,
 // so shared scripts never call a feature function by name.
-const { runContext, test, assert, vm, extract, htmlSource, readText, scriptPaths, panelWiring, featureRegistrations } = require('./helpers.cjs');
+const { runContext, test, assert, vm, extract, htmlSource, readText, scriptPaths, panelWiring, featureRegistrations, transportContext } = require('./helpers.cjs');
 
 const withoutComments = file => readText(file).replace(/\/\/.*$/gm, '');
 
@@ -126,6 +126,22 @@ test('SPEC-145 shared formatting lives in app-format.js and features no longer c
     'app-goals.js': /(?<![.\w])dashboardGoalSummary/,
     'app-pace-charts.js': /\braceGoal\s*=/,
   })) assert.doesNotMatch(withoutComments('frontend/' + file), names, file);
+});
+
+test('SPEC-149 other scripts reach the transport only through the frozen appApi namespace', () => {
+  const context = transportContext();
+  assert.equal(vm.runInContext('Object.isFrozen(appApi)', context), true);
+  assert.equal(vm.runInContext('appApi.apiGet === apiGet && appApi.withRequestDeadline === withRequestDeadline', context), true);
+  assert.equal(vm.runInContext("'authenticatedResponses' in appApi || 'mutationKeys' in appApi", context), false,
+    'the request bookkeeping stays private to app-api.js');
+  // Every top-level name of app-api.js except appApi itself, private bookkeeping included.
+  const own = [...readText('frontend/app-api.js').matchAll(/^(?:async\s+)?function\s+(\w+)|^(?:const|let)\s+(\w+)/gm)]
+    .map(match => match[1] || match[2]).filter(name => name !== 'appApi');
+  assert.ok(own.includes('apiGet') && own.includes('authenticatedResponses') && own.length >= 15, own.join(','));
+  const bare = new RegExp(String.raw`(?<![\w$.])(?:${own.join('|')})(?![\w$])`);
+  for (const file of scriptPaths.filter(name => !name.endsWith('/app-api.js'))) {
+    assert.doesNotMatch(withoutComments(file), bare, file);
+  }
 });
 
 test('SPEC-145 the settings modal runs the open and close hooks features register', () => {

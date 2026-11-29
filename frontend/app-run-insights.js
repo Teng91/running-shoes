@@ -81,7 +81,7 @@ async function loadDashboardAnalytics(month) {
   try {
     const [year, monthNumber] = month.split('-').map(Number);
     const result = await resourceStore.read('dashboard-analytics', { key: cacheKey, refresh: false,
-      loader: () => apiGet(`/analytics/dashboard?year=${year}&month=${monthNumber}`) });
+      loader: () => appApi.apiGet(`/analytics/dashboard?year=${year}&month=${monthNumber}`) });
     if (!resourceStore.current(result)) return;
     if (result.status === 'rejected') throw result.error;
     const data = result.value;
@@ -189,7 +189,7 @@ async function openShoeAnalytics(shoeId) {
   modal.classList.add('active');
   content.innerHTML = '<div class="empty-state">載入跑鞋分析…</div>';
   try {
-    const data = await apiGet(`/shoes/${shoeId}/analytics`);
+    const data = await appApi.apiGet(`/shoes/${shoeId}/analytics`);
     if (requestId !== shoeAnalyticsRequestId || !modal.classList.contains('active')) return;
     renderShoeAnalytics(data);
   } catch (error) {
@@ -268,7 +268,7 @@ async function renderHomeSummary() {
     const result = await resourceStore.read('home-summary', {
       key: localDateISO(), refresh: false,
       loader: async () => {
-        const value = await apiGet('/analytics/home');
+        const value = await appApi.apiGet('/analytics/home');
         if (!Array.isArray(value?.suggestion)) {
           throw new Error('選鞋建議資料格式錯誤');
         }

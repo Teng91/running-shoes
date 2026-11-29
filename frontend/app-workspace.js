@@ -46,8 +46,8 @@ async function initializeLocalWorkspace() {
     const storage = await openLocalWorkspaceStore();
     localWorkspace.controller = createWorkspaceController({ storage,
       session: { capture: captureAuthSession, current: isCurrentAuthSession },
-      clock: () => Date.now(), newKey: newOperationKey,
-      send: operation => apiPost('/runs', operation.payload, { idempotencyKey: operation.operation_id }),
+      clock: () => Date.now(), newKey: appApi.newOperationKey,
+      send: operation => appApi.apiPost('/runs', operation.payload, { idempotencyKey: operation.operation_id }),
       changed: () => { void renderWorkspaceQueue(); },
       committed: notifyWorkspaceCommit,
     });
@@ -108,7 +108,7 @@ function activateLocalWorkspace() {
       }
       const draft = records.find(row => row.key[1] === 'drafts')?.value;
       if (draft) {
-        if (![...localWorkspace.edited].some(id => workspaceForms.run.includes(id))) localWorkspace.runDraftId = draft.runDraftId || newOperationKey();
+        if (![...localWorkspace.edited].some(id => workspaceForms.run.includes(id))) localWorkspace.runDraftId = draft.runDraftId || appApi.newOperationKey();
         for (const [name, values] of Object.entries(draft.forms || {})) {
           if (!workspaceForms[name]) continue;
           for (const id of workspaceForms[name]) {
@@ -168,11 +168,11 @@ function captureWorkspaceEditor() {
 function persistWorkspaceDrafts(event = null) {
   if (event?.target?.id) {
     localWorkspace.edited.add(event.target.id);
-    if (workspaceForms.run.includes(event.target.id)) localWorkspace.runDraftId = newOperationKey();
+    if (workspaceForms.run.includes(event.target.id)) localWorkspace.runDraftId = appApi.newOperationKey();
   }
   if (!localWorkspace.controller?.account || localWorkspace.restoring) return;
   const forms = {};
-  if (!localWorkspace.runDraftId) localWorkspace.runDraftId = newOperationKey();
+  if (!localWorkspace.runDraftId) localWorkspace.runDraftId = appApi.newOperationKey();
   if (document.getElementById('run-km').value && localWorkspace.runDraftId !== localWorkspace.consumedRunDraftId) forms.run = readForm(workspaceForms.run);
   for (const [name, adapter] of Object.entries(workspaceFormAdapters)) {
     const values = readForm(workspaceForms[name]);
@@ -207,11 +207,11 @@ async function submitWorkspaceRun(url, payload, options) {
   const session = captureAuthSession();
   if (!localWorkspace.ready) {
     if (!navigator.onLine) throw Error('本機儲存不可用，請保留草稿並連線後重試');
-    return apiPost(url, payload, options);
+    return appApi.apiPost(url, payload, options);
   }
   await activateLocalWorkspace();
   requireAuthSession(session);
-  const draftId = localWorkspace.runDraftId || newOperationKey();
+  const draftId = localWorkspace.runDraftId || appApi.newOperationKey();
   await localWorkspace.controller.enqueue(payload, options.idempotencyKey, draftId);
   localWorkspace.consumedRunDraftId = draftId;
   requireAuthSession(session);

@@ -10,8 +10,8 @@ test('report streaming distinguishes saved completion from an interrupted respon
 });
 
 test('running goals are loaded, editable, and rendered as monthly and yearly progress', () => {
-  assert.match(source, /apiGet\('\/running-goal'\)/);
-  assert.match(source, /apiPut\('\/running-goal', payload\)/);
+  assert.match(source, /appApi\.apiGet\('\/running-goal'\)/);
+  assert.match(source, /appApi\.apiPut\('\/running-goal', payload\)/);
   assert.match(source, /id="goal-overview"/);
   assert.doesNotMatch(source, /id="goal-yearly-km"/);
   assert.match(extract('loadGoalProgress'), /\/running-goal\/year\?year=\$\{year\}/);

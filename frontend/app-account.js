@@ -11,7 +11,7 @@ async function loadRegistrationMode() {
   const note = document.getElementById('reg-mode-note');
   const submit = document.querySelector('#register-form button[type="submit"]');
   try {
-    const response = await fetch(API_BASE + '/auth/registration');
+    const response = await fetch(appApi.API_BASE + '/auth/registration');
     if (!response.ok) throw new Error('registration mode unavailable');
     const options = await response.json();
     registrationMode = options.mode;
@@ -40,7 +40,7 @@ async function refreshAdminEntry() {
   const session = captureAuthSession();
   entry.hidden = true;
   let me = null;
-  try { me = await apiGet('/auth/me'); } catch { me = null; }
+  try { me = await appApi.apiGet('/auth/me'); } catch { me = null; }
   if (requestId !== adminRequestId || !isCurrentAuthSession(session)) return;
   entry.hidden = !me?.is_admin;
   if (me?.timezone) applyAccountTimeZone(me.timezone);
@@ -143,7 +143,7 @@ async function saveTimeZone() {
   const session = captureAuthSession();
   status.textContent = '儲存中…';
   try {
-    const result = await apiPut('/auth/timezone', { timezone: timeZone });
+    const result = await appApi.apiPut('/auth/timezone', { timezone: timeZone });
     if (!isCurrentAuthSession(session)) return;
     applyAccountTimeZone(result.timezone);
     renderTimeZoneSection();
@@ -181,7 +181,7 @@ function inviteStatus(invite) {
 async function loadInvites() {
   const target = document.getElementById('invite-list');
   try {
-    const invites = await apiGet('/admin/invites');
+    const invites = await appApi.apiGet('/admin/invites');
     target.innerHTML = invites.length ? `<div class="table-wrap" tabindex="0" role="region" aria-label="邀請碼"><table>
       <thead><tr><th>備註</th><th class="numeric">已用</th><th>到期</th><th>狀態</th><th></th></tr></thead>
       <tbody>${invites.map(invite => `<tr>
@@ -206,7 +206,7 @@ async function createInvite() {
   };
   result.textContent = '產生中…';
   try {
-    const invite = await apiPost('/admin/invites', body);
+    const invite = await appApi.apiPost('/admin/invites', body);
     result.textContent = `邀請碼：${invite.code}（可使用 ${invite.max_uses} 次，${String(invite.expires_at).slice(0, 10)} 到期；只顯示這一次，請現在複製）`;
     document.getElementById('invite-note').value = '';
     document.getElementById('invite-code').value = '';
@@ -219,7 +219,7 @@ async function createInvite() {
 async function revokeInvite(id) {
   if (!Number.isInteger(id) || !confirm('停用這組邀請碼？已經用它註冊的帳號不受影響。')) return;
   try {
-    await apiDelete('/admin/invites/' + id);
+    await appApi.apiDelete('/admin/invites/' + id);
   } catch (error) {
     document.getElementById('invite-result').textContent = '停用失敗：' + translateError(error.message);
   }
@@ -233,7 +233,7 @@ async function adminResetPassword() {
   if (!username) { result.textContent = '請輸入對方的帳號。'; return; }
   if (!confirm(`替「${username}」產生臨時密碼？他目前的登入都會被登出。`)) return;
   try {
-    const reset = await apiPost('/admin/reset-password', { username });
+    const reset = await appApi.apiPost('/admin/reset-password', { username });
     result.textContent = `「${reset.username}」的臨時密碼：${reset.temporary_password}（只顯示這一次，請對方登入後馬上到「資料與同步」→「更改密碼」換掉）`;
     input.value = '';
   } catch (error) {
@@ -248,7 +248,7 @@ async function deleteAccount() {
   if (!confirm(`確定要永久刪除帳號「${currentUser}」和所有資料嗎？這個動作無法復原。`)) return;
   status.textContent = '刪除中…';
   try {
-    await apiPost('/auth/delete-account', { password: input.value });
+    await appApi.apiPost('/auth/delete-account', { password: input.value });
   } catch (error) {
     status.textContent = '刪除失敗：' + translateError(error.message);
     return;
@@ -272,7 +272,7 @@ async function logoutEverywhere() {
   logoutEverywhereRunning = true;
   status.textContent = '登出中…';
   try {
-    await apiPost('/auth/logout-all', {});
+    await appApi.apiPost('/auth/logout-all', {});
   } catch (error) {
     status.textContent = '登出失敗：' + translateError(error.message);
     return;
@@ -287,7 +287,7 @@ async function logoutEverywhere() {
 // ===== SPEC-079: email binding and forgot password =====
 
 async function publicPost(path, body) {
-  const response = await fetch(API_BASE + path, {
+  const response = await fetch(appApi.API_BASE + path, {
     method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
   });
   let data = {};
@@ -362,9 +362,9 @@ async function renderEmailSection() {
   const requestId = ++emailRequestId;
   let options = null, me = null;
   try {
-    const response = await fetch(API_BASE + '/auth/registration');
+    const response = await fetch(appApi.API_BASE + '/auth/registration');
     options = response.ok ? await response.json() : null;
-    me = await apiGet('/auth/me');
+    me = await appApi.apiGet('/auth/me');
   } catch { options = null; }
   if (requestId !== emailRequestId) return;
   section.hidden = !options?.mail_enabled;
@@ -388,7 +388,7 @@ async function sendEmailCode() {
   if (!email) { status.textContent = '請輸入 email。'; return; }
   status.textContent = '寄送中…';
   try {
-    await apiPost('/auth/email/request', { email });
+    await appApi.apiPost('/auth/email/request', { email });
     status.textContent = `驗證碼已寄到 ${email}，10 分鐘內有效。沒收到請檢查垃圾郵件匣。`;
   } catch (error) {
     status.textContent = '寄送失敗：' + translateError(error.message);
@@ -401,7 +401,7 @@ async function confirmEmailCode() {
   const code = input.value.trim();
   if (!code) { status.textContent = '請輸入驗證碼。'; return; }
   try {
-    const result = await apiPost('/auth/email/confirm', { code });
+    const result = await appApi.apiPost('/auth/email/confirm', { code });
     input.value = '';
     document.getElementById('email-address').value = '';
     showBoundEmail(result.email);
@@ -415,7 +415,7 @@ async function removeEmail() {
   if (!confirm('移除綁定的 email？移除後忘記密碼就只能找管理員重設。')) return;
   const status = document.getElementById('email-status');
   try {
-    await apiPost('/auth/email/remove', {});
+    await appApi.apiPost('/auth/email/remove', {});
     showBoundEmail(null);
     status.textContent = '已移除 email。';
   } catch (error) {

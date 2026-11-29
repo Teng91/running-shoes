@@ -277,7 +277,7 @@ flowchart LR
     Updates[app-updates.js<br/>explicit PWA update] --> Bootstrap
 ```
 
-`app-state.js` 只保存共享 state、常數、帳號時區的日曆（`appCalendarDate()`／`localDateISO()`，時區由 window 事件 `account-timezone` 帶入，SPEC-147）與有 try/catch 的 localStorage 存取函式；`app-api.js` 是 transport adapter；`app-auth.js` 管理 session
+`app-state.js` 只保存共享 state、常數、帳號時區的日曆（`appCalendarDate()`／`localDateISO()`，時區由 window 事件 `account-timezone` 帶入，SPEC-147）與有 try/catch 的 localStorage 存取函式；`app-api.js` 是 transport adapter，其他 script 只經凍結的 `appApi` 命名空間呼叫它（`appApi.apiGet(...)`），不直接用它的頂層名稱或請求紀錄（SPEC-149）；`app-auth.js` 管理 session
 transition；`app-core.js` 組合畫面資料但不承擔 feature-specific rendering：功能 script 載入時以 `registerPanel()`（繪製、分頁打開前準備、重畫鍵）、
 `registerResourceReader()`（`loadData()` 的額外資源，例如跑步紀錄）與 `registerDataHooks()`（資源到達、整體失效、`refreshPanels()` 重繪後、匯入紀錄）登記自己，
 殼層不以名稱呼叫任何功能函式，依賴方向是 feature → shell（SPEC-101）。資料變更後的重繪只有 `app-core.refreshPanels(resource)` 一個入口（SPEC-135）；
@@ -682,6 +682,7 @@ flowchart LR
 - **限流**：`rate_limits.consume()` 把同一請求的所有視窗放在一個交易，滿了就整筆回滾；限額來自 `app.state.settings`，不再保留記憶體桶。SPEC-071 再加上 AI 的每帳號與全站 24 小時視窗，限流桶保留 24 小時。
 - **稽核 trigger**：每次啟動依目前欄位重建，避免舊欄位清單使快照不完整或使寫入失敗。
 - **Strava**：`strava_import.parse_activity_dates()` 把 UTC 時間戳轉為帳號時區的日期（SPEC-147，路由以 `clock.zone_for(current_user)` 傳入）。`date_corrections()` 只修正仍停在舊 UTC 日期的既有活動（只對 `Asia/Taipei` 帳號），`services/strava_imports.py` 在匯入交易中移動日期與月跑量。
+- **v5.5.2**：前端 transport 收進 `appApi` 命名空間（SPEC-149）。`app-api.js` 對其他 script 只提供凍結的 `appApi`（成員沿用原函式名稱），24 個 script 改經它呼叫；串流以 `appApi.responseSession()` 讀取回應的 session，不再直接讀私有的 `authenticatedResponses`。跨 script 名稱基準 132 → 118；依賴方向不變（feature → transport）。
 - **v5.5.1**：公開 repo 的 secret 範圍與公鑰加密備份（SPEC-148）。`FLY_API_TOKEN` 改為 `production` environment 的 secret，只有 `main` 能用；`verify.yml` 的 `deploy`、`rollback` 與 `offsite-backup.yml` 的 `backup` 是唯一宣告該 environment 的 job（`test_deploy_workflow` 把關）。異地備份改以 age 加密給 repository variable `BACKUP_AGE_RECIPIENT` 的公鑰，CI 不再持有能解密 artifact 的通行碼；加密前確認封存內容、加密後確認 age 格式才上傳。模組邊界與依賴方向不變。
 - **v5.5.0**：帳號時區（SPEC-147）。Schema 15 新增 `users.timezone`（IANA 名稱，預設 `Asia/Taipei`；回滾腳本 `scripts/rollback_schema_fifteen.sql` 保留欄位）。`clock.py` 仍是唯一的時區規則來源：有帳號 row 的路由用 `clock.user_today(current_user)`，只有 user id 的讀取模型 fallback、`services/runs.py` 與 `tools/db_tools.py` 用新的 `read_models/account_clock.py`；request schema 只擋晚於 UTC+14 今天的跑步日期，`services/runs.reject_future_run_date()` 依帳號的今天回 422（新的 `services.errors.Unprocessable`）。`PUT /api/auth/timezone` 由 `services/accounts.set_timezone()` 寫入；備份格式維持 v6。前端 `app-state.js` 以 `Intl.DateTimeFormat` 依每個時間點計算偏移，`app-account.js` 擁有帳號時區並以 window 事件 `account-timezone` 通知 `app-state.js` 與 `app-dates.js`，不新增跨 script 名稱。
 - **v5.4.1**：執行環境升級到 Python 3.13（SPEC-146）。正式映像的基底改為以 digest 固定的 `python:3.13-slim`，CI、Ruff 與 mypy 的目標版本跟著改為 3.13，`test_deploy_workflow` 確認各處版本一致；模組邊界與依賴方向不變。
