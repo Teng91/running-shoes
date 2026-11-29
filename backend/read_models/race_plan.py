@@ -20,6 +20,10 @@ same data always gives the same plan and past weeks never move:
 - Every week suggests how many runs to do in each intensity zone (SPEC-124): build weeks one
   race-pace run plus one faster (5K/10K) or steady (half/full) run, a single race-pace run in
   light weeks and below 25 km, nothing extra in race week; the rest is easy running.
+- Every week is split into runs (SPEC-151): as many a week as the runner ran on average in the
+  baseline weeks (3–6), one long run, each quality run about a fifth of the week (at least 5 km)
+  and easy runs sharing the rest (at least 3 km each); race week is the race plus easy runs.
+  The zone counts follow these runs, with the long run as easy and the race at race pace.
 - When the longest planned run stays below 75% of the race, the plan says which longer plan
   length or weekly base would reach it (SPEC-122).
 
@@ -68,6 +72,15 @@ RAISE_SHARE = 1.1
 
 # Weeks below this distance get a single quality run (SPEC-124).
 TWO_QUALITY_MIN_KM = 25
+# Each week is split into the runner's own number of runs, within these bounds (SPEC-151).
+MIN_RUNS_PER_WEEK = 3
+MAX_RUNS_PER_WEEK = 6
+# A quality run is about this share of the week but at least 5 km; an easy run is at least 3 km.
+QUALITY_SHARE = 0.2
+MIN_QUALITY_KM = 5
+MIN_EASY_KM = 3
+# The intensity zone of the runs that are not named after one (SPEC-151).
+RUN_ZONES = {"long": "easy", "event": "race"}
 
 MIN_PLAN_WEEKS = 4
 MAX_PLAN_WEEKS = 24
@@ -237,6 +250,44 @@ def _quality_runs(profile: Profile, week: dict) -> dict[str, int]:
     return counts
 
 
+def runs_per_week(baseline_runs: int) -> int:
+    """The runner's average runs a week in the baseline weeks, 3 to 6 (SPEC-151)."""
+    return max(MIN_RUNS_PER_WEEK, min(MAX_RUNS_PER_WEEK, int(baseline_runs / BASELINE_WEEKS + 0.5)))
+
+
+def _easy_runs(total: float, slots: int) -> list[dict]:
+    """`total` km as at most `slots` equal easy runs of at least 3 km (a single shorter one when less is left)."""
+    if total <= 0 or slots <= 0:
+        return []
+    count = max(1, min(slots, int(total // MIN_EASY_KM)))
+    return [{"kind": "easy", "km": round_metric(total / count, 1)} for _ in range(count)]
+
+
+def _week_runs(week: dict, quality: dict[str, int], per_week: int, distance: float) -> list[dict]:
+    """The week's suggested runs: the long run, quality runs, then easy runs sharing the rest (SPEC-151)."""
+    if week["phase"] == "race":
+        return [{"kind": "event", "km": round_metric(distance, 1)}, *_easy_runs(week["km"] - distance, per_week - 1)]
+    kinds = [key for key, count in quality.items() if key != "easy" for _ in range(count)]
+    rest = week["km"] - week["long_km"]
+    quality_km = min(max(MIN_QUALITY_KM, _km(week["km"] * QUALITY_SHARE)), rest / len(kinds)) if kinds else 0
+    easy_km = rest - quality_km * len(kinds)
+    easy = _easy_runs(easy_km, per_week - 1 - len(kinds))
+    if kinds and not easy:
+        # No room for an easy run: the quality runs share what is left of the week.
+        quality_km += easy_km / len(kinds)
+    return [{"kind": "long", "km": week["long_km"]},
+            *({"kind": kind, "km": round_metric(quality_km, 1)} for kind in kinds), *easy]
+
+
+def _week_targets(profile: Profile, week: dict, per_week: int, distance: float) -> dict:
+    """A week's runs and the suggested runs per intensity zone they add up to (SPEC-124, SPEC-151)."""
+    runs = _week_runs(week, _quality_runs(profile, week), per_week, distance)
+    counts = {key: 0 for key, _, _, _ in ZONES}
+    for run in runs:
+        counts[RUN_ZONES.get(run["kind"], run["kind"])] += 1
+    return {"runs": runs, "quality_runs": counts}
+
+
 def _zone_runs(timed_runs: list[tuple[date, float, int]], pace_goal: float) -> dict[str, int]:
     """Road runs with a time per intensity zone, the same zones as the readiness chart (SPEC-121)."""
     counts = {key: 0 for key, _, _, _ in ZONES}
@@ -275,7 +326,8 @@ def build_plan(goal: dict, runs: list[tuple[date, float]], as_of: date,
     baseline = sum(baseline_runs) / BASELINE_WEEKS
     base = max(baseline, MIN_BASE_KM)
     long_base = max(MIN_LONG_KM, min(max(baseline_runs, default=0.0), base * LONG_RUN_MAX_SHARE))
-    starts = [start + timedelta(weeks=offset) for offset in range(total)]
+    per_week = runs_per_week(len(baseline_runs))
+    starts =[start + timedelta(weeks=offset) for offset in range(total)]
     actuals = []
     for week_start in starts:
         rows = [km for day, km in runs if week_start <= day <= min(week_start + timedelta(days=6), as_of)]
@@ -288,8 +340,8 @@ def build_plan(goal: dict, runs: list[tuple[date, float]], as_of: date,
         week_end = min(week_start + timedelta(days=6), as_of)
         timed = [run for run in timed_runs or [] if week_start <= run[0] <= week_end]
         week = {"week": offset + 1, "week_start": week_start.isoformat(), **planned,
-                "quality_runs": _quality_runs(profile, planned), "actual_km": actual_km, "actual_longest_km": longest,
-                "zone_runs": _zone_runs(timed, goal_pace(goal))}
+                **_week_targets(profile, planned, per_week, distance), "actual_km": actual_km,
+                "actual_longest_km": longest, "zone_runs": _zone_runs(timed, goal_pace(goal))}
         week["status"] = _status(week, week_start, as_of)
         weeks.append(week)
     longest_planned = _longest_planned(weeks)
@@ -309,6 +361,7 @@ def build_plan(goal: dict, runs: list[tuple[date, float]], as_of: date,
         "baseline_km": round_metric(baseline, 1),
         "baseline_start": (baseline_end - timedelta(weeks=BASELINE_WEEKS)).isoformat(),
         "baseline_end": (baseline_end - timedelta(days=1)).isoformat(),
+        "runs_per_week": per_week,
         "peak_km": max(week["km"] for week in weeks if week["phase"] != "race"),
         "longest_planned_km": longest_planned,
         "long_threshold_km": long_threshold,

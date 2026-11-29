@@ -301,15 +301,62 @@ def test_a_short_long_run_says_which_plan_length_or_base_reaches_it():
 
 
 def test_every_week_suggests_runs_per_intensity_zone():
-    # SPEC-124: one race-pace run a week, a second quality run in build weeks from 25 km, none in race week.
+    # SPEC-124: one race-pace run a week, a second quality run in build weeks from 25 km, only the race in
+    # race week. SPEC-151: easy counts the long run and easy runs of the runner's three runs a week.
     half = build_plan(HALF, weekly_runs(date(2026, 9, 1), date(2026, 11, 26), 20), date(2026, 11, 25))
     suggested = [(week["phase"], week["km"], {key: count for key, count in week["quality_runs"].items() if count})
                  for week in half["weeks"]]
-    assert suggested[:5] == [("build", 20, {"race": 1}), ("build", 22, {"race": 1}), ("build", 24, {"race": 1}),
-                             ("recovery", 19, {"race": 1}), ("build", 27, {"steady": 1, "race": 1})]
-    assert suggested[-2:] == [("taper", 23, {"race": 1}), ("race", 30, {})]
-    assert all(week["quality_runs"]["easy"] == 0 for week in half["weeks"]), "easy running fills the rest"
+    assert suggested[:5] == [("build", 20, {"easy": 2, "race": 1}), ("build", 22, {"easy": 2, "race": 1}),
+                             ("build", 24, {"easy": 2, "race": 1}), ("recovery", 19, {"easy": 2, "race": 1}),
+                             ("build", 27, {"easy": 1, "steady": 1, "race": 1})]
+    assert suggested[-2:] == [("taper", 23, {"easy": 2, "race": 1}), ("race", 30, {"easy": 2, "race": 1})]
+    assert all(sum(week["quality_runs"].values()) == half["runs_per_week"] == 3 for week in half["weeks"])
     ten = build_plan({**HALF, "distance_km": 10, "race_date": "2027-02-07"},
                      weekly_runs(date(2026, 9, 1), date(2026, 11, 26), 30), date(2026, 11, 25))
-    assert ten["weeks"][0]["quality_runs"] == {"easy": 0, "steady": 0, "race": 1, "fast": 1}
+    assert ten["weeks"][0]["quality_runs"] == {"easy": 1, "steady": 0, "race": 1, "fast": 1}
     assert ten["weeks"][3]["phase"] == "recovery" and ten["weeks"][3]["quality_runs"]["fast"] == 0
+
+
+def four_runs_a_week(start: date, end: date, weekly_km: float) -> list[tuple[date, float]]:
+    """Tuesday, Thursday and Saturday a fifth of the week each, Sunday the other 40%."""
+    shares = {1: 0.2, 3: 0.2, 5: 0.2, 6: 0.4}
+    return [(start + timedelta(days=offset), weekly_km * shares[(start + timedelta(days=offset)).weekday()])
+            for offset in range((end - start).days) if (start + timedelta(days=offset)).weekday() in shares]
+
+
+def runs_of(week: dict) -> list[tuple[str, float]]:
+    return [(run["kind"], run["km"]) for run in week["runs"]]
+
+
+def test_each_week_is_split_into_as_many_runs_as_the_runner_runs():
+    # SPEC-151: the reported 4-week half marathon from 33 km over four runs a week.
+    goal = {**HALF, "race_date": "2026-12-06", "plan_weeks": 4}
+    runs = four_runs_a_week(date(2026, 10, 12), date(2026, 11, 9), 33)
+    plan = build_plan(goal, runs, date(2026, 11, 9))
+    assert plan["runs_per_week"] == 4
+    weeks = plan["weeks"]
+    assert [(week["phase"], week["km"], week["long_km"]) for week in weeks] == [
+        ("build", 33, 13), ("peak", 36, 15), ("taper", 27, 11), ("race", 32, 21.1)]
+    # A long run, a fifth of the week per quality run (at least 5 km) and easy runs sharing the rest.
+    assert runs_of(weeks[0]) == [("long", 13), ("steady", 7), ("race", 7), ("easy", 6)]
+    assert runs_of(weeks[2]) == [("long", 11), ("race", 5), ("easy", 5.5), ("easy", 5.5)]
+    assert runs_of(weeks[3]) == [("event", 21.1), ("easy", 3.6), ("easy", 3.6), ("easy", 3.6)]
+    assert all(abs(sum(km for _, km in runs_of(week)) - week["km"]) <= 0.2 for week in weeks)
+    # The zone counts follow the runs: the long run is easy and the race is at race pace.
+    assert weeks[2]["quality_runs"] == {"easy": 3, "steady": 0, "race": 1, "fast": 0}
+    assert weeks[3]["quality_runs"] == {"easy": 3, "steady": 0, "race": 1, "fast": 0}
+
+
+def test_run_counts_stay_between_three_and_six_and_short_weeks_drop_easy_runs():
+    # SPEC-151: a beginner without runs still gets three runs; daily doubles still stop at six.
+    beginner = build_plan(HALF, [], date(2026, 11, 25))
+    assert beginner["runs_per_week"] == 3
+    assert runs_of(beginner["weeks"][0]) == [("long", 5), ("race", 5), ("easy", 5)]
+    doubles = [(day, km / 2) for day, km in weekly_runs(date(2026, 9, 1), date(2026, 11, 26), 60) for _ in range(5)]
+    assert build_plan(HALF, doubles, date(2026, 11, 25))["runs_per_week"] == 6
+    # Three runs with two quality runs leave no easy run: the quality runs share the rest of the week.
+    half = build_plan(HALF, weekly_runs(date(2026, 9, 1), date(2026, 11, 26), 20), date(2026, 11, 25))
+    assert runs_of(half["weeks"][5]) == [("long", 15), ("steady", 7), ("race", 7)]
+    # 5 km left beside a 10K race is one easy run, not two under 3 km.
+    short = build_plan({**HALF, "distance_km": 10, "race_date": "2026-12-20", "plan_weeks": 4}, [], date(2026, 11, 25))
+    assert runs_of(short["weeks"][-1]) == [("event", 10), ("easy", 5)]

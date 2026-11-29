@@ -374,11 +374,14 @@ async function run(engine, name) {
             // SPEC-119: the weekly plan table lays out at every width.
             plan: {
             weeks_total: 12, weeks_chosen: true, default_weeks: 12, weeks_until_race: 7, start_date: '2026-09-21', started: true, baseline_km: 28.4, baseline_start: '2026-08-24', baseline_end: '2026-09-20',
-            peak_km: 42, longest_planned_km: 19, long_threshold_km: 15.8, long_below_threshold: false, weeks_done: 3, weeks_past: 5,
+            peak_km: 42, longest_planned_km: 19, long_threshold_km: 15.8, long_below_threshold: false, weeks_done: 3, weeks_past: 5, runs_per_week: 5,
             weeks: ['build', 'build', 'build', 'recovery', 'build', 'build', 'build', 'recovery', 'build', 'peak', 'taper', 'race'].map((phase, index) => ({
               week: index + 1, week_start: new Date(Date.UTC(2026, 8, 21 + index * 7)).toISOString().slice(0, 10), phase,
               km: phase === 'race' ? 33.7 : 28 + index, long_km: phase === 'race' ? 21.1 : 14 + (index % 3), zone_runs: { easy: 2, steady: 1, race: index % 2, fast: 0 }, quality_runs: { easy: 0, steady: phase === 'build' ? 1 : 0, race: phase === 'race' ? 0 : 1, fast: 0 },
               actual_km: index < 6 ? 25.5 + index : 0, actual_longest_km: index < 6 ? 12.4 : 0,
+              // SPEC-151: the widest run lists (two quality runs, easy runs, race week) lay out too.
+              runs: phase === 'race' ? [{ kind: 'event', km: 21.1 }, ...Array(4).fill({ kind: 'easy', km: 3.2 })]
+                : [{ kind: 'long', km: 14 + (index % 3) }, { kind: 'steady', km: 6.5 }, { kind: 'race', km: 6.5 }, { kind: 'easy', km: 4.5 }, { kind: 'easy', km: 4.5 }],
               adjusted: index === 5, raised: index === 4, status: ['done', 'partial', 'done', 'missed', 'done', 'current'][index] || 'upcoming' })),
           },
           } });
