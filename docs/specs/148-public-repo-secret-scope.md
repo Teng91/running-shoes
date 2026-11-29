@@ -13,7 +13,7 @@
 
 ## Goals
 
-- `FLY_API_TOKEN` 改為 `production` environment 的 secret，environment 只允許 `main` 使用；讀它的部署、回滾與異地備份 job 都宣告 `environment: production`，其他 job 都不宣告。
+- 讀 `FLY_API_TOKEN` 的部署、回滾與異地備份 job 都宣告 `environment: production`，其他 job 都不宣告；environment 只允許 `main` 使用，所以這三個 job 只能在 `main` 執行，token 也能放進 environment secret。目前 token 仍是 repository secret（見 rollout 的現況）。
 - 異地備份改用 [age](https://age-encryption.org) 公鑰加密：CI 只有公鑰（repository variable `BACKUP_AGE_RECIPIENT`），整個 workflow 沒有任何能解密 artifact 的東西；私鑰只在維護者手上。
 - 因為 runner 解不開，加密前先確認打包內容（`.db`、`.db.sha256`、`manifest.json`），加密後確認輸出是 age 格式才上傳；明文在任何結果下都會刪除。
 - 新增 `SECURITY.md` 並開啟 private vulnerability reporting；repo 設定強制 Actions 釘選完整 SHA。
@@ -48,6 +48,7 @@
 - Schema／資料 migration：無（schema 15 不變）；正式映像內容不變。
 - 上線前（維護者）：以 `age-keygen` 產生金鑰，私鑰存入密碼管理器，公鑰設為 repository variable `BACKUP_AGE_RECIPIENT`；在 `production` environment 新增 `FLY_API_TOKEN`。
 - 上線與 smoke test：合併後的部署 job 在 `production` environment 中執行，release-check 照常；在 Actions 手動觸發一次 `offsite-backup`，下載 artifact 並以私鑰解密、執行 `database_backup.py drill`。確認後刪除 repository 層級的 `FLY_API_TOKEN`；`BACKUP_PASSPHRASE` 等最後一份 `.tar.gz.enc` 到期（30 天）後再刪除，期間舊備份仍以原指令解密。
+- 現況（2026-11-29）：age 加密、公鑰 variable、`SECURITY.md`、私下回報與 `sha_pinning_required` 都已上線；手動觸發的備份以私鑰解密並通過還原演練。`FLY_API_TOKEN` 則仍是 repository secret：新產生的 deploy token 存進 `production` environment 後，CI 的 `fly ssh console` 連續兩次失敗；同樣方式產生的 token 在本機（沒有任何 Fly 登入資料）可以 SSH，原因待查。因此環境 secret 已刪除、兩把新 token 已撤銷，部署與備份照舊使用原本的 repository secret，「分支上的 workflow 讀不到 token」這層保護尚未生效。
 - 回滾方式與資料相容性：revert 這次的 workflow 變更即可回到通行碼加密；若已刪除 repository 層級的 secret，要先把 `FLY_API_TOKEN`（與 `BACKUP_PASSPHRASE`）加回 repository secret。已上傳的 `.tar.gz.age` 仍可用私鑰解密。
 
 ## Acceptance criteria

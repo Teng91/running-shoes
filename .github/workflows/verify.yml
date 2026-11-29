@@ -188,8 +188,8 @@ jobs:
 
   # With rollback, the only jobs that receive FLY_API_TOKEN. They install and run no
   # project packages: they only drive flyctl against the app named in fly.toml.
-  # SPEC-148: the token is a secret of the production environment, which only main may
-  # use, so a workflow edited on another branch cannot read it.
+  # SPEC-148: they run in the production environment, which only main may use. The token
+  # is still a repository secret; as an environment secret a branch could not read it.
   deploy:
     if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
     needs: [verify, frontend-layout, frontend-e2e, frontend-pwa, diagnostics-roundtrip]
@@ -213,7 +213,7 @@ jobs:
           FLY_API_TOKEN: ${{ secrets.FLY_API_TOKEN }}
         run: |
           if [ -z "$FLY_API_TOKEN" ]; then
-            echo "::error::Secret FLY_API_TOKEN of the production environment is not set (README: 自動部署與發版)"
+            echo "::error::Secret FLY_API_TOKEN is not set (README: 一次性設定：production environment 與 FLY_API_TOKEN)"
             exit 1
           fi
       - name: Wake the production machine
