@@ -137,6 +137,12 @@ flowchart TB
     Factory --> Runs[routers/runs.py]
     Factory --> StravaRoutes[routers/strava.py]
     Factory --> Health[routers/health.py]
+    Factory --> WorkspaceRoutes[routers/workspace.py<br/>operations / history / account restore]
+    WorkspaceRoutes --> Operations[services/operations.py<br/>receipts / expected versions]
+    WorkspaceRoutes --> HistoryService[services/history.py<br/>audit paging / recovery]
+    WorkspaceRoutes --> Restore[services/account_restore.py<br/>preview / merge / update]
+    Restore --> ImportPlan[services/account_import_plan.py<br/>and account_import.py]
+    Restore --> Backup[backup_contract.py<br/>v1–v7 archives]
     Factory --> Middleware[middleware.py]
     Factory --> Seed[seeding.py]
     Runs --> RunService[services/runs.py]
@@ -203,7 +209,7 @@ flowchart TB
 `backend/main.py` 只輸出由 `create_app()` 建立的 ASGI app，不包含 route 或歷史相容 aliases。
 `backend/app_factory.py` 建立 FastAPI、掛載 middleware／router，並從 `app.state` 取得 settings、engine、
 session factory 與 frontend path，使測試可完整注入隔離環境。
-auth、goals、monthly、agent、reports、analytics、exports、spending、shoes、runs、strava 與 health 都是獨立垂直切片；runs 與 strava 把跨資料表的里程
+auth、admin、goals、race_goal、race_results、monthly、agent、reports、analytics、exports、spending、shoes、runs、strava、workspace 與 health 都是獨立垂直切片；runs 與 strava 把跨資料表的里程
 同步委派給 framework-independent service，exports router 只負責 HTTP response mapping。啟動 migration 位於 `backend/migrations.py` 並寫入
 schema version。router 不能反向 import `backend.main`，service 也不能 import FastAPI 或 router。
 
@@ -217,25 +223,28 @@ schema version。router 不能反向 import `backend.main`，service 也不能 i
 ```mermaid
 flowchart LR
     HTML[index.html] --> Boot[app-boot.js<br/>啟動狀態]
-    HTML --> Lifecycle[app-lifecycle.js<br/>classic compatibility bridge]
+    HTML --> Lifecycle[app-lifecycle.js<br/>registries / appForms]
     Bootstrap --> Native[runtime/feature-lifecycle.mjs<br/>native module, no DOM / I/O]
     Lifecycle --> Native
-    HTML --> State[app-state.js<br/>共享 state]
-    State --> Session[app-session.js<br/>session 身分]
+    HTML --> State[app-state.js<br/>coreData / appStorage / runRules / appCalendar]
+    State --> Session[app-session.js<br/>captureAuthSession]
     Session --> Format[app-format.js<br/>runFormat / shoeFormat / raceFormat / goalFormat]
-    Format --> API[app-api.js<br/>HTTP adapters]
-    API --> AuthUI[app-auth.js<br/>session lifecycle]
+    Format --> API
+    API[app-api.js<br/>appApi] --> AuthUI[app-auth.js<br/>session lifecycle]
     AuthUI --> Streams[app-streams.js<br/>JSON SSE lifecycle]
     Streams --> Resources[app-resources.js<br/>cache adapters]
     Resources --> Store[runtime/resource-store.mjs<br/>tickets / per-resource completion]
     Resources --> CoreData[runtime/core-data.mjs<br/>core data store / read-only view]
-    Resources --> Core[app-core.js<br/>shell / theme / loadData]
+    Resources --> Core[app-core.js<br/>appShell / theme / tabs]
     Resources --> Workspace[app-workspace.js<br/>drafts / durable run queue bridge]
     Workspace --> WorkspaceNative[runtime/workspace-controller.mjs<br/>injected storage / session]
+    Workspace --> LocalStore[app-local-store.js<br/>IndexedDB adapter]
+    Workspace --> RestoreUI[app-account-restore.js<br/>restore preview / window]
+    RestoreUI --> RestoreNative[runtime/account-restore-controller.mjs<br/>operation / session / cleanup]
     Workspace --> History[app-history.js<br/>audit paging / recover deletion]
     Workspace --> Account[app-account.js<br/>invites / admin help / delete account]
     Core --> Store
-    Core --> Inline[app-inline-editors.js<br/>live DOM / row snapshots]
+    Core --> Inline[app-inline-editors.js<br/>appInlineEdits / row snapshots]
     Lifecycle --> Forms[runtime/form-operations.mjs<br/>draft baseline / operations]
     Streams -.-> AgentUI
     Streams -.-> ReportsUI
@@ -244,7 +253,7 @@ flowchart LR
     ModelsUI --> AgentUI
     MarkdownUI[app-markdown.js] --> AgentUI
     Core --> ReportsUI[app-reports.js]
-    Core --> RunCRUD[app-runs.js]
+    Core --> RunCRUD[app-runs.js<br/>run CRUD / runLog]
     RunCRUD --> RunNative[runtime/run-controller.mjs<br/>injected session / transport]
     RunCRUD --> StravaUI[app-strava.js]
     StravaUI --> StravaNative[runtime/strava-controller.mjs<br/>window / preview / import ownership]
@@ -255,9 +264,9 @@ flowchart LR
     Dashboard --> Onboarding[app-onboarding.js<br/>新帳號三步驟引導]
     Core --> ExportsUI[app-exports.js<br/>匯出下載]
     Core --> GoalsUI[app-goals.js<br/>目標設定與進度]
-    Core --> Charts[app-charts.js<br/>共用 registry / utilities]
+    Core --> Charts[app-charts.js<br/>appCharts: every Chart.js chart]
     Charts --> ShoeCharts[app-shoe-charts.js]
-    Charts --> MileageCharts[app-monthly-charts.js]
+    Charts --> MileageCharts[app-monthly-charts.js<br/>year selector / analysisYear]
     Charts --> TrendCharts[app-trend-charts.js<br/>訓練趨勢]
     Charts --> PaceCharts[app-pace-charts.js<br/>配速分析]
     PaceCharts --> RaceGoal[app-race-goal.js<br/>目標賽事表單]
@@ -273,7 +282,6 @@ flowchart LR
     RunInsights --> Bootstrap
     ShoesUI --> Bootstrap
     Dashboard --> Bootstrap
-    Monthly --> Bootstrap
     ExportsUI --> Bootstrap
     GoalsUI --> Bootstrap
     Charts --> Bootstrap
@@ -283,12 +291,13 @@ flowchart LR
     Dialogs[app-dialogs.js<br/>focus / keyboard / semantics] --> Bootstrap
     Dates[app-dates.js<br/>calendar / cross-day] --> Bootstrap
     Updates[app-updates.js<br/>explicit PWA update] --> Bootstrap
+    Actions[app-actions.js<br/>delegated data-* UI actions] --> Bootstrap
 ```
 
 `app-state.js` 只保存共享 state、常數、帳號時區的日曆（`appCalendar.localDateISO()` 等，時區由 window 事件 `account-timezone` 帶入，SPEC-147）與有 try/catch 的 localStorage 存取函式；其他 script 只經三個凍結命名空間使用它們：`appStorage`（本機儲存）、`runRules`（與後端一致的運動類型與配速上下限）、`appCalendar`（日曆），主題狀態只在 `app-core.js`、支出年份只在 `app-spending.js`（SPEC-154）；身分只經 `captureAuthSession()` 的 `token`／`name`／`account` 讀取，`authToken`、`currentUser` 不離開 `app-session.js`；跑步洞察與 Strava 只讀 `app-runs.js` 的凍結 `runLog`（`runPage()` 是當頁的唯讀快照），不碰 run controller（SPEC-154）；每個可寫入的共用狀態只在擁有它的 script：外殼的重繪快取（功能以 `appShell.markPanelStale()` 要求重畫）、圖表（`app-charts.js` 的 `appCharts.drawChart()`／`dropCharts()`）、分析年份（年份選單的 `app-monthly-charts.js`，其他功能讀 `analysisYear()`）、儀表板請求編號（`app-run-insights.js`）、本機工作區與開著的行內編輯器；外殼、表單與行內編輯對外只提供 `appShell`、`appForms`、`appInlineEdits`（SPEC-156）；`app-api.js` 是 transport adapter，其他 script 只經凍結的 `appApi` 命名空間呼叫它（`appApi.apiGet(...)`），不直接用它的頂層名稱或請求紀錄（SPEC-149）；`app-auth.js` 管理 session
 transition；`app-core.js` 組合畫面資料但不承擔 feature-specific rendering：功能 script 載入時以 `registerPanel()`（繪製、分頁打開前準備、重畫鍵）、
 `registerResourceReader()`（`loadData()` 的額外資源，例如跑步紀錄）與 `registerDataHooks()`（資源到達、整體失效、`refreshPanels()` 重繪後、匯入紀錄）登記自己，
-殼層不以名稱呼叫任何功能函式，依賴方向是 feature → shell（SPEC-101）。資料變更後的重繪只有 `app-core.refreshPanels(resource)` 一個入口（SPEC-135）；
+殼層不以名稱呼叫任何功能函式，依賴方向是 feature → shell（SPEC-101）。資料變更後的重繪只有 `appShell.refreshPanels(resource)` 一個入口（SPEC-135），晚到的資料以 `appShell.markPanelStale(name)` 要求下次重畫（SPEC-156）；
 對話框以 `registerDialog()` 登記關閉方式，其他 script 用 `closeDialog(id)`；自動更新前的忙碌判斷以 `registerBusyCheck()` 登記，`app-updates.js` 只問 `featureBusy()`（SPEC-135）。跑步 CRUD、Strava 與洞察分別位於
 三個 module，降低修改匯入功能時誤動月曆或編輯流程的風險。
 

@@ -116,7 +116,7 @@ flowchart LR
 - **依賴方向固定**：routers → services／read_models → models；routers 不建查詢、services 不碰 FastAPI，由 `architecture-check` 在 CI 擋下違規；前端 script 之間的共用名稱與後端過於複雜的函式只准變少（`scripts/architecture_ratchet.json`）。
 - **讀寫分離**：`services/` 擁有交易與寫入（版本檢查、冪等回執、里程增減、稽核），`read_models/` 是只讀的使用者範圍統計，HTTP、月報與 AI 工具共用。
 - **AI 只讀 read model**：13 個資料庫工具都是既有 read model 的薄 adapter，不自己重算數字；網路搜尋結果一律當成不可信資料。
-- **前端狀態有主人**：跑步、Strava、還原等流程的狀態與操作 ID 由 native module 管理，DOM 留在 bridge；登入換帳號時舊請求失效，不會覆蓋新畫面。
+- **前端狀態有主人**：跑步、Strava、還原等流程的狀態與操作 ID 由 native module 管理，DOM 留在 bridge；登入換帳號時舊請求失效，不會覆蓋新畫面。每個可寫入的共用狀態只由擁有它的 script 改寫（重繪快取在外殼、圖表在 `app-charts.js`、分析年份在年份選單），script 之間只經凍結的命名空間（`appApi`、`appShell`、`appCharts`、`appForms`…）與註冊函式往來（SPEC-154、SPEC-156）。
 
 完整的模組地圖、圖表與演進順序在 [`docs/architecture.md`](docs/architecture.md)。
 
@@ -190,7 +190,7 @@ flowchart LR
 | 決策 | 得到 | 代價 |
 | --- | --- | --- |
 | **單機 SQLite**，不用 Postgres | 沒有額外服務；備份、還原、回滾腳本都是檔案層級；免費方案就能跑 | 只能一台機器；用寫入保留、WAL 與 busy timeout 處理並行 |
-| **前端不用框架、不打包** | 沒有建置工具鏈；部署就是靜態檔；CSP 雜湊由建置腳本計算 | classic scripts 共用全域範圍，所以有測試禁止重複的頂層宣告 |
+| **前端不用框架、不打包** | 沒有建置工具鏈；部署就是靜態檔；CSP 雜湊由建置腳本計算 | classic scripts 共用全域範圍，所以有測試禁止重複的頂層宣告；script 之間只經凍結命名空間與註冊函式往來，跨 script 名稱數只准變少（目前 77 個） |
 | **計算全在後端、AI 只寫文字** | 首頁、圖表、月報、AI 的數字永遠一致；模型換了也不會算錯 | 每個新問題都要先有 read model 與工具，不能直接丟給模型 |
 | **配速不存、由時間推導** | 改距離或時間後配速自動正確；平均一律時間加權 | 每次讀取都要計算（資料量小，成本可忽略） |
 | **規格先行、AC 對應具名測試** | 文件與程式不會分歧；`docs-check` 會擋下缺測試的規格 | 每個功能多一份文件的成本 |
@@ -256,8 +256,8 @@ merge 到 main ─▶ 喚醒機器 → volume 上快照資料庫 → 部署 → 
 | 2026-11-29 | v5.5.4 | 課表把每週拆成幾次跑、每次多遠：長跑、品質跑與輕鬆跑的距離，次數依自己平常每週跑幾次 |
 | 2026-11-30 | v5.5.5 | 課表的每次跑步維持輕鬆為主：每週 3 次不再排兩次品質跑，品質跑最多 4 成且不超過比賽距離、可分段，輕鬆跑不比長跑長，距離剛好加總 |
 | 2026-11-30 | v5.5.6 | 比賽結束後保留課表，直到設定下一場比賽：比賽週也會判定達成，說明改成比賽結束的總結 |
-| 2026-11-30 | v5.6.1 | 共用狀態各有一個擁有者：外殼的重繪快取、圖表、分析年份與儀表板請求只由擁有它們的 script 改寫，外殼、表單、行內編輯與圖表收進凍結命名空間，跨 script 共用名稱 97 → 77 |
 | 2026-11-30 | v5.6.0 | 比賽紀錄：比賽後記下正式完賽時間並和目標、預估比較，換下一場目標時保留已結束的比賽與課表（schema 16、備份 v7）；前端共用狀態收進凍結命名空間、功能之間不再直接引用，跨 script 共用名稱 118 → 97，複雜度上限降到 9 |
+| 2026-11-30 | v5.6.1 | 共用狀態各有一個擁有者：外殼的重繪快取、圖表、分析年份與儀表板請求只由擁有它們的 script 改寫，外殼、表單、行內編輯與圖表收進凍結命名空間，跨 script 共用名稱 97 → 77 |
 
 ---
 
@@ -426,19 +426,19 @@ running-shoes/
 │   │   ├── run-controller.mjs # 注入 transport/session 的跑步 state
 │   │   ├── strava-controller.mjs # 預覽、匯入與視窗操作所有權
 │   │   ├── account-restore-controller.mjs # 還原預覽的操作、session 與清理所有權
-│   │   ├── core-data.mjs # 核心資料（鞋款、月跑量、目標、匯入紀錄、支出）的 store、載入規則與唯讀 view
+│   │   ├── core-data.mjs # 核心資料（鞋款、月跑量、目標、匯入紀錄、支出）的 store、載入規則與唯讀 view（不含畫面選擇，例如年份）
 │   │   └── race-plan-view.mjs # 訓練課表的表格列與說明文字（不碰 DOM，格式函式由呼叫端注入）
-│   ├── app-lifecycle.js  # 過渡橋接，以及面板、對話框與更新忙碌判斷的登記處
-│   ├── app-inline-editors.js # 表格輸入 DOM、列快照與 session 清理
+│   ├── app-lifecycle.js  # 過渡橋接，面板、對話框、UI 動作與更新忙碌判斷的登記處，表單工具 appForms
+│   ├── app-inline-editors.js # 表格輸入 DOM、列快照與 session 清理，對外只提供 appInlineEdits
 │   ├── app-dates.js      # 日曆日期與跨日限制／恢復（帳號時區改變時一併更新）
 │   ├── app-dialogs.js    # 共用焦點、Tab、Escape 與彈窗語義
 │   ├── app-updates.js    # 版本資訊、新部署偵測與確認後才重載的更新提示
 │   ├── app-actions.js    # data-* 介面動作的事件委派（不寫 inline handler）
 │   ├── app.js            # Dashboard 初始化
 │   ├── app-boot.js       # 啟動 loading、逾時與 stylesheet readiness
-│   ├── app-state.js      # 共用記憶體 state、presentation constants 與帳號時區的日曆
-│   ├── app-session.js    # 登入 session 身分（token、使用者、世代）、續期與過期通知
-│   ├── app-format.js     # 共用格式化：runFormat／shoeFormat／raceFormat／goalFormat（SPEC-145）
+│   ├── app-state.js      # 核心資料唯讀 view（coreData）與 appStorage／runRules／appCalendar 命名空間
+│   ├── app-session.js    # 登入 session 身分（token、使用者、世代），其他 script 只經 captureAuthSession() 讀取
+│   ├── app-format.js     # 共用格式化：runFormat／shoeFormat（含換鞋門檻）／raceFormat（含課表格式）／goalFormat
 │   ├── app-api.js        # HTTP／upload helpers，其他 script 只經凍結的 appApi 命名空間使用
 │   ├── app-auth.js       # 登入、註冊、登出與帳號切換
 │   ├── app-streams.js    # 共用 SSE 解碼、取消與完成狀態
@@ -448,14 +448,14 @@ running-shoes/
 │   ├── app-account.js    # 邀請碼註冊、管理員邀請碼／臨時密碼、帳號時區與刪除帳號
 │   ├── app-account-restore.js # 還原預覽與視窗操作身分
 │   ├── app-history.js    # 異動分頁與誤刪復原 UI
-│   ├── app-core.js       # Shell、主題、分頁與聚合資料載入
+│   ├── app-core.js       # Shell、主題、分頁與聚合資料載入，對外只提供 appShell
 │   ├── app-dashboard.js  # 首頁卡片、提醒與跑鞋表格（格式化在 app-format.js）
 │   ├── app-onboarding.js # 新帳號的三步驟引導卡
 │   ├── app-exports.js    # 跑鞋匯出與帳號備份下載
 │   ├── app-goals.js      # 年度目標總覽、每月達標與目標設定
-│   ├── app-charts.js     # 共用圖表 registry 與 label utilities
+│   ├── app-charts.js     # 所有 Chart.js 圖表的登記處（appCharts.drawChart／dropCharts）與 label utilities
 │   ├── app-shoe-charts.js # 跑鞋生命週期、成本、時間軸與分配
-│   ├── app-monthly-charts.js # 月份／年度選擇、跑量圖表、歷年比較與年度回顧
+│   ├── app-monthly-charts.js # 年份選單（擁有分析年份）、跑量圖表、歷年比較與年度回顧
 │   ├── app-trend-charts.js # 訓練趨勢：熱力圖、每週跑量與長距離、星期分布、年度累計
 │   ├── app-pace-charts.js # 個人最佳與比賽準備：摘要卡、長距離、強度分布與配速趨勢；課表排版交給 runtime/race-plan-view.mjs
 │   ├── app-race-goal.js  # 目標賽事表單：新增、修改與刪除
@@ -465,9 +465,9 @@ running-shoes/
 │   ├── app-models.js     # AI／月報共用模型選單
 │   ├── app-markdown.js   # 不可信 Markdown 的安全呈現
 │   ├── app-reports.js    # 月報讀取、產生與串流顯示
-│   ├── app-runs.js       # 跑步 CRUD、分頁與鞋款選擇
+│   ├── app-runs.js       # 跑步 CRUD、分頁與鞋款選擇，其他功能只讀唯讀的 runLog
 │   ├── app-strava.js     # Strava 預覽、配對與匯入 UI
-│   ├── app-run-insights.js # 跑步月曆、洞察與單鞋分析 UI
+│   ├── app-run-insights.js # 跑步月曆、洞察與單鞋分析 UI（儀表板分析的請求編號只在這裡）
 │   ├── app-shoes.js      # 跑鞋編輯與 modal 互動
 │   ├── styles.css        # 自動產生的單一樣式資產，請修改 css/ 來源
 │   ├── manifest.webmanifest # PWA 名稱、顏色與圖示設定
