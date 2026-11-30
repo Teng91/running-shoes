@@ -342,6 +342,6 @@ def test_lifespan_thresholds_are_one_policy_for_alerts_status_and_frontend(db, u
     assert {alert["message"].split()[1]: alert["severity"] for alert in alerts} == {"Worn": "urgent", "Half": "warning"}
     statuses = {shoe["model"]: shoe["lifecycle_status"] for shoe in list_my_shoes(db, user.id)["shoes"]}
     assert statuses == {"Worn": "replace_soon", "Half": "monitor", "Fresh": "healthy"}
-    state = Path("frontend/app-state.js").read_text(encoding="utf-8")
-    assert f"const LIFECYCLE_MONITOR_PERCENT = {MONITOR_USAGE_PERCENT:g};" in state
-    assert f"const LIFECYCLE_REPLACE_SOON_PERCENT = {REPLACE_SOON_USAGE_PERCENT:g};" in state
+    thresholds = Path("frontend/app-format.js").read_text(encoding="utf-8")  # SPEC-156
+    assert f"const LIFECYCLE_MONITOR_PERCENT = {MONITOR_USAGE_PERCENT:g};" in thresholds
+    assert f"const LIFECYCLE_REPLACE_SOON_PERCENT = {REPLACE_SOON_USAGE_PERCENT:g};" in thresholds

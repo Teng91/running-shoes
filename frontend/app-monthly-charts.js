@@ -1,6 +1,21 @@
 // Month/year selectors, monthly, annual, per-shoe and year-over-year mileage charts and the
 // year in review; training trends live in app-trend-charts.js.
 // ====== Charts ======
+// SPEC-156: the year the analysis tab shows. This script owns it: the year selector changes it,
+// and loaded monthly history keeps it valid; other features read it with analysisYear().
+let selectedYear = null;
+registerFeatureReset('analysis-year', () => { selectedYear = null; });
+
+function analysisYear() {
+  return selectedYear;
+}
+
+// Keep a year that has records, else the newest year with records, else the account's year.
+function chooseAnalysisYear(current) {
+  const years = [...new Set(coreData.monthlyMileages.map(item => item.year))].sort((a, b) => b - a);
+  return current && years.includes(current) ? current : (years[0] || appCalendar.appCalendarDate().year);
+}
+
 // One year selector drives every year-scoped view on the monthly tab.
 function populateYearSelect() {
   const sel = document.getElementById('year-select');
@@ -23,21 +38,23 @@ function populateYearSelect() {
 function onYearChange() {
   const sel = document.getElementById('year-select');
   selectedYear = parseInt(sel.value, 10) || null;
-  renderedPanels.delete('monthly');
-  renderActivePanel();
+  appShell.markPanelStale('monthly');
+  appShell.renderActivePanel();
 }
 
 // SPEC-145: this chart's own request counter. A newer draw, a full redraw or a sign-out makes an
 // older yearly read stale; invalidating the annual cache is caught by resourceStore.current().
 let shoeStackedRequestId = 0;
 registerFeatureReset('shoe-stacked-chart', () => { shoeStackedRequestId++; });
-registerDataHooks({ invalidated: () => { shoeStackedRequestId++; } });
+registerDataHooks({
+  invalidated: () => { shoeStackedRequestId++; },
+  // Loaded monthly history picks the year to show (before the panels redraw).
+  arrived: resource => { if (resource === 'monthly') selectedYear = chooseAnalysisYear(selectedYear); },
+});
 
 // ====== Monthly Mileage Charts ======
 function renderMonthlyCharts() {
-  ['monthlyYear', 'shoeStacked', 'yearlyTotal', 'yearOverYear', 'weekly', 'cumulative', 'longRun', 'weekday'].forEach(key => {
-    if (chartInstances[key]) { chartInstances[key].destroy(); delete chartInstances[key]; }
-  });
+  appCharts.dropCharts('monthlyYear', 'shoeStacked', 'yearlyTotal', 'yearOverYear', 'weekly', 'cumulative', 'longRun', 'weekday');
   populateYearSelect();
   renderMonthlyYearChart();
   renderShoeStackedChart();
@@ -48,7 +65,7 @@ function renderMonthlyCharts() {
 
 async function renderShoeStackedChart() {
   if (document.querySelector('.tab-panel.active')?.dataset.panel !== 'monthly') return;
-  if (chartInstances.shoeStacked) { chartInstances.shoeStacked.destroy(); delete chartInstances.shoeStacked; }
+  appCharts.dropCharts('shoeStacked');
   const year = parseInt(document.getElementById('year-select')?.value, 10);
   if (!year) return;
   const requestId = ++shoeStackedRequestId;
@@ -67,12 +84,12 @@ async function renderShoeStackedChart() {
     yearRuns = result.value;
   } catch (error) {
     console.error('載入年度跑步紀錄失敗:', error);
-    if (requestId === shoeStackedRequestId) renderedPanels.delete('monthly');
+    if (requestId === shoeStackedRequestId) appShell.markPanelStale('monthly');
     return;
   }
 
   if (document.querySelector('.tab-panel.active')?.dataset.panel !== 'monthly') {
-    renderedPanels.delete('monthly');
+    appShell.markPanelStale('monthly');
     return;
   }
 
@@ -105,7 +122,7 @@ async function renderShoeStackedChart() {
   const textColor = getThemeColor('--text-dim', '#8b8d9a');
   const gridColor = getThemeColor('--chart-grid', '#f1f5f9');
 
-  chartInstances.shoeStacked = new Chart(document.getElementById('chart-shoe-stacked'), {
+  appCharts.drawChart('shoeStacked', 'chart-shoe-stacked', {
     type: 'bar',
     data: { labels, datasets },
     options: {
@@ -128,7 +145,7 @@ async function renderShoeStackedChart() {
 }
 
 function renderYearlyTotalChart() {
-  if (chartInstances.yearlyTotal) { chartInstances.yearlyTotal.destroy(); delete chartInstances.yearlyTotal; }
+  appCharts.dropCharts('yearlyTotal');
   if (coreData.monthlyMileages.length === 0) return;
 
   const textColor = getThemeColor('--text-dim', '#8b8d9a');
@@ -142,7 +159,7 @@ function renderYearlyTotalChart() {
   const years = [...yearMap.keys()].sort((a, b) => a - b);
   const totals = years.map(y => parseFloat(yearMap.get(y).toFixed(2)));
 
-  chartInstances.yearlyTotal = new Chart(document.getElementById('chart-yearly-total'), {
+  appCharts.drawChart('yearlyTotal', 'chart-yearly-total', {
     type: 'bar',
     data: {
       labels: years.map(String),
@@ -185,7 +202,7 @@ function renderYearlyTotalChart() {
 }
 
 function renderMonthlyYearChart() {
-  if (chartInstances.monthlyYear) { chartInstances.monthlyYear.destroy(); delete chartInstances.monthlyYear; }
+  appCharts.dropCharts('monthlyYear');
   const sel = document.getElementById('year-select');
   const year = parseInt(sel.value, 10);
   if (!year) return;
@@ -203,7 +220,7 @@ function renderMonthlyYearChart() {
   const monthsWithData = yearData.length;
   const avg = monthsWithData > 0 ? total / monthsWithData : 0;
 
-  chartInstances.monthlyYear = new Chart(document.getElementById('chart-monthly-year'), {
+  appCharts.drawChart('monthlyYear', 'chart-monthly-year', {
     type: 'bar',
     data: {
       labels,
@@ -266,7 +283,7 @@ function yearOverYearSeries(months, year, todayISO) {
 }
 
 function renderYearOverYearChart() {
-  if (chartInstances.yearOverYear) { chartInstances.yearOverYear.destroy(); delete chartInstances.yearOverYear; }
+  appCharts.dropCharts('yearOverYear');
   const note = document.getElementById('yoy-note');
   const byYear = new Map();
   coreData.monthlyMileages.forEach(m => {
@@ -287,7 +304,7 @@ function renderYearOverYearChart() {
       order: emphasis ? 0 : 1,
     };
   });
-  chartInstances.yearOverYear = new Chart(document.getElementById('chart-year-over-year'), {
+  appCharts.drawChart('yearOverYear', 'chart-year-over-year', {
     type: 'line',
     data: { labels: Array.from({ length: 12 }, (_, i) => (i + 1) + '月'), datasets },
     options: {
@@ -335,7 +352,7 @@ async function renderYearReview() {
     review = result.value;
   } catch (error) {
     console.error('載入年度回顧失敗:', error);
-    if (requestId === yearReviewRequestId) renderedPanels.delete('monthly');
+    if (requestId === yearReviewRequestId) appShell.markPanelStale('monthly');
     return;
   }
   const [, endMonth, endDay] = (review.end_date || '').split('-').map(Number);
@@ -353,14 +370,14 @@ async function renderYearReview() {
   const goal = review.goal.active && review.goal.percent != null ? `年度目標 ${km(review.goal.yearly_km)} 的 ${review.goal.percent}%` : '';
   const longest = review.longest_run;
   target.innerHTML = [
-    reviewCard('總跑量', km(review.total_km), [change, goal].filter(Boolean).join('<br>')),
-    reviewCard('跑步', `${review.run_count} 次`, `${review.run_days} 天有跑（${review.active_day_percent}% 的日子）`),
-    reviewCard('平均每次', km(review.average_km), `最長連續 ${review.longest_streak_days} 天`),
-    reviewCard('最長一次', km(longest.km), `${md(longest.date)} · ${esc(shoeFormat.shoeName(longest.shoe_id))}`),
-    reviewCard('最多的一週', km(review.biggest_week.km), `${md(review.biggest_week.week_start)} 那週`),
-    reviewCard('最多的月份', `${review.biggest_month.month} 月`, km(review.biggest_month.km)),
-    reviewCard('最常穿', esc(shoeFormat.shoeName(review.top_shoe.shoe_id)), `${km(review.top_shoe.km)} · ${review.top_shoe.runs} 次`),
-    reviewCard('買鞋', `${review.shoes_bought} 雙`, review.shoes_bought
+    appCharts.reviewCard('總跑量', km(review.total_km), [change, goal].filter(Boolean).join('<br>')),
+    appCharts.reviewCard('跑步', `${review.run_count} 次`, `${review.run_days} 天有跑（${review.active_day_percent}% 的日子）`),
+    appCharts.reviewCard('平均每次', km(review.average_km), `最長連續 ${review.longest_streak_days} 天`),
+    appCharts.reviewCard('最長一次', km(longest.km), `${md(longest.date)} · ${esc(shoeFormat.shoeName(longest.shoe_id))}`),
+    appCharts.reviewCard('最多的一週', km(review.biggest_week.km), `${md(review.biggest_week.week_start)} 那週`),
+    appCharts.reviewCard('最多的月份', `${review.biggest_month.month} 月`, km(review.biggest_month.km)),
+    appCharts.reviewCard('最常穿', esc(shoeFormat.shoeName(review.top_shoe.shoe_id)), `${km(review.top_shoe.km)} · ${review.top_shoe.runs} 次`),
+    appCharts.reviewCard('買鞋', `${review.shoes_bought} 雙`, review.shoes_bought
       ? `NT$ ${Math.round(review.shoe_spend).toLocaleString()}${review.cost_per_km != null ? ` · 每 km NT$ ${review.cost_per_km.toFixed(1)}` : ''}` : '這一年沒有買鞋'),
   ].join('');
 }

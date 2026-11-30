@@ -37,7 +37,7 @@ async function selectTab(page, name) {
 async function assertLayout(page, label) {
   // Chart.js resizes via ResizeObserver after the viewport changes. Wait for
   // the observable result instead of assuming a fixed 100 ms is enough on CI.
-  await page.waitForFunction(() => Object.values(chartInstances).every(chart =>
+  await page.waitForFunction(() => appCharts.chartList().every(chart =>
     !chart.canvas.getClientRects().length || (chart.width > 0 && chart.chartArea?.width > 0 && chart.chartArea?.height > 0 && chart.width <= chart.canvas.parentElement.clientWidth + 1)
   ), null, { timeout: 5000 });
   const issues = await page.evaluate(() => {
@@ -123,7 +123,7 @@ async function assertLayout(page, label) {
       if (box.left < 0 || box.right > innerWidth + 1 || box.top < 0 || box.bottom > innerHeight + 1 ||
           modal.scrollWidth > modal.clientWidth + 1) problems.push('modal overflow');
     }
-    for (const chart of Object.values(chartInstances)) {
+    for (const chart of appCharts.chartList()) {
       if (!visible(chart.canvas)) continue;
       if (chart.width > chart.canvas.parentElement.clientWidth + 1) problems.push(`canvas overflow: ${chart.canvas.id}`);
       if (chart.chartArea.width < 100 || chart.chartArea.height < 100) problems.push(`squeezed plot: ${chart.canvas.id}`);
@@ -503,7 +503,7 @@ async function run(engine, name) {
               assert.equal(await page.locator('#race-ref-time').inputValue(), '52:00', 'cancel restores the saved reference');
             }
             assert.equal(await page.locator('.tab-panel.active canvas').count(), expected);
-            assert.equal(await page.evaluate(() => Object.values(chartInstances).filter(c => c.canvas.getClientRects().length).length), expected, 'all charts initialized with data');
+            assert.equal(await page.evaluate(() => appCharts.chartList().filter(c => c.canvas.getClientRects().length).length), expected, 'all charts initialized with data');
             await page.locator('.tab-panel.active .table-wrap').evaluateAll(wrappers => wrappers.forEach(wrapper => {
               wrapper.scrollLeft = wrapper.scrollWidth;
               if (wrapper.scrollWidth > wrapper.clientWidth + 1 && wrapper.scrollLeft === 0) throw Error('wide table cannot scroll');

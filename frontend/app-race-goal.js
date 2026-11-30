@@ -130,7 +130,7 @@ async function saveRaceGoal() {
     status.textContent = '比賽目標已儲存。';
     setRaceSettingsOpen(false);
     prepareRaceForm();
-    refreshPanels('race');
+    appShell.refreshPanels('race');
   } catch (failure) {
     if (failure.name === 'AbortError' || !isCurrentAuthSession(session)) return;
     status.textContent = failure.message || '比賽目標儲存失敗。';
@@ -153,7 +153,7 @@ async function deleteRaceGoal() {
     status.textContent = '比賽目標已刪除。';
     setRaceSettingsOpen(false);
     prepareRaceForm();
-    refreshPanels('race');
+    appShell.refreshPanels('race');
   } catch (failure) {
     if (failure.name === 'AbortError' || !isCurrentAuthSession(session)) return;
     status.textContent = failure.message || '比賽目標刪除失敗。';

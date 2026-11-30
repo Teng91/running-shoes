@@ -24,11 +24,9 @@ function useCoreDataStore(store) {
 // The only way data enters the core store (SPEC-094/095): a loaded resource becomes
 // exactly the fields runtime/core-data.mjs returns for it.
 function applyCoreResource(resource, value) {
-  // Only monthly history chooses the shown year.
-  const options = resource === 'monthly' ? { selectedYear, currentYear: appCalendar.appCalendarDate().year } : {};
-  const patch = coreDataStore.apply(resource, value, options);
-  if ('selectedYear' in patch) selectedYear = patch.selectedYear;
-  return patch;
+  // A feature reset can run before initializeDataResources() installed the store: nothing to clear.
+  if (!coreDataStore) return {};
+  return coreDataStore.apply(resource, value);
 }
 
 registerFeatureReset('dashboard-data', () => coreDataStore?.reset());
@@ -47,7 +45,6 @@ function registerResourceCaches() {
     resourceStore.invalidate(['annual-summary', 'training-trends', 'shoe-timeline', 'pace-analysis', 'race-readiness', 'race-results', 'run-totals']);
   });
   resourceStore.registerCache('dashboard', () => {
-    dashboardAnalyticsRequest++;
     resourceStore.invalidate(['dashboard-analytics', 'shoe-timeline', 'home-summary', 'year-review', 'shoe-distance-mix', 'run-totals', 'personal-bests']);
   });
 }

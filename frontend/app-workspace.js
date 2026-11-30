@@ -104,7 +104,7 @@ function activateLocalWorkspace() {
     localWorkspace.restoring = true;
     try {
       for (const row of records.filter(row => row.key[1] === 'resource')) {
-        if (applyLocalResource(row.key[2], row.value)) refreshPanels(row.key[2]);
+        if (applyLocalResource(row.key[2], row.value)) appShell.refreshPanels(row.key[2]);
       }
       const draft = records.find(row => row.key[1] === 'drafts')?.value;
       if (draft) {
@@ -152,17 +152,19 @@ function workspaceStorageError(error) {
   void renderWorkspaceQueue();
 }
 
+// SPEC-156: deleting the account drops this device's drafts and queue for it; the copy is the
+// workspace's, so the account settings ask for it instead of reaching into its controller.
+async function forgetLocalWorkspace() {
+  await localWorkspace.controller?.clear();
+}
+
 function captureWorkspaceEditor() {
   const active = id => document.getElementById(id).classList.contains('active');
   for (const adapter of workspaceEditors.values()) {
     const draft = adapter.capture();
     if (draft) return draft;
   }
-  for (const editor of inlineEditors.values()) {
-    if (editor.draft) return { kind: editor.draft.kind, base: editor.draft.base,
-      inline: { field: editor.draft.field, value: editor.draft.input.value } };
-  }
-  return null;
+  return appInlineEdits.activeInlineDraft();
 }
 
 function persistWorkspaceDrafts(event = null) {
@@ -173,9 +175,9 @@ function persistWorkspaceDrafts(event = null) {
   if (!localWorkspace.controller?.account || localWorkspace.restoring) return;
   const forms = {};
   if (!localWorkspace.runDraftId) localWorkspace.runDraftId = appApi.newOperationKey();
-  if (document.getElementById('run-km').value && localWorkspace.runDraftId !== localWorkspace.consumedRunDraftId) forms.run = readForm(workspaceForms.run);
+  if (document.getElementById('run-km').value && localWorkspace.runDraftId !== localWorkspace.consumedRunDraftId) forms.run = appForms.readForm(workspaceForms.run);
   for (const [name, adapter] of Object.entries(workspaceFormAdapters)) {
-    const values = readForm(workspaceForms[name]);
+    const values = appForms.readForm(workspaceForms[name]);
     if (adapter.isDraft(values)) forms[name] = values;
   }
   const editor = captureWorkspaceEditor();
@@ -268,7 +270,7 @@ async function performWorkspaceSync(session) {
       try {
         do {
           localWorkspace.syncRefreshRequested = false;
-          await refreshCoreData({ mutation: 'run' });
+          await appShell.refreshCoreData({ mutation: 'run' });
         } while (isCurrentAuthSession(session) && localWorkspace.syncRefreshRequested);
         if (!synced) message += ' 已重新載入雲端資料。';
       } catch {
@@ -361,8 +363,8 @@ function closeWorkspaceModal() {
 
 async function clearLocalWorkspace() {
   if (!confirm('清除此帳號在這個裝置的草稿、快取與尚未同步紀錄？伺服器資料不會刪除。')) return;
-  const owner = getFormOperations('workspace-clear');
-  const forms = Object.fromEntries(Object.entries(workspaceForms).map(([name, ids]) => [name, readForm(ids)]));
+  const owner = appForms.getFormOperations('workspace-clear');
+  const forms = Object.fromEntries(Object.entries(workspaceForms).map(([name, ids]) => [name, appForms.readForm(ids)]));
   const operation = owner.begin('clear', { forms, editors: localWorkspace.editors });
   if (!operation) return;
   try {
@@ -370,7 +372,7 @@ async function clearLocalWorkspace() {
     if (!owner.owns('clear', operation)) return;
     let newerInput = false;
     for (const [name, ids] of Object.entries(workspaceForms)) {
-      if (!formSnapshotMatches(operation.form.forms[name], readForm(ids))) { newerInput = true; continue; }
+      if (!appForms.formSnapshotMatches(operation.form.forms[name], appForms.readForm(ids))) { newerInput = true; continue; }
       if (workspaceFormAdapters[name]) workspaceFormAdapters[name].reset();
       else {
         document.getElementById('run-km').value = '';

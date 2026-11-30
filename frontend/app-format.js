@@ -201,9 +201,16 @@ function shoeLabel(shoe) {
   return `${shoe.nickname ? shoe.nickname + ' · ' : ''}${name} · ${shoe.date}${shoe.is_retired ? ' · 已退役' : ''}`;
 }
 
+// Lifespan alert policy, mirrored from backend/shoe_metrics.py (SPEC-055): watch from 80%,
+// prepare a replacement from 90%. A Python test keeps both sides equal; only the dashboard
+// alerts read them, through shoeFormat (SPEC-156).
+const LIFECYCLE_MONITOR_PERCENT = 80;
+const LIFECYCLE_REPLACE_SOON_PERCENT = 90;
+
 const runFormat = Object.freeze({ parseRunDuration, formatRunDuration, formatPace, runActivityLabel });
 const shoeFormat = Object.freeze({
   calc, fmtDate, forecastSourceText, floorShoeKm, formatShoeMileage, progressColor, shoeColor, shoeName, shoeCategories, shoeLabel,
+  LIFECYCLE_MONITOR_PERCENT, LIFECYCLE_REPLACE_SOON_PERCENT,
 });
 const raceFormat = Object.freeze({ raceClock, raceShortDate, raceDistanceName, paceClock, zoneColor, zoneRangeText, racePlanFormat });
 const goalFormat = Object.freeze({ dashboardGoalSummary });

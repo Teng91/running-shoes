@@ -107,8 +107,10 @@ test('exports, goals and chart modules retain single responsibilities and startu
   assert.match(fs.readFileSync('frontend/app-goals.js', 'utf8'), /function saveRunningGoal\(/);
   assert.match(fs.readFileSync('frontend/app-shoe-charts.js', 'utf8'), /function renderCharts\(/);
   assert.match(fs.readFileSync('frontend/app-monthly-charts.js', 'utf8'), /function renderMonthlyYearChart\(/);
+  // SPEC-156: the shared registry draws any chart it is given, but names no chart or canvas itself.
   const common = fs.readFileSync('frontend/app-charts.js', 'utf8');
-  assert.doesNotMatch(common, /new Chart\(/);
+  assert.equal((common.match(/new Chart\(/g) || []).length, 1);
+  assert.doesNotMatch(common, /getElementById\('chart-/);
   assert.ok(htmlSource.indexOf('/app-charts.js?') < htmlSource.indexOf('/app-shoe-charts.js?'));
   assert.ok(htmlSource.indexOf('/app-monthly-charts.js?') < htmlSource.indexOf('/app.js?'));
 });

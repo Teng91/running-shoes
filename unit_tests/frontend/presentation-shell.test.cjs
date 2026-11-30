@@ -15,8 +15,8 @@ test('startup and login show progress until the application is ready', () => {
 
   const initSource = extract('init');
   const loginSource = extract('handleLogin');
-  assert.match(initSource, /showAppView\(\{ keepBoot: true \}\)[\s\S]+await loadData\(\);[\s\S]+hideAppBoot\(\)/);
-  assert.match(loginSource, /showAppBoot\('正在登入並載入資料…'\)[\s\S]+await loadData\(\);[\s\S]+hideAppBoot\(\)/);
+  assert.match(initSource, /showAppView\(\{ keepBoot: true \}\)[\s\S]+await appShell\.loadData\(\);[\s\S]+hideAppBoot\(\)/);
+  assert.match(loginSource, /showAppBoot\('正在登入並載入資料…'\)[\s\S]+await appShell\.loadData\(\);[\s\S]+hideAppBoot\(\)/);
   assert.match(source, /showAppBootError\('載入時間比預期久/);
   assert.match(source, /initializeFeatureLifecycle\(\)\.then\(/);
   assert.match(source, /return init\(\);[\s\S]+\.catch\(error =>/);
@@ -59,7 +59,7 @@ test('temporary auth connectivity failures preserve the stored session', () => {
   const initSource = source.slice(source.indexOf('async function init()'), source.indexOf('\ninit();'));
   assert.match(initSource, /appApi\.authenticatedFetch\(appApi\.API_BASE \+ '\/auth\/me'/);
   assert.match(extract('authenticatedFetch'), /response\.status === 401/);
-  assert.match(initSource, /catch \(error\)[\s\S]+showAppView\(\{ keepBoot: true \}\);[\s\S]+await loadData\(\);/);
+  assert.match(initSource, /catch \(error\)[\s\S]+showAppView\(\{ keepBoot: true \}\);[\s\S]+await appShell\.loadData\(\);/);
   assert.doesNotMatch(initSource.match(/catch \(error\) \{[\s\S]+?\n    \}/)[0], /clearAuth\(\)/);
 });
 

@@ -4,6 +4,13 @@
 每版的摘要見 [CHANGELOG.md](../CHANGELOG.md)；目前的功能與操作方式以 [README](../README.md) 為準。
 這裡保留當時的文字，後續版本可能已調整其中的行為。
 
+### 共用狀態各有一個擁有者（SPEC-156，v5.6.1）
+
+- 前端重構，畫面、API 與資料都不變。`app-charts.js` 擁有所有 Chart.js 圖表（`appCharts.drawChart(key, canvasId, config)` 取代同 key 的舊圖），外殼以 `appShell.markPanelStale()` 讓晚到的資料重畫分頁。
+- `runtime/core-data.mjs` 的月跑量 patch 不再選年份；`app-monthly-charts.js` 在月跑量到達時以同樣的規則選年份，目標進度讀 `analysisYear()`。
+- `dashboardAnalyticsRequest` 只在 `app-run-insights.js`：目標儲存與資料異動原本就讓 `dashboard-analytics` 失效，所以移除它們額外的遞增。
+- 回滾：直接部署 v5.6.0 image；沒有資料或 schema 相依。
+
 ### 比賽紀錄與共用命名空間（SPEC-155、SPEC-154，v5.6.0）
 
 - Schema 16 新增 `race_results`：複製目標賽事的欄位，加上可為 NULL 的 `finish_seconds`；`(user_id, race_date)` 唯一，每帳號最多 200 場（額滿時拒絕新增，不會自動刪除）。資料表在啟動時建立，既有資料不變；稽核 trigger 啟動時重建，刪除可從異動歷史復原。

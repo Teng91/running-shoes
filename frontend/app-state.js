@@ -28,11 +28,6 @@ function esc(str) {
     .replace(/'/g, '&#039;');
 }
 
-// Lifespan alert policy, mirrored from backend/shoe_metrics.py (SPEC-055): watch from 80%,
-// prepare a replacement from 90%. A Python test keeps both sides equal.
-const LIFECYCLE_MONITOR_PERCENT = 80;
-const LIFECYCLE_REPLACE_SOON_PERCENT = 90;
-
 // Plausible pace bounds in seconds per km, mirrored from backend/run_metrics.py (SPEC-060).
 // A Python test keeps both sides equal; the backend still validates every write.
 const RUN_PACE_MIN_SECONDS = 60;
@@ -136,13 +131,6 @@ let coreData = Object.freeze({
   runningGoal: Object.freeze({ version: 0, start_year: 2026, monthly_km: 125, yearly_km: 1500 }),
   stravaImports: Object.freeze([]), spendingSummary: null, monthlySpending: Object.freeze([]),
 });
-let selectedYear = null;
-let dashboardAnalyticsRequest = 0;
-
-registerFeatureReset('dashboard-selection', () => {
-  selectedYear = null;
-});
-
 // SPEC-154: other scripts use this file's helpers through frozen namespaces, like appApi
 // (SPEC-149), so a bare name in a feature never hides where it comes from. Members keep
 // their names (appStorage.readStoredValue), and the bindings above stay where tests extract them.

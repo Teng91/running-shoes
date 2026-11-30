@@ -25,11 +25,16 @@ function refreshPanels(resource = null) {
   dataHooks.forEach(hook => hook.refreshed?.(resource));
 }
 
+// SPEC-156: a feature whose data arrived after its panel was drawn asks for a redraw the next
+// time the panel is shown, instead of editing the shell's cache of drawn panels.
+function markPanelStale(name) {
+  renderedPanels.delete(name);
+}
+
 function resetPanelRendering() {
   invalidatePanels();
   renderedPanels.clear();
-  Object.values(chartInstances).forEach(chart => chart.destroy());
-  chartInstances = {};
+  appCharts.dropAllCharts();
 }
 
 function renderActivePanel() {
@@ -177,4 +182,17 @@ registerUiActions({
     'set-theme': element => setThemePreference(element.dataset.themeChoice),
     'reload-data': () => loadData(),
   },
+});
+
+// SPEC-156: what features ask of the shell, as one frozen namespace (like appApi, SPEC-149). Each
+// member calls the shell's function when it is used, exactly like the bare calls it replaced, so a
+// page check that stubs one (loadData in frontend_safety.cjs) still reaches every caller.
+const appShell = Object.freeze({
+  loadData: options => loadData(options),
+  refreshCoreData: options => refreshCoreData(options),
+  refreshPanels: resource => refreshPanels(resource),
+  renderActivePanel: () => renderActivePanel(),
+  markPanelStale: name => markPanelStale(name),
+  switchTab: name => switchTab(name),
+  setMobileMenu: open => setMobileMenu(open),
 });

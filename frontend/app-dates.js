@@ -32,7 +32,7 @@ function resumeCalendarDay() {
   if (!refreshDateLimits() || !captureAuthSession().token) return;
   // Invalidate date-based results, but leave tab, month, input values and drafts alone.
   resourceStore.invalidate(['dashboard-analytics', 'goal-progress']);
-  refreshPanels();
+  appShell.refreshPanels();
 }
 
 // SPEC-147: the account's zone can move "today" (app-state.js applies it first, since its

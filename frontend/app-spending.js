@@ -13,7 +13,7 @@ registerFeatureReset('spending', () => {
   selectedSpendingYear = null;
   spendingLoadRequestId += 1;
   spendingLoadPending = false;
-  if (coreDataStore) applyCoreResource('spending', null);
+  applyCoreResource('spending', null);
   document.getElementById('spending-table').replaceChildren();
   document.getElementById('spending-cards').replaceChildren();
 });
@@ -43,8 +43,8 @@ function renderSpendingCharts() {
     loadSpendingData();
     return;
   }
-  if (chartInstances.spending) { chartInstances.spending.destroy(); delete chartInstances.spending; }
-  if (chartInstances.spendingYearly) { chartInstances.spendingYearly.destroy(); delete chartInstances.spendingYearly; }
+  appCharts.dropCharts('spending');
+  appCharts.dropCharts('spendingYearly');
   renderSpendingCards();
   populateSpendingYearSelect();
   if (typeof Chart !== 'undefined') { renderSpendingChart(); renderSpendingYearlyChart(); }
@@ -103,7 +103,7 @@ function _spendingMonthMap(year) {
 }
 
 function renderSpendingChart() {
-  if (chartInstances.spending) { chartInstances.spending.destroy(); delete chartInstances.spending; }
+  appCharts.dropCharts('spending');
 
   const sel = document.getElementById('spending-year-select');
   const year = parseInt(sel.value, 10);
@@ -114,7 +114,7 @@ function renderSpendingChart() {
 
   const { labels, paid } = _spendingMonthMap(year);
 
-  chartInstances.spending = new Chart(document.getElementById('chart-spending'), {
+  appCharts.drawChart('spending', 'chart-spending', {
     type: 'bar',
     data: {
       labels,
@@ -152,7 +152,7 @@ function renderSpendingChart() {
 }
 
 function renderSpendingYearlyChart() {
-  if (chartInstances.spendingYearly) { chartInstances.spendingYearly.destroy(); delete chartInstances.spendingYearly; }
+  appCharts.dropCharts('spendingYearly');
   if (coreData.monthlySpending.length === 0) return;
 
   const textColor = getThemeColor('--text-dim', '#8b8d9a');
@@ -167,7 +167,7 @@ function renderSpendingYearlyChart() {
   const years = [...yearMap.keys()].sort((a, b) => a - b);
   const paidTotals = years.map(y => yearMap.get(y).paid);
 
-  chartInstances.spendingYearly = new Chart(document.getElementById('chart-spending-yearly'), {
+  appCharts.drawChart('spendingYearly', 'chart-spending-yearly', {
     type: 'bar',
     data: {
       labels: years.map(String),

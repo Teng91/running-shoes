@@ -2,6 +2,11 @@
 
 ## [Unreleased]
 
+## [5.6.1] - 2026-11-30
+
+### Changed
+- **共用狀態各有一個擁有者**（SPEC-156）：功能不再改寫外殼的重繪快取或共用的圖表表——外殼提供 `appShell`（含 `markPanelStale`），所有 Chart.js 圖表由 `app-charts.js` 的 `appCharts.drawChart()`／`dropCharts()` 畫出與移除。分析年份改由年份選單（`app-monthly-charts.js`）擁有，其他功能讀 `analysisYear()`；儀表板請求編號只在跑步洞察；帳號刪除改呼叫工作區的 `forgetLocalWorkspace()`，工作區改讀 `appInlineEdits.activeInlineDraft()`；表單與行內編輯收進 `appForms`、`appInlineEdits`，換鞋門檻移到 `shoeFormat`。跨 script 共用名稱 97 → 77；畫面與 API 不變。Asset 5.6.1／shell v156，schema 16 不變。
+
 ## [5.6.0] - 2026-11-30
 
 ### Added

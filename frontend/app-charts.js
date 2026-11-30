@@ -1,5 +1,7 @@
-// Shared chart registry, analysis request identity, and label utilities.
-let chartInstances = {};
+// Shared chart registry and label utilities.
+// SPEC-156: the drawn charts by key. Features draw and drop their own charts through appCharts;
+// only this file holds the map, and the shell drops them all when it resets rendering.
+const drawnCharts = new Map();
 // SPEC-051: one numeric chart face and a carbon tooltip that reads in both themes.
 const CHART_FONT_FAMILY = '"DIN Alternate", Bahnschrift, "Segoe UI", system-ui, sans-serif';
 if (typeof Chart !== 'undefined') {
@@ -28,7 +30,33 @@ function fitChartLabel(label, chart, widthFraction) {
   return result;
 }
 
+// Draws a chart on the canvas with this ID, replacing the chart drawn under the same key.
+function drawChart(key, canvasId, config) {
+  dropCharts(key);
+  const chart = new Chart(document.getElementById(canvasId), config);
+  drawnCharts.set(key, chart);
+  return chart;
+}
+
+function dropCharts(...keys) {
+  for (const key of keys) {
+    drawnCharts.get(key)?.destroy();
+    drawnCharts.delete(key);
+  }
+}
+
+function dropAllCharts() {
+  dropCharts(...drawnCharts.keys());
+}
+
+// The charts drawn now (browser checks wait until each one has data).
+function chartList() {
+  return [...drawnCharts.values()];
+}
+
 // One summary card of the year review and race readiness (SPEC-105).
 function reviewCard(label, value, sub = '') {
   return `<div class="review-card"><div class="review-label">${label}</div><div class="review-value">${value}</div>${sub ? `<div class="review-sub">${sub}</div>` : ''}</div>`;
 }
+
+const appCharts = Object.freeze({ drawChart, dropCharts, dropAllCharts, chartList, fitChartLabel, reviewCard });

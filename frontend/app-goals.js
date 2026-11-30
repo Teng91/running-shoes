@@ -38,7 +38,7 @@ function setGoalField(id, value) {
 
 function prepareGoalForm() {
   const fields = goalFormValues(coreData.runningGoal);
-  const values = getFormDraft('goal').reconcile(fields, readForm(Object.keys(fields)));
+  const values = appForms.getFormDraft('goal').reconcile(fields, appForms.readForm(Object.keys(fields)));
   for (const [id, value] of Object.entries(values)) setGoalField(id, value);
   // An unsaved draft (typed earlier, restored from this device) stays visible.
   if (Object.keys(fields).some(id => values[id] !== fields[id])) setGoalSettingsOpen(true);
@@ -69,7 +69,7 @@ function toggleGoalSettings(open) {
     return;
   }
   // Cancel discards the unsaved draft and returns to the saved goal.
-  getFormDraft('goal').reset();
+  appForms.getFormDraft('goal').reset();
   prepareGoalForm();
   if (typeof persistWorkspaceDrafts === 'function') persistWorkspaceDrafts();
   setGoalSettingsOpen(false);
@@ -80,7 +80,7 @@ function renderGoalProgress() {
   const target = document.getElementById('goal-overview');
   if (!target) return;
   prepareGoalForm();
-  loadGoalProgress(selectedYear || appCalendar.appCalendarDate().year);
+  loadGoalProgress(analysisYear() || appCalendar.appCalendarDate().year);
 }
 
 async function loadGoalProgress(year) {
@@ -98,7 +98,7 @@ async function loadGoalProgress(year) {
       } });
     if (!resourceStore.current(result)) return;
     if (result.status === 'rejected') throw result.error;
-    if (!isCurrentAuthSession(session) || requestId !== goalProgressRequestId || selectedYear !== year) return;
+    if (!isCurrentAuthSession(session) || requestId !== goalProgressRequestId || analysisYear() !== year) return;
     renderGoalOverview(result.value);
   } catch (error) {
     if (error.name === 'AbortError' || !isCurrentAuthSession(session) || requestId !== goalProgressRequestId) return;
@@ -185,7 +185,7 @@ async function saveRunningGoal() {
     status.textContent = '請輸入有效的年份與正數里程。';
     return;
   }
-  const operation = getFormOperations('goal').begin('save', readForm(Object.keys(goalFormValues(coreData.runningGoal))));
+  const operation = appForms.getFormOperations('goal').begin('save', appForms.readForm(Object.keys(goalFormValues(coreData.runningGoal))));
   if (!operation) return;
   goalSaveOperation = operation;
   document.getElementById('save-goal-btn').disabled = true;
@@ -195,10 +195,9 @@ async function saveRunningGoal() {
     invalidateDataResources(['goal', 'goal-progress', 'dashboard-analytics']);
     const serverValues = goalFormValues(goal);
     applyCoreResource('goal', goal);
-    const values = getFormDraft('goal').acknowledge(serverValues, operation.form, readForm(Object.keys(serverValues)));
+    const values = appForms.getFormDraft('goal').acknowledge(serverValues, operation.form, appForms.readForm(Object.keys(serverValues)));
     for (const [id, value] of Object.entries(values)) setGoalField(id, value);
     if (typeof persistWorkspaceDrafts === 'function') persistWorkspaceDrafts();
-    dashboardAnalyticsRequest++;
     resourceStore?.invalidate(['goal-progress']);
     goalProgressRequestId += 1;
     const newerInput = Object.keys(values).some(id => values[id] !== serverValues[id]);
@@ -208,12 +207,12 @@ async function saveRunningGoal() {
       setGoalSettingsOpen(false);
       if (hadFocus) document.getElementById('goal-edit-toggle').focus();
     }
-    refreshPanels();
+    appShell.refreshPanels();
   } catch (error) {
     if (error.name === 'AbortError' || goalSaveOperation !== operation || !isCurrentAuthSession(operation.session)) return;
     status.textContent = error.message || '目標儲存失敗。';
   } finally {
-    if (getFormOperations('goal').finish('save', operation) && goalSaveOperation === operation) {
+    if (appForms.getFormOperations('goal').finish('save', operation) && goalSaveOperation === operation) {
       goalSaveOperation = null;
       document.getElementById('save-goal-btn').disabled = false;
     }
@@ -232,9 +231,9 @@ registerResourceCache('goal', () => {
 
 // SPEC-107: the goal form is a workspace draft while it differs from the saved goal.
 registerWorkspaceForm('goal', ['goal-start-year', 'goal-monthly-km'], {
-  isDraft: values => Boolean(values['goal-monthly-km']) && !formSnapshotMatches(values, goalFormValues(coreData.runningGoal)),
+  isDraft: values => Boolean(values['goal-monthly-km']) && !appForms.formSnapshotMatches(values, goalFormValues(coreData.runningGoal)),
   restore: (id, value) => { prepareGoalForm(); setGoalField(id, value); },
-  reset: () => { getFormDraft('goal').reset(); prepareGoalForm(); },
+  reset: () => { appForms.getFormDraft('goal').reset(); prepareGoalForm(); },
 });
 
 // SPEC-113: this feature's delegated UI actions; markup names them with data-click and the like.
@@ -242,7 +241,7 @@ registerUiActions({
   click: {
     'goal-settings': element => toggleGoalSettings(element.dataset.open === 'true'),
     // SPEC-154: the getting-started card's 設定目標 opens the settings on the analysis tab.
-    'open-goal-settings': () => { switchTab('monthly'); toggleGoalSettings(true); },
+    'open-goal-settings': () => { appShell.switchTab('monthly'); toggleGoalSettings(true); },
     'render-goal-progress': () => renderGoalProgress(),
   },
   input: {

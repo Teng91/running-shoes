@@ -40,7 +40,7 @@ async function loadWorkspaceHistory(more = false) {
             // SPEC-128/155: a recovered target race or finished race is read by race preparation, not the core data.
             if (event.entity === 'race_goals') invalidateDataResources(['race-readiness', 'pace-analysis', 'race-results']);
             if (event.entity === 'race_results') invalidateDataResources(['race-results']);
-            await refreshCoreData();
+            await appShell.refreshCoreData();
             if (!isCurrentAuthSession(session)) return;
             await loadWorkspaceHistory();
           } catch (error) {
@@ -72,6 +72,6 @@ registerUiActions({
 });
 
 // SPEC-145: the history loads whenever the settings modal opens, and again after an account
-// restore (app-account-restore.js) reports new history through refreshPanels.
+// restore (app-account-restore.js) reports new history through appShell.refreshPanels.
 onWorkspaceModalOpen(() => { void loadWorkspaceHistory(); });
 registerDataHooks({ refreshed: resource => { if (resource === 'account-history') void loadWorkspaceHistory(); } });

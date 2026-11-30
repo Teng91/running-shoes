@@ -110,7 +110,8 @@ test('SPEC-075 deleting the account needs the password and signs out only after 
   let fail = true;
   const { context } = accountContext(elements, {
     apiPost: async (url, body) => { calls.push([url, body]); if (fail) throw new Error('Incorrect password'); return { ok: true }; },
-    localWorkspace: { controller: { clear: async () => calls.push('clear') } },
+    // SPEC-156: the workspace drops its own copy of the account.
+    forgetLocalWorkspace: async () => calls.push('clear'),
     closeDialog: id => calls.push(`close ${id}`), signOutWithNotice: text => calls.push('logout', 'login', text),
   });
   await context.deleteAccount();

@@ -1,6 +1,6 @@
 // SPEC-094/095: core account data has one writer and lives in a DOM-independent store.
 const nodeVm = require('node:vm');
-const { test, assert, readText } = require('./helpers.cjs');
+const { test, assert, readText, extract } = require('./helpers.cjs');
 
 let rules;
 require('node:test').before(async () => {
@@ -26,9 +26,15 @@ test('SPEC-094 shoes arrive as sorted copies and monthly history keeps or picks 
   assert.deepEqual(active.map(shoe => shoe.id), [2, 1], 'the loaded payload is not reordered in place');
 
   const months = [{ year: 2024, month: 1 }, { year: 2025, month: 3 }];
-  assert.equal(rules.coreDataPatch('monthly', months, { selectedYear: 2024, currentYear: 2026 }).selectedYear, 2024);
-  assert.equal(rules.coreDataPatch('monthly', months, { selectedYear: 2019, currentYear: 2026 }).selectedYear, 2025);
-  assert.equal(rules.coreDataPatch('monthly', [], { selectedYear: null, currentYear: 2026 }).selectedYear, 2026);
+  // SPEC-156: the store keeps only the data; the year selector (app-monthly-charts.js) keeps a
+  // year with records, else picks the newest one, else the account's year.
+  assert.deepEqual(rules.coreDataPatch('monthly', months), { monthlyMileages: months });
+  const years = nodeVm.createContext({ coreData: { monthlyMileages: months },
+    appCalendar: { appCalendarDate: () => ({ year: 2026, month: 11, day: 30 }) } });
+  nodeVm.runInContext(extract('chooseAnalysisYear'), years);
+  assert.deepEqual([2024, 2019, null].map(year => years.chooseAnalysisYear(year)), [2024, 2025, 2025]);
+  years.coreData = { monthlyMileages: [] };
+  assert.equal(years.chooseAnalysisYear(null), 2026);
 });
 
 test('SPEC-094 each resource owns its fields and malformed payloads are refused', () => {
@@ -60,13 +66,12 @@ test('SPEC-095 scripts read core data through the store view, which only the bri
   context.applyCoreResource('monthly', [{ year: 2025, month: 4, km: 80 }]);
   context.applyCoreResource('goal', { version: 1, start_year: 2026, monthly_km: 100, yearly_km: 1200 });
   assert.deepEqual(read(context, 'coreData.shoes.map(shoe => shoe.id)'), [3, 4]);
-  assert.equal(read(context, 'selectedYear'), 2025);
+  assert.equal(nodeVm.runInContext('typeof selectedYear', context), 'undefined', 'the bridge keeps no year (SPEC-156)');
   assert.equal(read(context, 'coreData.runningGoal.monthly_km'), 100);
   assert.equal(read(context, 'coreData.monthlyMileages.length'), 1, 'a goal write leaves monthly history alone');
 
-  nodeVm.runInContext("featureResetters.get('dashboard-data')(); featureResetters.get('dashboard-selection')()", context);
-  assert.deepEqual(read(context, '[coreData.shoes, coreData.runningGoal, selectedYear]'),
-    [[], rules.coreDataDefaults().runningGoal, null]);
+  nodeVm.runInContext("featureResetters.get('dashboard-data')()", context);
+  assert.deepEqual(read(context, '[coreData.shoes, coreData.runningGoal]'), [[], rules.coreDataDefaults().runningGoal]);
 });
 
 test('SPEC-095 the store view is read-only and its shared arrays cannot change in place', () => {

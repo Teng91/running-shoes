@@ -188,7 +188,7 @@ async function saveRaceResult() {
     closeRaceResultForm();
     status.textContent = '比賽成績已儲存。';
     invalidateDataResources(['race-results']);
-    refreshPanels('race');
+    appShell.refreshPanels('race');
   } catch (failure) {
     if (failure.name === 'AbortError' || !isCurrentAuthSession(session)) return;
     status.textContent = failure.message || '比賽成績儲存失敗。';
@@ -211,7 +211,7 @@ async function deleteRaceResult(element) {
     if (raceResultTarget?.id === race.id) closeRaceResultForm();
     status.textContent = '比賽紀錄已刪除，可以在異動歷史復原。';
     invalidateDataResources(['race-results']);
-    refreshPanels('race');
+    appShell.refreshPanels('race');
   } catch (failure) {
     if (failure.name === 'AbortError' || !isCurrentAuthSession(session)) return;
     status.textContent = failure.message || '比賽紀錄刪除失敗。';
