@@ -386,6 +386,16 @@ async function run(engine, name) {
           },
           } });
         }
+        // SPEC-155: two finished races, one with its time, lay out below the plan.
+        if (url.pathname === '/api/race-results') {
+          const race = { id: 2, version: 2, race_name: '示範城市半馬', race_date: '2026-03-29', distance_km: 21.0975, target_seconds: 7200,
+            reference_distance_km: 10, reference_seconds: 3120, reference_temperature_c: null, plan_weeks: 12,
+            finish_seconds: 7050, finish_pace: 334, target_gap_seconds: -150, predicted_seconds: 6870, predicted_gap_seconds: 180,
+            plan: { weeks_total: 12, weeks_done: 9, weeks_partial: 2, weeks_missed: 1 } };
+          return route.fulfill({ json: { current: null, races: [race, { ...race, id: 1, version: 1, race_name: '', race_date: '2025-11-02',
+            distance_km: 10, target_seconds: 3000, finish_seconds: null, finish_pace: null, target_gap_seconds: null, predicted_seconds: null,
+            predicted_gap_seconds: null, plan: { weeks_total: 8, weeks_done: 8, weeks_partial: 0, weeks_missed: 0 } }] } });
+        }
         const contentTypes = { '.html': 'text/html', '.js': 'application/javascript', '.mjs': 'application/javascript', '.css': 'text/css',
           '.json': 'application/json', '.webmanifest': 'application/manifest+json',
           '.svg': 'image/svg+xml', '.png': 'image/png' };
@@ -481,6 +491,7 @@ async function run(engine, name) {
               assert.equal(await page.locator('#race-settings').isHidden(), true, 'cancel closes the race editor');
               assert.match(await page.locator('#race-cards').innerText(), /1:54:44/);
               assert.equal(await page.locator('#race-plan-table tr').count(), 12, 'the weekly plan is shown');
+              assert.equal(await page.locator('#race-history-table tr').count(), 2, 'the finished races are listed (SPEC-155)');
               // SPEC-136: personal best cards lay out at every width and hand a best to the race form.
               await page.waitForFunction(() => document.querySelectorAll('#personal-bests .pb-card').length === 3);
               assert.match(await page.locator('#personal-bests').innerText(), /22:30[\s\S]*還沒有 21\.1 km 以上/);
