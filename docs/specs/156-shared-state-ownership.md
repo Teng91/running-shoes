@@ -49,7 +49,7 @@ SPEC-154 之後仍有 97 個跨 script 共用名稱，其中幾個是可寫入�
 ## Proposed design
 
 - **`app-charts.js`**：`drawnCharts` Map；`drawChart()` 先移除同 key 的舊圖再畫；`dropCharts()`、`dropAllCharts()`、`chartList()`。21 處 `chartInstances.x = new Chart(...)` 改為 `appCharts.drawChart('x', 'canvas-id', ...)`；外殼的 `resetPanelRendering()` 改呼叫 `appCharts.dropAllCharts()`。
-- **`app-core.js`**：新增 `markPanelStale(name)`，檔尾宣告 `appShell`；17 個 script 改經它呼叫外殼。
+- **`app-core.js`**：新增 `markPanelStale(name)`，檔尾宣告 `appShell`；17 個 script 改經它呼叫外殼。`appShell` 的成員在使用時才呼叫外殼的函式，和原本的直接呼叫完全相同，所以頁面檢查替換的函式（例如 `frontend_safety.cjs` 的 `loadData`）仍會被每個呼叫端用到。
 - **`app-lifecycle.js`**：`appForms` 宣告在表單函式之後。`formSnapshotMatches` 在原生模組載入後才指定，所以命名空間以箭頭函式呼叫當下的版本。
 - **`app-inline-editors.js`**：新增 `activeInlineDraft()`（原本在工作區的迴圈）與 `appInlineEdits`；開著的編輯器 `inlineEditors` 不再外露。
 - **分析年份**：

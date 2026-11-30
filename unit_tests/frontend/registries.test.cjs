@@ -230,7 +230,10 @@ test('SPEC-156 shared state has one owner: the shell, forms, inline edits and ch
     assert.doesNotMatch(withoutComments(file), /new Chart\(|chartInstances/, `${file} draws only through appCharts`);
   }
   assert.match(readText('frontend/app-core.js'), /function markPanelStale\(name\) \{\s+renderedPanels\.delete\(name\);/);
-  assert.match(readText('frontend/app-core.js'), /const appShell = Object\.freeze\(\{\s+loadData, refreshCoreData, refreshPanels, renderActivePanel, markPanelStale, switchTab, setMobileMenu,/);
+  const shell = readText('frontend/app-core.js');
+  for (const name of ['loadData', 'refreshCoreData', 'refreshPanels', 'renderActivePanel', 'markPanelStale', 'switchTab', 'setMobileMenu']) {
+    assert.match(shell.slice(shell.indexOf('const appShell = Object.freeze({')), new RegExp(String.raw`\b${name}: \w*\s*=>|\b${name}: \([^)]*\) =>`), name);
+  }
 });
 
 test('SPEC-145 the settings modal runs the open and close hooks features register', () => {

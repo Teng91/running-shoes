@@ -184,7 +184,15 @@ registerUiActions({
   },
 });
 
-// SPEC-156: what features ask of the shell, as one frozen namespace (like appApi, SPEC-149).
+// SPEC-156: what features ask of the shell, as one frozen namespace (like appApi, SPEC-149). Each
+// member calls the shell's function when it is used, exactly like the bare calls it replaced, so a
+// page check that stubs one (loadData in frontend_safety.cjs) still reaches every caller.
 const appShell = Object.freeze({
-  loadData, refreshCoreData, refreshPanels, renderActivePanel, markPanelStale, switchTab, setMobileMenu,
+  loadData: options => loadData(options),
+  refreshCoreData: options => refreshCoreData(options),
+  refreshPanels: resource => refreshPanels(resource),
+  renderActivePanel: () => renderActivePanel(),
+  markPanelStale: name => markPanelStale(name),
+  switchTab: name => switchTab(name),
+  setMobileMenu: open => setMobileMenu(open),
 });
