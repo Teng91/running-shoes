@@ -192,10 +192,27 @@ test('SPEC-151 each week lists its runs and this week says how far each one is',
   assert.match(rows[5], /<td>比賽 21\.1 · 輕鬆 4\.3×3<\/td>/);
   assert.match(rows[0], /<td class="numeric">7<\/td>\s*<td>—<\/td>/, 'a week without runs shows a dash');
   const note = nodes['race-plan-note'].textContent;
-  assert.match(note, /還差 24\.5 km。本週建議跑 4 次：長跑 13 km、比賽配速 6 km（5:31–5:56）、輕鬆 6 km × 2。課表從/);
-  assert.match(note, /每週排 4 次（課表開始前 4 週平均每週跑的次數，3～6 次）：1 次長跑、1 次比賽配速跑，累積期跑量夠時再加 1 次更快或穩定的跑步，品質跑每次約週跑量 2 成，剩下的平分成輕鬆跑；比賽週是比賽加輕鬆跑。/);
+  assert.match(note, /還差 24\.5 km。本週建議跑 4 次：長跑 13 km、比賽配速 6 km（5:31–5:56，可分段）、輕鬆 6 km × 2。課表從/);
   assert.match(note, /長跑與輕鬆跑配速 6:26 以上；強度欄是「實際／建議」次數，長跑算輕鬆、比賽算比賽配速；每次有填時間的路跑/);
   assert.doesNotMatch(note, /其餘輕鬆跑/);
+});
+
+test('SPEC-152 race-pace and faster runs may be split and the note explains fewer or extra runs', async () => {
+  const runs = [{ kind: 'long', km: 13 }, { kind: 'steady', km: 6 }, { kind: 'race', km: 6 }, { kind: 'fast', km: 5 },
+    { kind: 'easy', km: 5 }, { kind: 'easy', km: 4 }];
+  const split = { ...plan, runs_per_week: 5, weeks: plan.weeks.map((week, index) => ({ ...week,
+    ...(index === 3 ? { km: 39, long_km: 13, runs } : {}) })) };
+  const { context, nodes } = racePrepContext({ race: { ...race, plan: split }, pace });
+  await context.renderPaceAnalysis();
+  const rows = nodes['race-plan-table'].innerHTML.split('</tr>').filter(row => row.includes('<tr'));
+  assert.match(rows[3], /<td>長跑 13 · 穩定 6 · 比賽配速 6 · 更快 5 · 輕鬆 5 · 輕鬆 4<\/td>/);
+  const note = nodes['race-plan-note'].textContent;
+  // Race-pace and faster runs may be done as repeats; a steady run is one run.
+  assert.match(note, /本週建議跑 6 次：長跑 13 km、穩定 6 km（[^，）]+）、比賽配速 6 km（5:31–5:56，可分段）、更快 5 km（[^）]+，可分段）、輕鬆 5 km、輕鬆 4 km。/);
+  assert.match(note, /每週照課表開始前 4 週平均每週跑的次數排 5 次（3～6 次）：1 次長跑、1 次比賽配速跑，每週跑 4 次以上時，累積期跑量夠再加 1 次更快或穩定的跑步。/);
+  assert.match(note, /品質跑每次約週跑量 2 成，合計最多 4 成，也不超過長跑和比賽距離；比賽配速和更快的跑步可以分段跑，例如 1 km × 5、中間慢跑休息，但整次平均配速會變慢，強度欄可能算到較慢的區間。/);
+  assert.match(note, /剩下的平分成輕鬆跑，每次至少 3 km、不比長跑長，所以跑量少的週會少排幾次，輕鬆跑太長時會多排幾次（最多 6 次）；比賽週是比賽加輕鬆跑。/);
+  assert.doesNotMatch(note, /每週排 5 次/, 'the count is the usual one, not a promise for every week');
 });
 
 test('SPEC-065 race prep shows the backend prediction, long-run gap and intensity mix', async () => {

@@ -682,6 +682,7 @@ flowchart LR
 - **限流**：`rate_limits.consume()` 把同一請求的所有視窗放在一個交易，滿了就整筆回滾；限額來自 `app.state.settings`，不再保留記憶體桶。SPEC-071 再加上 AI 的每帳號與全站 24 小時視窗，限流桶保留 24 小時。
 - **稽核 trigger**：每次啟動依目前欄位重建，避免舊欄位清單使快照不完整或使寫入失敗。
 - **Strava**：`strava_import.parse_activity_dates()` 把 UTC 時間戳轉為帳號時區的日期（SPEC-147，路由以 `clock.zone_for(current_user)` 傳入）。`date_corrections()` 只修正仍停在舊 UTC 日期的既有活動（只對 `Asia/Taipei` 帳號），`services/strava_imports.py` 在匯入交易中移動日期與月跑量。
+- **v5.5.5**：課表的每次跑步維持輕鬆為主（SPEC-152）。`read_models/race_plan` 每週 4 次以上才排第二次品質跑，品質跑以 `_quality_tenths` 限制在週跑量 4 成、長跑與比賽距離內，輕鬆跑不比長跑長（多排一次，最多 6 次），`_split` 讓每次距離剛好加總；`runtime/race-plan-view.mjs` 標示可分段跑並更新說明。模組邊界與依賴方向不變。
 - **v5.5.4**：課表把每週拆成幾次跑（SPEC-151）。`read_models/race_plan` 依起點期間的跑步筆數決定每週次數（`runs_per_week`），為每週排出 `runs` 並由它們加總 `quality_runs`；`runtime/race-plan-view.mjs` 新增「建議怎麼跑」欄。模組邊界與依賴方向不變。
 - **v5.5.3**：課表跟著多跑的量往上排（SPEC-150）。`read_models/race_plan._planned_weeks` 逐週處理所有階段，`_adapted` 依已結束的兩週往下（SPEC-123）或往上調整，每週新增 `raised`；`runtime/race-plan-view.mjs` 標示「已調升」。模組邊界與依賴方向不變。
 - **v5.5.2**：前端 transport 收進 `appApi` 命名空間（SPEC-149）。`app-api.js` 對其他 script 只提供凍結的 `appApi`（成員沿用原函式名稱），24 個 script 改經它呼叫；串流以 `appApi.responseSession()` 讀取回應的 session，不再直接讀私有的 `authenticatedResponses`。跨 script 名稱基準 132 → 118；依賴方向不變（feature → transport）。
