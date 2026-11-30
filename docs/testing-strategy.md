@@ -330,6 +330,14 @@ SPEC-032：合成資料驗證歷史筆數上限（v4.7.3 起 10,000／10,001）�
 
 [規格與具名案例](specs/150-plan-follows-extra-volume.md) 以回報的 4 週半馬課表（33 km 起算、第 1、2 週各 41 km）確認減量週改為 31 km 並標示調升、比賽週 34 km、已結束的週與之後的日期不變，只多跑一週則不調整；以 10K 課表連續兩週跑 36 km 確認之後的週不低於 36 km、可超過 50% 上限、最長一次仍照 10% 成長。既有回報課表的測試補上照建議跑的週，避免減量週往下調。前端測試確認「已調升」標示與說明文字，且不會顯示「已調降」。
 
+## SPEC-149 前端 transport 收進 appApi 命名空間
+
+[規格與具名案例](specs/149-app-api-namespace.md) 載入真正的 `app-api.js`，確認 `appApi` 是凍結物件、成員就是原本的函式，且不暴露請求紀錄（`authenticatedResponses`、`mutationKeys`）；掃描每個其他 script（去掉註解）找不到 `app-api.js` 的任何頂層名稱。測試 helper 為 `appApi` 安裝讀取 context 同名 binding 的 Proxy，所以既有測試照舊以 `apiGet`、`API_BASE` 等名稱放替身；目標讀寫的回歸與瀏覽器 CRUD 確認 401、逾時重試與串流的 session 檢查不變。
+
+## SPEC-148 公開 repo 的 secret 範圍、公鑰加密備份與漏洞回報
+
+[規格與具名案例](specs/148-public-repo-secret-scope.md) 以文字解析兩個 workflow：讀取 `FLY_API_TOKEN` 的 job 正好是部署、回滾與異地備份，它們都在 `production` environment，其他 job 不宣告 environment；異地備份在資料離開 Fly 前先驗證 `BACKUP_AGE_RECIPIENT` 是 age 公鑰，workflow 中沒有通行碼、解密指令或私鑰，只上傳 `*.tar.gz.age`。加密步驟以替身 `age` 在 Linux CI 執行：快照完整時只產生一個 age 格式的檔案，缺 manifest 或輸出不是 age 時失敗且不留可上傳的檔案，明文快照一律刪除。另確認 `SECURITY.md` 指向 GitHub 私下回報且 README 連到它。
+
 ## SPEC-147 帳號時區
 
 [規格與具名案例](specs/147-user-timezone.md) 以凍結的時間點（台灣已是 2 月 1 日、檀香山仍是 1 月 31 日）驗證：`clock.py` 依帳號時區與夏令時間計算今天；API 回傳並只修改自己的時區、拒絕偏移字串與不認得的名稱；檀香山帳號新增、離線重送與改日期到 2 月 1 日回 422，台灣帳號可以；目標進度、首頁分析、訓練趨勢與月報的月份依帳號時區換月；AI 工具在跨年時用各自的年份；Strava 日期、舊 UTC 日期修正、匯出檔名與通知信使用帳號時區。Schema 15 以暫存 SQLite 驗證升級預設 `Asia/Taipei`、回滾守衛與再升級沿用時區。前端 Node 測試以 `Intl` 驗證檀香山跨月跨年與紐約夏令時間的日期、時區事件更新日期上限與未改動的預設跑步日期、依帳號識別碼記住時區，以及選單的選擇、裝置建議與儲存；所有資料庫都是暫存或記憶體資料庫。
