@@ -226,9 +226,24 @@ def test_a_short_plan_never_tapers_above_its_own_peak_and_counts_zones():
     assert "race_pace_km" not in plan["weeks"][0]
 
 
-def test_no_plan_after_the_race():
-    assert build_plan(HALF, [], date(2027, 2, 22)) is None
-    assert build_plan(HALF, [], date(2027, 2, 21))["weeks"][-1]["status"] == "current"
+def test_the_plan_stays_after_the_race_until_the_next_goal():
+    # SPEC-153: a 4-week half marathon on Sunday 2026-12-06 from 33 km weeks, then the race itself.
+    goal = {**HALF, "race_date": "2026-12-06", "plan_weeks": 4}
+    runs = [*four_runs_a_week(date(2026, 10, 12), date(2026, 12, 6), 33), (date(2026, 12, 6), 21.3)]
+    race_day = build_plan(goal, runs, date(2026, 12, 6))
+    assert race_day["race_over"] is False and race_day["weeks"][-1]["status"] == "current"
+    after = build_plan(goal, runs, date(2026, 12, 7))
+    assert after["race_over"] is True
+    assert (after["weeks"][-1]["actual_longest_km"], after["weeks"][-1]["status"]) == (21.3, "done")
+    # The 15 km peak long run was 13.2 km, so week 2 stays partly done.
+    assert [week["status"] for week in after["weeks"]] == ["done", "partial", "done", "done"]
+    assert (after["weeks_past"], after["weeks_done"]) == (4, 3)
+    # Months later the same plan is still there and no week moves; runs after race week are not counted.
+    later = build_plan(goal, [*runs, (date(2027, 1, 10), 30)], date(2027, 3, 1))
+    assert later["weeks"] == after["weeks"] and later["race_over"] is True
+    # A Saturday race is judged the next day, before race week's Sunday.
+    saturday = build_plan({**goal, "race_date": "2026-12-05"}, runs, date(2026, 12, 6))
+    assert saturday["race_over"] is True and saturday["weeks"][-1]["status"] != "current"
 
 
 def test_race_analytics_include_a_user_scoped_plan_that_ignores_hikes(client, db):
@@ -251,7 +266,7 @@ def test_race_analytics_include_a_user_scoped_plan_that_ignores_hikes(client, db
     assert plan["weeks"][0]["actual_km"] == 20, "the trail run still counts toward distance"
     response = client.get("/api/analytics/race", headers=headers(user)).json()
     assert response["goal"]["race_date"] == "2026-03-29"
-    assert response["plan"] is None, "the race is over by the real date"
+    assert response["plan"]["race_over"] is True, "the race is over by the real date, and the plan stays (SPEC-153)"
     assert client.get("/api/analytics/race", headers=headers(other)).json()["plan"] is None
 
 

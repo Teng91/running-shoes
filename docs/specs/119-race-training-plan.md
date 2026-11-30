@@ -29,7 +29,7 @@
   - 從第 3 週起的累積週與減量週排比賽配速段（當週 15%，上限為比賽距離的一半）。
   - 已過的週以路跑與越野跑對照：跑量與最長一次都達 9 成算達成，跑量達 6 成算部分完成，否則未達；本週標為進行中。
   - 課表最長一次仍不到比賽距離 75% 時，回傳 `long_below_threshold` 讓畫面提醒。
-- `race_preparation` 把課表加進 race readiness，`GET /api/analytics/race` 回應新增 `plan`（沒有目標或比賽結束後為 null）。
+- `race_preparation` 把課表加進 race readiness，`GET /api/analytics/race` 回應新增 `plan`（沒有目標或比賽結束後為 null；[SPEC-153](153-plan-after-race.md) 起比賽後保留到設定下一場比賽）。
 - AI 工具 `race_training_plan` 回傳同一份資料與欄位說明；planner 遇到「比賽、課表、半馬、全馬、馬拉松、備賽、賽前、減量」與個人用語時呼叫它。
 - 前端 `app-pace-charts.js` 在比賽準備卡片下方畫課表與說明，只排版後端數字。
 
@@ -48,7 +48,7 @@
 - [x] AC-1：Given 目標賽事與近期跑量，When 取得比賽準備，Then 課表依距離排出累積、恢復、高峰、減量與比賽週，每週成長不超過 10%、最長一次不超過當週一半。
 - [x] AC-2：Given 跑量很少的新手，When 排課表，Then 以 15 km 起算，且課表最長一次不到比賽距離 75% 時標示提醒。
 - [x] AC-3：Given 課表已開始，When 之後的日期再取得，Then 已過週次的建議數字不變，並以實際跑量標示達成、部分完成、未達與本週。
-- [x] AC-4：Given 比賽已結束或另一個帳號，When 取得比賽準備，Then 沒有課表，且課表只計算自己的路跑與越野跑。
+- [x] AC-4：Given 比賽已結束或另一個帳號，When 取得比賽準備，Then 沒有課表，且課表只計算自己的路跑與越野跑（[SPEC-153](153-plan-after-race.md) 起比賽後保留課表並標示 `race_over`）。
 - [x] AC-5：Given 課表資料，When 顯示比賽準備，Then 前端只排版後端數字並在每種寬度正常顯示。
 - [x] AC-6：Given 使用者問備賽課表，When AI 教練規劃查詢與呼叫工具，Then 呼叫 `race_training_plan` 並取得與畫面相同的課表。
 
@@ -59,6 +59,6 @@
 | AC-1 | `unit_tests/test_race_plan.py::test_plan_builds_from_the_baseline_with_recovery_taper_and_race_week` |
 | AC-2 | `unit_tests/test_race_plan.py::test_a_beginner_gets_a_floor_and_a_warning_that_long_runs_stay_short` |
 | AC-3 | `unit_tests/test_race_plan.py::test_started_weeks_compare_actual_distance_and_past_weeks_never_move` |
-| AC-4 | `unit_tests/test_race_plan.py::test_no_plan_after_the_race`、`unit_tests/test_race_plan.py::test_race_analytics_include_a_user_scoped_plan_that_ignores_hikes` |
+| AC-4 | `unit_tests/test_race_plan.py::test_the_plan_stays_after_the_race_until_the_next_goal`、`unit_tests/test_race_plan.py::test_race_analytics_include_a_user_scoped_plan_that_ignores_hikes` |
 | AC-5 | `unit_tests/frontend/pace-analysis.test.cjs::SPEC-119 the weekly plan lays out backend targets, actual distance and status`、`unit_tests/frontend_layout.cjs`（每種寬度載入 12 週課表） |
 | AC-6 | `unit_tests/test_race_plan.py::test_race_training_plan_tool_reads_the_same_plan`、`unit_tests/agent_eval_cases.json`（`race-training-plan`） |

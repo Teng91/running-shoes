@@ -126,13 +126,13 @@ function noteText(race, format) {
   const { plan, zones } = race;
   const date = format.raceShortDate;
   const easy = zones.find(zone => zone.key === 'easy');
-  const parts = [currentText(plan, zones, format), plan.started
+  const parts = [currentText(plan, zones, format), raceOverText(race, format) || (plan.started
     ? `課表從 ${date(plan.start_date)} 開始共 ${plan.weeks_total} 週，已過 ${plan.weeks_past} 週、達成 ${plan.weeks_done} 週。`
-    : `課表會從 ${date(plan.start_date)} 開始，共 ${plan.weeks_total} 週。`];
+    : `課表會從 ${date(plan.start_date)} 開始，共 ${plan.weeks_total} 週。`)];
   const floor = plan.baseline_km < 15 ? '，不到 15 km 以 15 km 起算' : '';
   parts.push(`起點是 ${date(plan.baseline_start)}–${date(plan.baseline_end)} 平均每週 ${Number(plan.baseline_km).toFixed(1)} km${floor}，每週最多加 10%，每 4 週一次恢復週，最後減量進入比賽週。`);
   parts.push(scheduleText(plan, format.paceClock(easy?.min_pace)));
-  if (!plan.weeks_chosen) {
+  if (!plan.weeks_chosen && !plan.race_over) {
     parts.push(`課表週數沿用${format.raceDistanceName(race.goal.distance_km)}預設的 ${plan.default_weeks} 週；按「調整比賽」可以改成 4～24 週，例如從本週開始的 ${Math.max(4, plan.weeks_until_race)} 週。`);
   }
   const adjusted = plan.weeks.filter(week => week.adjusted).pop();
@@ -145,8 +145,18 @@ function noteText(race, format) {
     // SPEC-150: two weeks both 10% over their target raise the weeks ahead to what was run.
     parts.push(`前兩週都比建議多跑 1 成以上，第 ${raised.week} 週起改從實際跑量往上排，之後的週跟著調整，最長一次照原本慢慢加，已開始的週不變。`);
   }
-  if (plan.long_below_threshold) parts.push(longText(plan));
+  if (plan.long_below_threshold && !plan.race_over) parts.push(longText(plan));
   return parts.join('');
+}
+
+// SPEC-153: after the race the plan stays as a record until the next race is set.
+function raceOverText(race, format) {
+  const { plan } = race;
+  if (!plan.race_over) return '';
+  const partial = plan.weeks.filter(week => week.status === 'partial').length;
+  const partly = partial ? `、部分完成 ${partial} 週` : '';
+  return `比賽已在 ${format.raceShortDate(race.goal.race_date)} 結束：課表從 ${format.raceShortDate(plan.start_date)} 開始共 ${plan.weeks_total} 週，`
+    + `達成 ${plan.weeks_done} 週${partly}。課表會保留到你設定下一場比賽；按「調整比賽」改成下一場，就會排新的課表。`;
 }
 
 /**

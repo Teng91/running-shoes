@@ -215,6 +215,22 @@ test('SPEC-152 race-pace and faster runs may be split and the note explains fewe
   assert.doesNotMatch(note, /每週排 5 次/, 'the count is the usual one, not a promise for every week');
 });
 
+test('SPEC-153 after the race the plan stays as a record until the next race is set', async () => {
+  const results = { 4: { actual_km: 15, actual_longest_km: 7, status: 'done' }, 5: { actual_km: 14, actual_longest_km: 8, status: 'done' },
+    6: { actual_km: 30, actual_longest_km: 21.3, status: 'done' } };
+  const over = { ...plan, race_over: true, weeks_chosen: false, weeks_done: 4, weeks_past: 6, weeks_until_race: 0,
+    weeks: plan.weeks.map(week => ({ ...week, ...(results[week.week] || {}) })) };
+  const { context, nodes } = racePrepContext({ race: { ...race, as_of: '2026-12-14', days_left: -1, plan: over }, pace });
+  await context.renderPaceAnalysis();
+  assert.equal(nodes['race-plan'].hidden, false, 'the plan is still shown after the race');
+  const rows = nodes['race-plan-table'].innerHTML.split('</tr>').filter(row => row.includes('<tr'));
+  assert.match(rows[5], /比賽 21\.1[\s\S]*30\.0<small> · 最長 21\.3<\/small>[\s\S]*達成/, 'race week is judged like the others');
+  const note = nodes['race-plan-note'].textContent;
+  assert.match(note, /^比賽已在 12\/13 結束：課表從 9\/21 開始共 12 週，達成 4 週、部分完成 1 週。課表會保留到你設定下一場比賽；按「調整比賽」改成下一場，就會排新的課表。起點是/);
+  // Advice for a race still ahead is left out.
+  assert.doesNotMatch(note, /本週是|課表週數沿用|課表最長只排到/);
+});
+
 test('SPEC-065 race prep shows the backend prediction, long-run gap and intensity mix', async () => {
   const { context, nodes, charts, reads } = racePrepContext({ race, pace });
   await context.renderPaceAnalysis();
