@@ -52,12 +52,16 @@ function runsCell(week, zones, format) {
   return groups.map(group => format.esc(`${group.label} ${kmText(group.km)}${group.count > 1 ? `×${group.count}` : ''}`)).join(' · ');
 }
 
+// SPEC-152: race-pace and faster runs may be done as repeats.
+const SPLIT_KINDS = new Set(['race', 'fast']);
+
 // SPEC-151: this week's runs with their distances and the quality runs' pace ranges.
 function runsText(week, zones, format) {
   const groups = runGroups(week, zones);
   if (!groups.length) return qualityText(week, zones, format);
   const parts = groups.map(group => {
-    const pace = group.zone && group.kind !== 'easy' ? `（${format.zoneRangeText(group.zone)}）` : '';
+    const split = SPLIT_KINDS.has(group.kind) ? '，可分段' : '';
+    const pace = group.zone && group.kind !== 'easy' ? `（${format.zoneRangeText(group.zone)}${split}）` : '';
     return `${group.label} ${kmText(group.km)} km${pace}${group.count > 1 ? ` × ${group.count}` : ''}`;
   });
   return `本週建議跑 ${week.runs.length} 次：${parts.join('、')}。`;
@@ -104,15 +108,17 @@ function longText(plan) {
   return `依目前跑量，課表最長只排到 ${plan.longest_planned_km} km，不到比賽距離 75% 的 ${Number(plan.long_threshold_km).toFixed(1)} km；${advice}`;
 }
 
-// SPEC-124/151: how the week's runs and the intensity column are built; a plan without
+// SPEC-124/151/152: how the week's runs and the intensity column are built; a plan without
 // `runs_per_week` (an older response) keeps the SPEC-124 wording.
 function scheduleText(plan, easyPace) {
   const zones = '每次有填時間的路跑依平均配速歸到下方強度分布的區間。達到建議跑量與最長一次的 9 成算達成。';
   if (!plan.runs_per_week) {
     return `輕鬆跑配速 ${easyPace} 以上；強度欄是「實際／建議」次數：每週 1 次比賽配速跑，累積期跑量夠時再加 1 次更快或穩定的跑步，其餘輕鬆跑，比賽週只有比賽；${zones}`;
   }
-  return `每週排 ${plan.runs_per_week} 次（課表開始前 4 週平均每週跑的次數，3～6 次）：1 次長跑、1 次比賽配速跑，`
-    + '累積期跑量夠時再加 1 次更快或穩定的跑步，品質跑每次約週跑量 2 成，剩下的平分成輕鬆跑；比賽週是比賽加輕鬆跑。'
+  return `每週照課表開始前 4 週平均每週跑的次數排 ${plan.runs_per_week} 次（3～6 次）：1 次長跑、1 次比賽配速跑，`
+    + '每週跑 4 次以上時，累積期跑量夠再加 1 次更快或穩定的跑步。品質跑每次約週跑量 2 成，合計最多 4 成，也不超過長跑和比賽距離；'
+    + '比賽配速和更快的跑步可以分段跑，例如 1 km × 5、中間慢跑休息，但整次平均配速會變慢，強度欄可能算到較慢的區間。'
+    + '剩下的平分成輕鬆跑，每次至少 3 km、不比長跑長，所以跑量少的週會少排幾次，輕鬆跑太長時會多排幾次（最多 6 次）；比賽週是比賽加輕鬆跑。'
     + `長跑與輕鬆跑配速 ${easyPace} 以上；強度欄是「實際／建議」次數，長跑算輕鬆、比賽算比賽配速；${zones}`;
 }
 
