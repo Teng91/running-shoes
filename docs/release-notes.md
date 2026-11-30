@@ -4,6 +4,12 @@
 每版的摘要見 [CHANGELOG.md](../CHANGELOG.md)；目前的功能與操作方式以 [README](../README.md) 為準。
 這裡保留當時的文字，後續版本可能已調整其中的行為。
 
+### 比賽結束後保留課表，直到設定下一場比賽（SPEC-153，v5.5.6）
+
+- `read_models/race_plan.build_plan()` 比賽日過後不再回傳 null，改回傳 `race_over`；`race_over` 時 `_status()` 也判定比賽週。實際跑量只算每週的週一到週日，所以比賽週之後的跑步不影響課表。`race_preparation()` 只有沒有目標賽事時 `plan` 才是 null。
+- 前端課表說明在 `race_over` 時以比賽結束的總結開頭，並略過預設週數與最長一次不足的建議；AI 工具補上 `plan.race_over` 的欄位說明。
+- 回滾：直接部署 v5.5.5 image；沒有資料或 schema 相依，舊前端遇到比賽後的課表會照一般課表顯示。
+
 ### 課表的每次跑步維持輕鬆為主、距離合理（SPEC-152，v5.5.5）
 
 - `read_models/race_plan._quality_runs()` 多收每週次數：每週 4 次以上才加第二次品質跑，所以每週一定有輕鬆跑；SPEC-151「排不下輕鬆跑時品質跑分掉剩下的量」的規則移除。

@@ -30,6 +30,8 @@ same data always gives the same plan and past weeks never move:
   runs add up to the week exactly.
 - When the longest planned run stays below 75% of the race, the plan says which longer plan
   length or weekly base would reach it (SPEC-122).
+- After the race the plan stays, with race week judged as well, until the runner sets the next
+  race (SPEC-153).
 
 Volume counts every training activity (`TRAINING_RUN`); the AI coach only explains the numbers.
 """
@@ -341,10 +343,11 @@ def _zone_runs(timed_runs: list[tuple[date, float, int]], pace_goal: float) -> d
     return counts
 
 
-def _status(week: dict, start: date, as_of: date) -> str:
+def _status(week: dict, start: date, as_of: date, race_over: bool) -> str:
+    """A week's status; once the race is over, race week is judged too, even before its Sunday (SPEC-153)."""
     if start > as_of:
         return "upcoming"
-    if start + timedelta(days=6) >= as_of:
+    if start + timedelta(days=6) >= as_of and not race_over:
         return "current"
     done_km = week["actual_km"] >= week["km"] * DONE_SHARE
     if done_km and week["actual_longest_km"] >= week["long_km"] * DONE_SHARE:
@@ -353,14 +356,14 @@ def _status(week: dict, start: date, as_of: date) -> str:
 
 
 def build_plan(goal: dict, runs: list[tuple[date, float]], as_of: date,
-               timed_runs: list[tuple[date, float, int]] | None = None) -> dict | None:
-    """The weekly plan for `goal`, with each started week's actual distance; None after the race.
+               timed_runs: list[tuple[date, float, int]] | None = None) -> dict:
+    """The weekly plan for `goal`, with each started week's actual distance.
 
     `timed_runs` are the road runs with a time, counted per intensity zone in started weeks.
+    After the race the plan stays, every week judged, until the runner sets the next race (SPEC-153).
     """
     race_day = date.fromisoformat(goal["race_date"])
-    if race_day < as_of:
-        return None
+    race_over = race_day < as_of
     distance = float(goal["distance_km"])
     profile = profile_for(distance)
     total = goal.get("plan_weeks") or profile.weeks
@@ -387,7 +390,7 @@ def build_plan(goal: dict, runs: list[tuple[date, float]], as_of: date,
         week = {"week": offset + 1, "week_start": week_start.isoformat(), **planned,
                 **_week_targets(profile, planned, per_week, distance), "actual_km": actual_km,
                 "actual_longest_km": longest, "zone_runs": _zone_runs(timed, goal_pace(goal))}
-        week["status"] = _status(week, week_start, as_of)
+        week["status"] = _status(week, week_start, as_of, race_over)
         weeks.append(week)
     longest_planned = _longest_planned(weeks)
     long_threshold = round_metric(distance * LONG_RUN_SHARE, 1)
@@ -403,6 +406,7 @@ def build_plan(goal: dict, runs: list[tuple[date, float]], as_of: date,
         "weeks_until_race": weeks_until_race,
         "start_date": start.isoformat(),
         "started": start <= as_of,
+        "race_over": race_over,
         "baseline_km": round_metric(baseline, 1),
         "baseline_start": (baseline_end - timedelta(weeks=BASELINE_WEEKS)).isoformat(),
         "baseline_end": (baseline_end - timedelta(days=1)).isoformat(),
@@ -420,13 +424,13 @@ def build_plan(goal: dict, runs: list[tuple[date, float]], as_of: date,
 
 
 def race_preparation(db: Session, user_id: int, as_of: date) -> dict:
-    """Race readiness (SPEC-065) plus the weekly plan; `plan` is None without a goal or after the race."""
+    """Race readiness (SPEC-065) plus the weekly plan; `plan` is None only without a goal (SPEC-153)."""
     readiness = race_readiness(db, user_id, as_of)
     goal = readiness["goal"]
     return {**readiness, "plan": None if goal is None else _race_plan(db, user_id, goal, as_of)}
 
 
-def _race_plan(db: Session, user_id: int, goal: dict, as_of: date) -> dict | None:
+def _race_plan(db: Session, user_id: int, goal: dict, as_of: date) -> dict:
     rows = (
         db.query(models.Run.date, models.Run.km, models.Run.duration_seconds, models.Run.activity_type)
         .filter(models.Run.user_id == user_id, TRAINING_RUN, models.Run.date <= as_of.isoformat())
