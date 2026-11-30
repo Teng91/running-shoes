@@ -256,7 +256,7 @@ async function deleteAccount() {
   input.value = '';
   status.textContent = '';
   // The server data is gone; drop this device's drafts and queue for the account too.
-  try { await localWorkspace.controller?.clear(); } catch {}
+  try { await forgetLocalWorkspace(); } catch {}
   closeDialog('workspace-modal');
   signOutWithNotice('帳號已刪除。');
 }

@@ -37,7 +37,7 @@ function calendarPage(now) {
     window: new EventTarget(), console, NOW: now.getTime(),
     document: { getElementById: id => elements[id] || null, addEventListener() {} },
     registerFeatureReset() {}, captureAuthSession: () => ({ token: 'synthetic' }),
-    resourceStore: { invalidate: keys => calls.push(keys.join(',')) }, refreshPanels: () => calls.push('refresh'),
+    resourceStore: { invalidate: keys => calls.push(keys.join(',')) }, appShell: { refreshPanels: () => calls.push('refresh') },
   });
   // The page's clock is fixed; every `new Date()` in the scripts reads it.
   nodeVm.runInContext('Date = class extends Date { constructor(...args) { super(...(args.length ? args : [NOW])); } };', context);

@@ -30,7 +30,7 @@ async function loadStravaHistory() {
     console.warn('Strava 匯入歷史格式不正確:', error);
     return;
   }
-  refreshPanels('strava-history');
+  appShell.refreshPanels('strava-history');
   if (document.getElementById('strava-modal').classList.contains('active')) renderStravaImportHistory();
 }
 
@@ -311,7 +311,7 @@ async function importStrava() {
       closeStravaModal();
       alert(`已匯入 ${result.imported} 筆跑步紀錄${result.skipped_unmapped ? `，略過 ${result.skipped_unmapped} 筆未配對鞋款` : ''}${result.skipped_deleted ? `，略過 ${result.skipped_deleted} 筆先前刪除的活動` : ''}${result.synced_mileage ? `，並同步 ${result.synced_mileage.toFixed(2)} km 至跑鞋與月跑量` : ''}${result.corrected_dates ? `，修正 ${result.corrected_dates} 筆跑步日期為台灣時間` : ''}${result.backfilled_durations ? `，補上 ${result.backfilled_durations} 筆跑步時間` : ''}${result.linked_manual ? `，連結 ${result.linked_manual} 筆手動紀錄` : ''}${result.skipped_manual_conflict ? `，略過 ${result.skipped_manual_conflict} 筆可能和手動紀錄重複的活動` : ''}${result.skipped_walk_hike ? `，未匯入 ${result.skipped_walk_hike} 筆健行／步行` : ''}。`);
     }
-    await loadData({ mutation: 'strava' });
+    await appShell.loadData({ mutation: 'strava' });
   } catch (e) {
     if (e.name === 'AbortError' || !stravaController.ownsImport(operation)) return;
     error.textContent = e.message || '匯入失敗';

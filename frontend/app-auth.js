@@ -129,14 +129,14 @@ function showAppView({ keepBoot = false } = {}) {
   document.getElementById('auth-view').hidden = true;
   document.getElementById('app-view').hidden = false;
   document.getElementById('user-label').textContent = captureAuthSession().name || '';
-  refreshPanels();
+  appShell.refreshPanels();
   runAuthViewHooks('appShown');
   void renewSessionIfDue();
   if (!keepBoot) hideAppBoot();
 }
 
 function resetAppLayout() {
-  setMobileMenu(false);
+  appShell.setMobileMenu(false);
   document.getElementById('mobile-page-label').textContent = '跑步日誌';
   document.getElementById('app-workspace').classList.remove('agent-mode');
   document.querySelectorAll('.tab').forEach(tab => {
@@ -231,7 +231,7 @@ async function handleLogin() {
     resetAuthInputs();
     resetAppLayout();
     showAppView({ keepBoot: true });
-    await loadData();
+    await appShell.loadData();
     if (!isCurrentAuthSession(authenticatedSession)) return;
     hideAppBoot();
   } catch (e) {
@@ -289,7 +289,7 @@ async function handleRegister() {
     resetAuthInputs();
     resetAppLayout();
     showAppView({ keepBoot: true });
-    await loadData();
+    await appShell.loadData();
     if (!isCurrentAuthSession(authenticatedSession)) return;
     hideAppBoot();
   } catch (e) {

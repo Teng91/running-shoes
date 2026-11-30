@@ -2,7 +2,7 @@
 // 現役與退役共用的表格內即時編輯：差別只在操作哪個陣列（arr）
 async function inlineEditRow(arr, idx, field, el) {
   if (el.querySelector('.inline-input')) return;
-  const operations = getFormOperations('shoes');
+  const operations = appForms.getFormOperations('shoes');
   const operation = operations.capture();
   const input = document.createElement('input');
   input.type = 'number';
@@ -10,11 +10,11 @@ async function inlineEditRow(arr, idx, field, el) {
   input.value = arr[idx][field];
   const shoe = { ...arr[idx] };
   let committed = false;
-  const editor = beginInlineEdit(el.closest('tbody').id, () => { committed = true; }, { kind: 'shoe', base: shoe, field, input });
+  const editor = appInlineEdits.beginInlineEdit(el.closest('tbody').id, () => { committed = true; }, { kind: 'shoe', base: shoe, field, input });
   const commit = async () => {
     if (committed || !operations.current(operation)) return;
     committed = true;
-    finishInlineEdit(editor);
+    appInlineEdits.finishInlineEdit(editor);
     input.disabled = true;
     const val = parseFloat(input.value);
     if (Number.isFinite(val) && val >= 0) {
@@ -23,18 +23,18 @@ async function inlineEditRow(arr, idx, field, el) {
         if (operations.current(operation)) {
           if (typeof discardWorkspaceEditor === 'function') discardWorkspaceEditor('shoe', shoe.id);
           if (typeof persistWorkspaceDrafts === 'function') persistWorkspaceDrafts();
-          await loadData({ mutation: 'shoe' });
+          await appShell.loadData({ mutation: 'shoe' });
         }
       } catch (e) {
         if (operations.current(operation) && e.name !== 'AbortError') alert(e.message || '更新失敗');
       }
     }
-    if (operations.current(operation)) refreshPanels('shoes');
+    if (operations.current(operation)) appShell.refreshPanels('shoes');
   };
   input.addEventListener('blur', commit);
   input.addEventListener('keydown', e => {
     if (e.key === 'Enter') commit();
-    if (e.key === 'Escape') { committed = true; finishInlineEdit(editor); refreshPanels('shoes'); }
+    if (e.key === 'Escape') { committed = true; appInlineEdits.finishInlineEdit(editor); appShell.refreshPanels('shoes'); }
   });
   el.innerHTML = '';
   el.appendChild(input);
@@ -132,7 +132,7 @@ class ShoeModal {
   }
 
   async _mutate(context, request, errorMessage, acknowledged = null) {
-    const operations = getFormOperations('shoes');
+    const operations = appForms.getFormOperations('shoes');
     const operation = operations.begin(context, this._formSnapshot());
     if (!operation) return;
     context.saving = true;
@@ -141,7 +141,7 @@ class ShoeModal {
       const saved = await request();
       if (!operations.owns(context, operation)) return;
       const baseline = acknowledged || operation.form;
-      if (this.context === context && matchesForm(baseline.fields)
+      if (this.context === context && appForms.matchesForm(baseline.fields)
           && JSON.stringify(getSelectedCategories()) === baseline.categories) {
         if (typeof discardWorkspaceEditor === 'function') discardWorkspaceEditor('shoe', context.mode === 'create' ? null : context.shoe?.id);
         this.close();
@@ -150,7 +150,7 @@ class ShoeModal {
         this._rebase(context, saved, baseline);
       }
       if (typeof persistWorkspaceDrafts === 'function') persistWorkspaceDrafts();
-      await loadData({ mutation: 'shoe' });
+      await appShell.loadData({ mutation: 'shoe' });
     } catch (error) {
       if (this.context === context && operations.owns(context, operation) && error.name !== 'AbortError') {
         alert(error.message || errorMessage);
@@ -183,7 +183,7 @@ class ShoeModal {
   }
 
   _formSnapshot() {
-    return { fields: readForm(Object.values(this.formIds)), categories: JSON.stringify(getSelectedCategories()) };
+    return { fields: appForms.readForm(Object.values(this.formIds)), categories: JSON.stringify(getSelectedCategories()) };
   }
 
   _payload() {
@@ -249,8 +249,8 @@ registerFeatureReset('shoe-editor', () => shoeModal.close());
 
 // 給舊呼叫處用的精簡 wrapper
 function openAddModal()      { shoeModal.openForCreate(); }
-function openEditModal(i)    { shoeModal.openForEdit((inlineTableRows.get('shoe-table') || coreData.shoes)[i], false); }
-function openRetiredEditModal(i) { shoeModal.openForEdit((inlineTableRows.get('retired-table') || coreData.retiredShoes)[i], true); }
+function openEditModal(i)    { shoeModal.openForEdit((appInlineEdits.inlineTableRows.get('shoe-table') || coreData.shoes)[i], false); }
+function openRetiredEditModal(i) { shoeModal.openForEdit((appInlineEdits.inlineTableRows.get('retired-table') || coreData.retiredShoes)[i], true); }
 function closeModal()        { shoeModal.close(); }
 
 // SPEC-107: an open shoe form is saved as a workspace draft and can be resumed later.
@@ -258,7 +258,7 @@ registerWorkspaceEditor('shoe', {
   capture: () => {
     if (!document.getElementById('modal').classList.contains('active') || !shoeModal.context) return null;
     return { kind: 'shoe', base: shoeModal.mode === 'create' ? null : shoeModal.context.shoe, mode: shoeModal.mode,
-      values: readForm(Object.values(shoeModal.formIds)), categories: getSelectedCategories() };
+      values: appForms.readForm(Object.values(shoeModal.formIds)), categories: getSelectedCategories() };
   },
   resume: draft => {
     if (draft.base) shoeModal.openForEdit(draft.base, draft.base.is_retired);
@@ -286,7 +286,7 @@ registerUiActions({
   },
   dblclick: {
     'inline-edit': element => inlineEditRow(
-      inlineTableRows.get(element.dataset.table), Number(element.dataset.index), element.dataset.field, element,
+      appInlineEdits.inlineTableRows.get(element.dataset.table), Number(element.dataset.index), element.dataset.field, element,
     ),
   },
 });

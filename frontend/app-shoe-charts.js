@@ -43,12 +43,7 @@ const shoeShareLabels = {
 };
 
 function renderCharts() {
-  ['progress', 'cost', 'retire', 'value'].forEach(key => {
-    if (chartInstances[key]) {
-      chartInstances[key].destroy();
-      delete chartInstances[key];
-    }
-  });
+  appCharts.dropCharts('progress', 'cost', 'retire', 'value');
   renderShoeTimeline();
   renderDistanceMix();
   // SPEC-111: the four active-shoe charts share one view of labels, colours and lifecycle numbers.
@@ -67,7 +62,7 @@ function renderCharts() {
 }
 
 function renderProgressChart({ labels, calcs, textColor, gridColor }) {
-  chartInstances.progress = new Chart(document.getElementById('chart-progress'), {
+  appCharts.drawChart('progress', 'chart-progress', {
     type: 'bar',
     data: {
       labels,
@@ -105,14 +100,14 @@ function renderProgressChart({ labels, calcs, textColor, gridColor }) {
       },
       scales: {
         x: { stacked: true, grid: { color: gridColor }, ticks: { color: textColor, callback: v => v + ' km' } },
-        y: { stacked: true, grid: { display: false }, ticks: { color: textColor, font: { size: 11 }, callback: function(value) { return fitChartLabel(this.getLabelForValue(value), this.chart, 0.3); } } }
+        y: { stacked: true, grid: { display: false }, ticks: { color: textColor, font: { size: 11 }, callback: function(value) { return appCharts.fitChartLabel(this.getLabelForValue(value), this.chart, 0.3); } } }
       }
     }
   });
 }
 
 function renderCostChart({ labels, colors, calcs, textColor, gridColor }) {
-  chartInstances.cost = new Chart(document.getElementById('chart-cost'), {
+  appCharts.drawChart('cost', 'chart-cost', {
     type: 'bar',
     data: {
       labels,
@@ -134,7 +129,7 @@ function renderCostChart({ labels, colors, calcs, textColor, gridColor }) {
       maintainAspectRatio: false,
       plugins: { legend: { labels: { color: textColor, font: { size: 11 } } }, tooltip: { callbacks: { label: ctx => '$' + ctx.raw.toFixed(2) + '/km' } } },
       scales: {
-        x: { grid: { display: false }, ticks: { color: textColor, font: { size: 10 }, maxRotation: 0, callback: function(value) { return fitChartLabel(this.getLabelForValue(value), this.chart, 0.18); } } },
+        x: { grid: { display: false }, ticks: { color: textColor, font: { size: 10 }, maxRotation: 0, callback: function(value) { return appCharts.fitChartLabel(this.getLabelForValue(value), this.chart, 0.18); } } },
         y: { grid: { color: gridColor }, ticks: { color: textColor, callback: v => '$' + v } }
       }
     }
@@ -148,7 +143,7 @@ function renderRetireChart({ labels, colors, calcs, textColor, gridColor }) {
     shoeIdx: i,
     label: labels[i]
   })).filter(d => d.x !== null);
-  chartInstances.retire = new Chart(document.getElementById('chart-retire'), {
+  appCharts.drawChart('retire', 'chart-retire', {
     type: 'scatter',
     data: {
       datasets: [{
@@ -184,7 +179,7 @@ function renderRetireChart({ labels, colors, calcs, textColor, gridColor }) {
           ticks: {
             color: textColor,
             callback: function(v) {
-              if (Number.isInteger(v) && v >= 0 && v < labels.length) return fitChartLabel(labels[v], this.chart, 0.3);
+              if (Number.isInteger(v) && v >= 0 && v < labels.length) return appCharts.fitChartLabel(labels[v], this.chart, 0.3);
               return '';
             },
             font: { size: 10 }
@@ -200,7 +195,7 @@ function renderValueChart({ labels, colors, textColor, mainTextColor }) {
   // backend forecast (the analysis window's 實際月均), not the planned monthly km.
   const recentMonthlyKm = coreData.shoes.map(s => Number(s.actual_monthly_km_90_days) || 0);
   const totalRecentKm = recentMonthlyKm.reduce((sum, km) => sum + km, 0);
-  chartInstances.value = new Chart(document.getElementById('chart-value'), {
+  appCharts.drawChart('value', 'chart-value', {
     type: 'doughnut',
     data: {
       labels,
@@ -256,13 +251,13 @@ function timelineMileageLines(row) {
 }
 
 async function renderShoeTimeline() {
-  if (chartInstances.timeline) { chartInstances.timeline.destroy(); delete chartInstances.timeline; }
+  appCharts.dropCharts('timeline');
   const requestId = ++shoeTimelineRequestId;
   const timeline = await loadShoeTimeline(requestId);
   if (!timeline) return;
   // The chart was already cleared; draw it again when the tab returns.
-  if (document.querySelector('.tab-panel.active')?.dataset.panel !== 'shoes') { renderedPanels.delete('shoes'); return; }
-  if (chartInstances.timeline) { chartInstances.timeline.destroy(); delete chartInstances.timeline; }
+  if (document.querySelector('.tab-panel.active')?.dataset.panel !== 'shoes') { appShell.markPanelStale('shoes'); return; }
+  appCharts.dropCharts('timeline');
 
   const note = document.getElementById('timeline-note');
   const box = document.getElementById('shoe-timeline-canvas');
@@ -274,7 +269,7 @@ async function renderShoeTimeline() {
   }
   const view = shoeTimelineView(timeline);
   box.style.height = `${Math.max(140, rows.length * 34 + 48)}px`;
-  chartInstances.timeline = new Chart(document.getElementById('chart-shoe-timeline'), shoeTimelineChart(view));
+  appCharts.drawChart('timeline', 'chart-shoe-timeline', shoeTimelineChart(view));
   const idle = rows.filter(row => row.idle).map(row => view.names[rows.indexOf(row)]);
   note.textContent = idle.length
     ? `橘色：超過 ${timeline.idle_days} 天沒穿的現役鞋（${idle.join('、')}）。已退役的鞋不列出。`
@@ -298,7 +293,7 @@ async function loadShoeTimeline(requestId) {
     return result.value;
   } catch (error) {
     console.error('載入跑鞋時間軸失敗:', error);
-    if (requestId === shoeTimelineRequestId) renderedPanels.delete('shoes');
+    if (requestId === shoeTimelineRequestId) appShell.markPanelStale('shoes');
     return null;
   }
 }
@@ -359,7 +354,7 @@ function shoeTimelineChart({ rows, names, colors, data, today, textColor, gridCo
         },
         y: {
           grid: { display: false },
-          ticks: { color: textColor, font: { size: 11 }, callback: function(value) { return fitChartLabel(names[value], this.chart, 0.32); } },
+          ticks: { color: textColor, font: { size: 11 }, callback: function(value) { return appCharts.fitChartLabel(names[value], this.chart, 0.32); } },
         },
       },
     },
@@ -396,7 +391,7 @@ let distanceMixRequestId = 0;
 const DISTANCE_COLORS = ['#ef4444', '#eab308', '#22c55e', '#3b82f6', '#a855f7'];
 
 async function renderDistanceMix() {
-  if (chartInstances.distanceMix) { chartInstances.distanceMix.destroy(); delete chartInstances.distanceMix; }
+  appCharts.dropCharts('distanceMix');
   const requestId = ++distanceMixRequestId;
   let mix;
   try {
@@ -413,12 +408,12 @@ async function renderDistanceMix() {
     mix = result.value;
   } catch (error) {
     console.error('載入距離分布失敗:', error);
-    if (requestId === distanceMixRequestId) renderedPanels.delete('shoes');
+    if (requestId === distanceMixRequestId) appShell.markPanelStale('shoes');
     return;
   }
   // The chart was already cleared; draw it again when the tab returns.
-  if (document.querySelector('.tab-panel.active')?.dataset.panel !== 'shoes') { renderedPanels.delete('shoes'); return; }
-  if (chartInstances.distanceMix) { chartInstances.distanceMix.destroy(); delete chartInstances.distanceMix; }
+  if (document.querySelector('.tab-panel.active')?.dataset.panel !== 'shoes') { appShell.markPanelStale('shoes'); return; }
+  appCharts.dropCharts('distanceMix');
   const note = document.getElementById('distance-mix-note');
   const box = document.getElementById('distance-mix-canvas');
   const rows = mix.shoes;
@@ -431,7 +426,7 @@ async function renderDistanceMix() {
   const textColor = getThemeColor('--text-dim', '#8b8d9a');
   const gridColor = getThemeColor('--chart-grid', '#2a2d3e');
   box.style.height = `${Math.max(140, rows.length * 34 + 72)}px`;
-  chartInstances.distanceMix = new Chart(document.getElementById('chart-distance-mix'), {
+  appCharts.drawChart('distanceMix', 'chart-distance-mix', {
     type: 'bar',
     data: {
       labels: names,
@@ -455,7 +450,7 @@ async function renderDistanceMix() {
       },
       scales: {
         x: { stacked: true, grid: { color: gridColor }, ticks: { color: textColor, precision: 0, callback: v => v + ' 次' } },
-        y: { stacked: true, grid: { display: false }, ticks: { color: textColor, font: { size: 11 }, callback: function(value) { return fitChartLabel(names[value], this.chart, 0.32); } } },
+        y: { stacked: true, grid: { display: false }, ticks: { color: textColor, font: { size: 11 }, callback: function(value) { return appCharts.fitChartLabel(names[value], this.chart, 0.32); } } },
       },
     },
   });

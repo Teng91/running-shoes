@@ -19,27 +19,20 @@ export function coreDataDefaults() {
 const byPurchaseDate = (a, b) => String(a.date).localeCompare(String(b.date));
 const sortedByDate = rows => [...rows].sort(byPurchaseDate);
 
-// The year shown for monthly history: keep a valid selection, else the newest year with
-// records, else the service's current year.
-export function chooseMileageYear(monthlyMileages, selectedYear, currentYear) {
-  const years = [...new Set(monthlyMileages.map(item => item.year))].sort((a, b) => b - a);
-  return selectedYear && years.includes(selectedYear) ? selectedYear : (years[0] || currentYear);
-}
-
 function requireArray(value, label) {
   if (!Array.isArray(value)) throw new Error(label + ' 資料格式不正確');
   return value;
 }
 
 // Returns only the fields the resource owns; other state is never touched.
-export function coreDataPatch(resource, value, { selectedYear = null, currentYear } = {}) {
+export function coreDataPatch(resource, value) {
   if (resource === 'shoes') {
     const [active, retired] = requireArray(value, '跑鞋');
     return { shoes: sortedByDate(requireArray(active, '跑鞋')), retiredShoes: sortedByDate(requireArray(retired, '退役跑鞋')) };
   }
   if (resource === 'monthly') {
-    const monthlyMileages = requireArray(value, '月跑量');
-    return { monthlyMileages, selectedYear: chooseMileageYear(monthlyMileages, selectedYear, currentYear) };
+    // SPEC-156: the year the analysis tab shows is the year selector's (app-monthly-charts.js).
+    return { monthlyMileages: requireArray(value, '月跑量') };
   }
   if (resource === 'goal') {
     if (!value || typeof value !== 'object') throw new Error('目標資料格式不正確');
@@ -80,9 +73,9 @@ export function createCoreDataStore(initial = {}) {
   Object.freeze(view);
   return {
     view,
-    // Applies one loaded resource; returns the patch so the caller can follow selectedYear.
-    apply(resource, value, options) {
-      const patch = coreDataPatch(resource, value, options);
+    // Applies one loaded resource; returns the fields it changed.
+    apply(resource, value) {
+      const patch = coreDataPatch(resource, value);
       const fields = Object.fromEntries(Object.entries(patch).filter(([field]) => CORE_DATA_FIELDS.includes(field)));
       // Only the resource's own fields change; every other field keeps its array.
       state = { ...state, ...freezeFields(fields) };

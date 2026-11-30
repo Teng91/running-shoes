@@ -69,7 +69,7 @@ async function renderTrends() {
     trends = result.value;
   } catch (error) {
     console.error('載入訓練趨勢失敗:', error);
-    if (requestId === trendsRequestId) renderedPanels.delete('monthly');
+    if (requestId === trendsRequestId) appShell.markPanelStale('monthly');
     return;
   }
   if (document.querySelector('.tab-panel.active')?.dataset.panel !== 'monthly') return;
@@ -134,7 +134,7 @@ function renderRunHeatmap(trends) {
 }
 
 function renderWeeklyChart(trends) {
-  if (chartInstances.weekly) { chartInstances.weekly.destroy(); delete chartInstances.weekly; }
+  appCharts.dropCharts('weekly');
   const note = document.getElementById('weekly-note');
   if (!trends.weekly.length) {
     note.textContent = '這一年還沒開始，沒有每週資料。';
@@ -162,7 +162,7 @@ function renderWeeklyChart(trends) {
     datasets.push({ type: 'line', label: '週目標', data: weeks.map(() => weeklyGoal), borderColor: goalColor,
       backgroundColor: goalColor, borderDash: [6, 4], borderWidth: 1.5, pointRadius: 0, order: 0 });
   }
-  chartInstances.weekly = new Chart(document.getElementById('chart-weekly'), {
+  appCharts.drawChart('weekly', 'chart-weekly', {
     data: { labels, datasets },
     options: {
       maintainAspectRatio: false,
@@ -225,7 +225,7 @@ function weeklyGoalText(weeks, weeklyGoal, trends) {
 
 // ====== Weekly long run (SPEC-056) ======
 function renderLongRunChart(trends) {
-  if (chartInstances.longRun) { chartInstances.longRun.destroy(); delete chartInstances.longRun; }
+  appCharts.dropCharts('longRun');
   const note = document.getElementById('long-run-note');
   if (!trends.weekly.length) {
     note.textContent = '這一年還沒開始，沒有每週資料。';
@@ -235,7 +235,7 @@ function renderLongRunChart(trends) {
   const textColor = getThemeColor('--text-dim', '#8b8d9a');
   const gridColor = getThemeColor('--chart-grid', '#f1f5f9');
   const lineColor = getThemeColor('--chart-2', '#2fb8d8');
-  chartInstances.longRun = new Chart(document.getElementById('chart-long-run'), {
+  appCharts.drawChart('longRun', 'chart-long-run', {
     type: 'line',
     data: {
       labels: weeks.map(week => { const [, m, d] = week.week_start.split('-'); return `${Number(m)}/${Number(d)}`; }),
@@ -279,7 +279,7 @@ function longRunText(weeks, span = '近 16 週') {
 const WEEKDAY_LABELS = ['週一', '週二', '週三', '週四', '週五', '週六', '週日'];
 
 function renderWeekdayChart(trends) {
-  if (chartInstances.weekday) { chartInstances.weekday.destroy(); delete chartInstances.weekday; }
+  appCharts.dropCharts('weekday');
   const note = document.getElementById('weekday-note');
   document.getElementById('weekday-title').textContent = `${trends.year} 年星期幾跑量與配速`;
   const rows = Array.isArray(trends.weekday) ? trends.weekday : [];
@@ -305,7 +305,7 @@ function renderWeekdayChart(trends) {
     scales.pace = { position: 'right', reverse: true, grid: { display: false },
       ticks: { color: textColor, callback: value => runFormat.formatPace(value).replace(' /km', '') } };
   }
-  chartInstances.weekday = new Chart(document.getElementById('chart-weekday'), {
+  appCharts.drawChart('weekday', 'chart-weekday', {
     data: { labels: WEEKDAY_LABELS, datasets },
     options: {
       maintainAspectRatio: false,
@@ -349,7 +349,7 @@ function weekdayText(rows) {
 }
 
 function renderCumulativeChart(trends) {
-  if (chartInstances.cumulative) { chartInstances.cumulative.destroy(); delete chartInstances.cumulative; }
+  appCharts.dropCharts('cumulative');
   const note = document.getElementById('cumulative-note');
   const { year, cumulative } = trends;
   document.getElementById('cumulative-title').textContent = `${year} 年累計跑量與目標`;
@@ -371,7 +371,7 @@ function renderCumulativeChart(trends) {
       borderDash: [6, 4], borderWidth: 1.5, pointRadius: 0, fill: false,
     });
   }
-  chartInstances.cumulative = new Chart(document.getElementById('chart-cumulative'), {
+  appCharts.drawChart('cumulative', 'chart-cumulative', {
     type: 'line',
     data: { datasets },
     options: {

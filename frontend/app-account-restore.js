@@ -82,7 +82,7 @@ async function applyAccountRestore() {
       document.getElementById('restore-preview').textContent = updating ? '資料匯入完成，同來源資料已更新，額外資料已保留。' : '合併還原完成，現有內容已保留。';
     }
     if (accountRestore.ownsApply(operation)) await refreshAccountRestoreView();
-    else { try { await loadData(); } catch { /* The completed window no longer owns feedback. */ } }
+    else { try { await appShell.loadData(); } catch { /* The completed window no longer owns feedback. */ } }
   } catch (error) {
     if (!accountRestore.ownsApply(operation) || error.name === 'AbortError') return;
     document.getElementById('restore-preview').textContent = error.message + '；連線中斷可重試同一操作，資料變動請重新預覽。';
@@ -97,7 +97,7 @@ async function applyAccountRestore() {
   }
 }
 async function refreshAccountRestoreData() {
-  await refreshCoreData();
+  await appShell.refreshCoreData();
 }
 
 async function refreshAccountRestoreView() {
@@ -110,7 +110,7 @@ async function refreshAccountRestoreView() {
     button.hidden = true;
     document.getElementById('restore-preview').textContent = operation.preview.summary?.mode === 'update'
       ? '資料匯入完成，同來源資料已更新，額外資料已保留。' : '合併還原完成，現有內容已保留。';
-    refreshPanels('account-history');
+    appShell.refreshPanels('account-history');
   } catch (error) {
     if (!accountRestore.ownsRefresh(operation) || error.name === 'AbortError') return;
     document.getElementById('restore-preview').textContent = '匯入已完成，但畫面更新失敗。請按「重新載入資料」，不需要再次匯入。';

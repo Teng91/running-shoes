@@ -21,9 +21,7 @@ function paceDayLabel(dayNumber) {
 }
 
 function destroyPaceCharts() {
-  PACE_CHART_KEYS.forEach(key => {
-    if (chartInstances[key]) { chartInstances[key].destroy(); delete chartInstances[key]; }
-  });
+  appCharts.dropCharts(...PACE_CHART_KEYS);
 }
 
 function paceAxis(textColor, gridColor, extra = {}) {
@@ -121,7 +119,7 @@ function personalBestCard(distance) {
   const [best, ...others] = distance.bests;
   if (!best) {
     const km = Number(distance.distance_km);
-    return reviewCard(esc(distance.label), '—', `還沒有 ${esc(km.toFixed(Number.isInteger(km) ? 0 : 1))} km 以上、有時間的路跑`);
+    return appCharts.reviewCard(esc(distance.label), '—', `還沒有 ${esc(km.toFixed(Number.isInteger(km) ? 0 : 1))} km 以上、有時間的路跑`);
   }
   const rest = others.map(entry => `<li><span>${Number(entry.rank)}. ${esc(raceFormat.raceClock(entry.seconds))}</span>`
     + `<span>${esc(personalBestRun(entry))}</span></li>`).join('');
@@ -144,22 +142,22 @@ function renderRaceCards(race) {
   const days = race.days_left;
   const countdown = days > 0 ? `${days} 天` : days === 0 ? '今天' : '已結束';
   const cards = [
-    reviewCard('倒數', esc(countdown), `${esc(raceFormat.raceShortDate(goal.race_date))} · ${esc(raceFormat.raceDistanceName(goal.distance_km))}`),
-    reviewCard('目標配速', `${esc(raceFormat.paceClock(race.goal_pace))} <small>/km</small>`, `目標 ${esc(raceFormat.raceClock(goal.target_seconds))}`),
+    appCharts.reviewCard('倒數', esc(countdown), `${esc(raceFormat.raceShortDate(goal.race_date))} · ${esc(raceFormat.raceDistanceName(goal.distance_km))}`),
+    appCharts.reviewCard('目標配速', `${esc(raceFormat.paceClock(race.goal_pace))} <small>/km</small>`, `目標 ${esc(raceFormat.raceClock(goal.target_seconds))}`),
   ];
   const prediction = race.prediction;
   if (prediction) {
     const margin = prediction.margin_seconds;
     const gap = margin >= 0 ? `<span class="review-sub good">比目標快 ${esc(raceFormat.raceClock(margin))}</span>` : `<span class="review-sub warn">比目標慢 ${esc(raceFormat.raceClock(margin))}</span>`;
     const weather = prediction.hot_reference ? `（${prediction.reference_temperature_c}°C，涼爽時通常更快）` : '';
-    cards.push(reviewCard('預估完賽', esc(raceFormat.raceClock(prediction.predicted_seconds)),
+    cards.push(appCharts.reviewCard('預估完賽', esc(raceFormat.raceClock(prediction.predicted_seconds)),
       `${gap}<br>依 ${esc(Number(prediction.reference_distance_km).toFixed(1))} km ${esc(raceFormat.raceClock(prediction.reference_seconds))}${esc(weather)}`));
   } else {
-    cards.push(reviewCard('預估完賽', '—', '填參考成績後，依 Riegel 公式推算'));
+    cards.push(appCharts.reviewCard('預估完賽', '—', '填參考成績後，依 Riegel 公式推算'));
   }
   const long = race.long_runs;
   const longState = long.enough ? 'good' : 'warn';
-  cards.push(reviewCard('長距離準備', `${long.count} <small>/ ${long.target_count} 次</small>`,
+  cards.push(appCharts.reviewCard('長距離準備', `${long.count} <small>/ ${long.target_count} 次</small>`,
     `<span class="review-sub ${longState}">近 ${long.weeks} 週 ≥ ${esc(Number(long.threshold_km).toFixed(1))} km</span><br>最長 ${esc(Number(long.longest_recent?.km || 0).toFixed(1))} km（比賽距離的 ${long.longest_recent_percent}%）`));
   target.innerHTML = cards.join('');
 }
@@ -200,7 +198,7 @@ function renderRaceLongRunChart(race, colors) {
   const long = race.long_runs;
   const weeks = long.weekly;
   const distance = Number(race.goal.distance_km);
-  chartInstances.raceLong = new Chart(document.getElementById('chart-race-long'), {
+  appCharts.drawChart('raceLong', 'chart-race-long', {
     data: {
       labels: weeks.map(week => raceFormat.raceShortDate(week.week_start)),
       datasets: [
@@ -253,7 +251,7 @@ function renderRaceIntensityChart(race, colors) {
   const intensity = race.intensity;
   const zones = intensity.zones;
   const bounds = Object.fromEntries(race.zones.map(zone => [zone.key, zone]));
-  chartInstances.raceIntensity = new Chart(document.getElementById('chart-race-intensity'), {
+  appCharts.drawChart('raceIntensity', 'chart-race-intensity', {
     type: 'bar',
     data: {
       labels: zones.map(zone => [zone.label, raceFormat.zoneRangeText(bounds[zone.key])]),
@@ -311,7 +309,7 @@ function renderPaceTrendChart(analysis, colors) {
       borderColor: colors.warn, borderWidth: 2, borderDash: [6, 4], pointRadius: 0, order: 0 });
   }
   const zoneLabels = Object.fromEntries(analysis.zones.map(zone => [zone.key, zone.label]));
-  chartInstances.paceTrend = new Chart(document.getElementById('chart-pace-trend'), {
+  appCharts.drawChart('paceTrend', 'chart-pace-trend', {
     type: 'scatter',
     data: { datasets },
     options: {

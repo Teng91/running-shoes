@@ -155,7 +155,7 @@ function selectedRunMonth() {
   return /^\d{4}-\d{2}$/.test(value) ? value : appCalendar.localDateISO().slice(0, 7);
 }
 
-// SPEC-101: the shown month's runs are one of the dashboard resources that loadData() reads.
+// SPEC-101: the shown month's runs are one of the dashboard resources that appShell.loadData() reads.
 // A page loaded for a month the user has since left is not applied, nor one an older request loaded.
 function runsResourceReader() {
   return {
@@ -204,8 +204,8 @@ async function loadRunsForSelectedMonth({ offset = 0, day = null } = {}) {
     runController.state.hasMore = page.hasMore;
     runController.state.day = day;
     document.getElementById('run-load-error').hidden = true;
-    renderedPanels.delete('runs');
-    renderActivePanel();
+    appShell.markPanelStale('runs');
+    appShell.renderActivePanel();
   } catch (error) {
     if (requestId !== runController.state.listRequest) return;
     console.error('載入跑步紀錄失敗:', error);
@@ -258,7 +258,7 @@ async function addRun() {
   try {
     document.getElementById('add-run-btn').disabled = true;
     if (!await runController.submitCreate(operation, payload)) return;
-    const unchanged = matchesForm(Object.fromEntries(
+    const unchanged = appForms.matchesForm(Object.fromEntries(
       ['date', 'km', 'activity', 'duration', 'shoe'].map(key => ['run-' + key, form[key]])));
     if (unchanged) {
       document.getElementById('run-km').value = '';
@@ -269,7 +269,7 @@ async function addRun() {
       document.getElementById('run-month').value = date.slice(0, 7);
     }
     if (typeof persistWorkspaceDrafts === 'function') persistWorkspaceDrafts();
-    if (!runController.state.lastCreateResult?.queued) await loadData({ mutation: 'run' });
+    if (!runController.state.lastCreateResult?.queued) await appShell.loadData({ mutation: 'run' });
   } catch (errorMessage) {
     if (errorMessage.name === 'AbortError' || !runController.isCurrentCreate(operation)) return;
     error.textContent = errorMessage.message || '新增失敗，請稍後再試。';
@@ -306,7 +306,7 @@ async function saveRun() {
   const snapshot = runController.editor;
   const error = document.getElementById('edit-run-error');
   if (!isCurrentAuthSession(snapshot.session)) return;
-  const draft = readForm(['edit-run-date', 'edit-run-km', 'edit-run-activity', 'edit-run-duration', 'edit-run-shoe']);
+  const draft = appForms.readForm(['edit-run-date', 'edit-run-km', 'edit-run-activity', 'edit-run-duration', 'edit-run-shoe']);
   const payload = {
     date: document.getElementById('edit-run-date').value,
     km: parseFloat(document.getElementById('edit-run-km').value),
@@ -329,13 +329,13 @@ async function saveRun() {
   try {
     snapshot.saving = true;
     if (!await runController.saveEditor(snapshot, payload)) return;
-    if (runController.editor === snapshot && matchesForm(draft)) {
+    if (runController.editor === snapshot && appForms.matchesForm(draft)) {
       if (typeof discardWorkspaceEditor === 'function') discardWorkspaceEditor('run', snapshot.id);
       closeRunModal();
       document.getElementById('run-month').value = payload.date.slice(0, 7);
     }
     if (typeof persistWorkspaceDrafts === 'function') persistWorkspaceDrafts();
-    await loadData({ mutation: 'run' });
+    await appShell.loadData({ mutation: 'run' });
   } catch (saveError) {
     if (runController.editor !== snapshot || !isCurrentAuthSession(snapshot.session) || saveError.name === 'AbortError') return;
     error.textContent = saveError.message || '儲存失敗。';
@@ -357,7 +357,7 @@ async function deleteEditingRun() {
       closeRunModal();
     }
     if (typeof persistWorkspaceDrafts === 'function') persistWorkspaceDrafts();
-    await loadData({ mutation: 'run' });
+    await appShell.loadData({ mutation: 'run' });
   } catch (error) {
     if (runController.editor === run && isCurrentAuthSession(run.session) && error.name !== 'AbortError') alert(error.message || '刪除失敗');
   } finally { run.saving = false; }
@@ -379,7 +379,7 @@ registerWorkspaceEditor('run', {
     if (!document.getElementById('run-modal').classList.contains('active') || !runController.editor) return null;
     const { id, version, date, km, shoe_id, duration_seconds = null, activity_type = 'road' } = runController.editor;
     return { kind: 'run', base: { id, version, date, km, shoe_id, duration_seconds, activity_type },
-      values: readForm(['edit-run-date', 'edit-run-km', 'edit-run-activity', 'edit-run-duration', 'edit-run-shoe']) };
+      values: appForms.readForm(['edit-run-date', 'edit-run-km', 'edit-run-activity', 'edit-run-duration', 'edit-run-shoe']) };
   },
   resume: draft => {
     runController.openEditor(draft.base);

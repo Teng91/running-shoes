@@ -45,6 +45,8 @@ function featureContext(globals = {}) {
     registerUiActions() {},
     // SPEC-135: whole scripts register their dialogs and update busy checks on load.
     registerDialog() {}, registerBusyCheck() {},
+    // SPEC-156: the year selector owns the analysis year; a test sets selectedYear as before.
+    analysisYear: () => contextBinding(context, 'selectedYear') ?? null,
     getSelectedCategories: () => [], ...rest });
   seedCoreData(context, core);
   context.seedCoreData = fields => seedCoreData(context, fields);
@@ -123,11 +125,13 @@ function installFormatNamespaces(context) {
   return context;
 }
 
-// SPEC-149/154: scripts reach app-api.js, app-state.js and the run log through frozen namespaces
-// whose members keep their names. In a test context each member is the context's own binding of
-// that name when the code reads it, so a test keeps passing doubles as apiGet, localDateISO or
-// runShoe, even when it replaces one after creating the context.
-const NAMESPACES = ['appApi', 'appStorage', 'runRules', 'appCalendar', 'runLog'];
+// SPEC-149/154/156: scripts reach app-api.js, app-state.js, the run log, the shell, the form and
+// inline-edit helpers and the chart registry through frozen namespaces whose members keep their
+// names. In a test context each member is the context's own binding of that name when the code
+// reads it, so a test keeps passing doubles as apiGet, localDateISO, runShoe or refreshPanels,
+// even when it replaces one after creating the context.
+const NAMESPACES = ['appApi', 'appStorage', 'runRules', 'appCalendar', 'runLog', 'appShell', 'appForms',
+  'appInlineEdits', 'appCharts'];
 
 // A name the test gave the context: a property, or a `const`/`let` it ran there (RUN_ACTIVITY_TYPES).
 function contextBinding(context, key) {
@@ -159,15 +163,34 @@ function installSessionFields(context) {
     get: () => capture, set: value => { own = value; } });
 }
 
+// SPEC-156: features draw through appCharts. Without the real registry in the context, a chart
+// is drawn with the context's Chart and recorded in its chartInstances object, as tests read it.
+function chartDoubles(context) {
+  const charts = () => (Object.prototype.hasOwnProperty.call(context, 'chartInstances') ? context.chartInstances : (context.chartInstances = {}));
+  const dropCharts = (...keys) => keys.forEach(key => { charts()[key]?.destroy?.(); delete charts()[key]; });
+  return {
+    drawChart(key, canvasId, config) {
+      dropCharts(key);
+      const Chart = contextBinding(context, 'Chart');
+      return (charts()[key] = new Chart(contextBinding(context, 'document').getElementById(canvasId), config));
+    },
+    dropCharts, dropAllCharts: () => dropCharts(...Object.keys(charts())), chartList: () => Object.values(charts()),
+    // The shell's cache of drawn panels and the analysis year, as a test gives them.
+    markPanelStale: name => contextBinding(context, 'renderedPanels')?.delete(name),
+  };
+}
+
 // runLog.runPage() is the run controller's page, read-only; a test gives the controller itself.
-function namespaceMember(context, key) {
+function namespaceMember(context, key, doubles) {
   const value = contextBinding(context, key);
   if (value === undefined && key === 'runPage') return () => contextBinding(context, 'runController')?.state;
+  if (value === undefined && key in doubles) return doubles[key];
   return value;
 }
 
 function installApiNamespace(context) {
-  for (const name of NAMESPACES) context[name] = new Proxy({}, { get: (_target, key) => namespaceMember(context, key) });
+  const doubles = chartDoubles(context);
+  for (const name of NAMESPACES) context[name] = new Proxy({}, { get: (_target, key) => namespaceMember(context, key, doubles) });
   installSessionFields(context);
   return context;
 }
@@ -270,7 +293,7 @@ function featureRegistrations(pattern = /^register(?:Panel|ResourceReader|DataHo
 // test drives renderActivePanel/switchTab/loadData through the real wiring.
 function panelWiring() {
   return `const panelHooks = new Map(), resourceReaders = new Map(), dataHooks = [];
-    ${['registerPanel', 'registerResourceReader', 'registerDataHooks', 'runsResourceReader'].map(extract).join('\n')}
+    ${['registerPanel', 'registerResourceReader', 'registerDataHooks', 'runsResourceReader', 'chooseAnalysisYear'].map(extract).join('\n')}
     ${featureRegistrations()}`;
 }
 

@@ -20,14 +20,14 @@ async function init() {
         appApi.authenticatedFetch(appApi.API_BASE + '/auth/me', { headers: appApi.authHeaders(), signal }));
       if (!response.ok) throw new Error('驗證服務暫時無法使用');
       showAppView({ keepBoot: true });
-      await loadData();
+      await appShell.loadData();
       hideAppBoot();
     } catch (error) {
       if (error.name === 'AbortError' || !isCurrentAuthSession(session)) return;
       // 離線或伺服器暫時無法連線時保留 token，避免 PWA 被迫重新登入。
       console.warn('無法驗證登入狀態，保留目前工作階段:', error);
       showAppView({ keepBoot: true });
-      await loadData();
+      await appShell.loadData();
       hideAppBoot();
     }
   } else {
@@ -59,5 +59,5 @@ initializeFeatureLifecycle().then(() => {
 window.addEventListener('pageshow', event => {
   if (!event.persisted) return;
   resetAppLayout();
-  if (captureAuthSession().token) renderActivePanel();
+  if (captureAuthSession().token) appShell.renderActivePanel();
 });

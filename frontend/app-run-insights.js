@@ -5,6 +5,9 @@ function monthRuns() {
   return runLog.runPage().rows.filter(run => run.date.slice(0, 7) === month);
 }
 let shoeAnalyticsRequestId = 0;
+// SPEC-156: only this script loads dashboard analytics, so only it counts their requests; a
+// data change elsewhere invalidates the 'dashboard-analytics' resource instead.
+let dashboardAnalyticsRequest = 0;
 registerFeatureReset('run-insights', () => {
   resourceStore?.invalidate(['dashboard-analytics', 'home-summary']);
   dashboardAnalyticsRequest += 1;
@@ -173,9 +176,8 @@ function renderRunShoeChart(shoeStats) {
     return `<div class="run-shoe-legend-row"><div class="run-shoe-legend-name"><span class="run-shoe-legend-dot" style="background:${colors[index]}"></span><span>${esc(name)}</span></div><span class="run-shoe-legend-pct">${percentage.toFixed(1)}%</span><span class="run-shoe-legend-km">${stats.km.toFixed(2)} km</span><span class="run-shoe-legend-count">${stats.count} 次</span></div>`;
   }).join('') : '<div class="empty-state">這個月還沒有鞋款里程。</div>';
   if (typeof Chart === 'undefined') return;
-  if (chartInstances.runShoes) chartInstances.runShoes.destroy();
   const cardBg = getThemeColor('--card', '#1a1d2e');
-  chartInstances.runShoes = new Chart(document.getElementById('chart-run-shoes'), {
+  appCharts.drawChart('runShoes', 'chart-run-shoes', {
     type: 'doughnut',
     data: { labels: shoeList.map(shoe => shoe ? `${shoe.brand} ${shoe.model}` : '鞋款已刪除'), datasets: [{ data: entries.map(([, stats]) => stats.km), backgroundColor: colors, borderColor: cardBg, borderWidth: 3 }] },
     options: { maintainAspectRatio: false, cutout: '60%', plugins: { legend: { display: false }, tooltip: { callbacks: { label: context => ` ${context.label}: ${total > 0 ? (context.raw / total * 100).toFixed(1) : '0.0'}% / ${context.raw.toFixed(2)} km / ${entries[context.dataIndex][1].count} 次` } } } },
@@ -201,10 +203,7 @@ async function openShoeAnalytics(shoeId) {
 function closeShoeAnalytics() {
   shoeAnalyticsRequestId += 1;
   document.getElementById('shoe-analysis-modal').classList.remove('active');
-  if (chartInstances.shoeAnalytics) {
-    chartInstances.shoeAnalytics.destroy();
-    delete chartInstances.shoeAnalytics;
-  }
+  appCharts.dropCharts('shoeAnalytics');
 }
 
 function renderShoeAnalytics(data) {
@@ -229,10 +228,9 @@ function renderShoeAnalytics(data) {
   const recentRows = data.recent_runs.length ? data.recent_runs.map(run => `<tr><td>${run.date.replace(/-/g, '/')}${run.activity_type && run.activity_type !== 'road' ? `<span class="run-activity ${esc(run.activity_type)}">${esc(runFormat.runActivityLabel(run.activity_type))}</span>` : ''}</td><td class="numeric">${Number(run.km).toFixed(2)} km</td><td class="numeric">${runFormat.formatPace(run.pace_seconds_per_km)}</td></tr>`).join('') : '<tr><td colspan="3" class="empty-state">尚無逐筆跑步紀錄。</td></tr>';
   document.getElementById('shoe-analysis-content').innerHTML = `<div class="shoe-analysis-grid">${cards.map(card => `<div class="insight-card"><div class="insight-card-label">${card.label}</div><div class="insight-card-value">${card.value}</div>${card.sub ? `<div class="insight-card-sub">${card.sub}</div>` : ''}</div>`).join('')}</div><div class="shoe-analysis-section"><h3>近 12 個月使用趨勢</h3><div class="shoe-analysis-chart"><canvas id="chart-shoe-analytics"></canvas></div></div><div class="shoe-analysis-section"><h3>最近使用</h3><div class="table-wrap" tabindex="0" role="region" aria-label="跑鞋最近使用紀錄"><table><thead><tr><th>日期</th><th class="numeric">距離</th><th class="numeric">配速</th></tr></thead><tbody>${recentRows}</tbody></table></div></div>`;
   if (typeof Chart === 'undefined') return;
-  if (chartInstances.shoeAnalytics) chartInstances.shoeAnalytics.destroy();
   const textColor = getThemeColor('--text-dim', '#8b8d9a');
   const gridColor = getThemeColor('--chart-grid', '#334155');
-  chartInstances.shoeAnalytics = new Chart(document.getElementById('chart-shoe-analytics'), {
+  appCharts.drawChart('shoeAnalytics', 'chart-shoe-analytics', {
     type: 'bar',
     data: { labels: data.monthly_history.map(item => `${item.year}/${item.month}`), datasets: [{ label: '里程', data: data.monthly_history.map(item => item.km), backgroundColor: getThemeColor('--chart-1', '#c8ff3c'), borderRadius: 4 }] },
     options: { maintainAspectRatio:false, plugins:{ legend:{display:false}, tooltip:{callbacks:{label:context => `${Number(context.raw).toFixed(2)} km · ${data.monthly_history[context.dataIndex].count} 次`}}}, scales:{x:{grid:{display:false},ticks:{color:textColor}},y:{beginAtZero:true,grid:{color:gridColor},ticks:{color:textColor,callback:value => value + ' km'}}} },
@@ -280,7 +278,7 @@ async function renderHomeSummary() {
     summary = result.value;
   } catch (error) {
     console.error('載入選鞋建議失敗:', error);
-    if (requestId === homeSummaryRequestId) renderedPanels.delete('runs');
+    if (requestId === homeSummaryRequestId) appShell.markPanelStale('runs');
     return;
   }
   renderShoeSuggestion(summary.suggestion);
@@ -301,5 +299,5 @@ registerUiActions({
   },
 });
 
-// SPEC-145: new Strava import history (app-strava.js) reaches the run log through refreshPanels.
+// SPEC-145: new Strava import history (app-strava.js) reaches the run log through appShell.refreshPanels.
 registerDataHooks({ refreshed: resource => { if (resource === 'strava-history') renderStravaStatus(); } });

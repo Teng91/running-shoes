@@ -59,6 +59,13 @@ function getFormDraft(name) {
   return formDrafts.get(name);
 }
 
+// SPEC-156: form reading, draft and operation helpers, as one frozen namespace for the features.
+// formSnapshotMatches arrives with the native module, so the namespace calls the current one.
+const appForms = Object.freeze({
+  readForm, matchesForm, getFormDraft, getFormOperations,
+  formSnapshotMatches: (snapshot, values) => formSnapshotMatches(snapshot, values),
+});
+
 // SPEC-101: feature scripts register what each panel draws and which data they own when they
 // load. The shell (app-core.js) never names a feature's functions, so features depend on it and
 // not back. The registry lives here because this script loads before every feature (SPEC-106):
@@ -82,7 +89,7 @@ function registerResourceReader(name, reader) {
 
 // hooks: { arrived(resource, value, current) after a resource is applied (current: the value
 // still matches the screen's scope), invalidated() on a full redraw,
-// refreshed(resource) after the shell's refreshPanels redraw (SPEC-135),
+// refreshed(resource) after the shell's appShell.refreshPanels redraw (SPEC-135),
 // history() when a load also refreshes the import history }.
 function registerDataHooks(hooks) {
   dataHooks.push(hooks);

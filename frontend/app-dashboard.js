@@ -9,7 +9,7 @@ function fmtCostPerKm(v) { return v !== null ? '$' + v.toFixed(2) : '-'; }
 
 // ====== Render ======
 // Shoes arrive sorted by purchase date from applyCoreResource (SPEC-094); the shell redraws
-// this panel through refreshPanels (SPEC-135).
+// this panel through appShell.refreshPanels (SPEC-135).
 function renderCards() {
   const allShoes = [...coreData.shoes, ...coreData.retiredShoes];
   let totalMileage = 0, totalPrice = 0;
@@ -20,7 +20,7 @@ function renderCards() {
   const avgCostPerKm = totalMileage > 0 ? totalPrice / totalMileage : 0;
   const alertCount = coreData.shoes.filter(s => {
     const c = shoeFormat.calc(s);
-    return c.lifeProgress * 100 >= LIFECYCLE_MONITOR_PERCENT;
+    return c.lifeProgress * 100 >= shoeFormat.LIFECYCLE_MONITOR_PERCENT;
   }).length;
 
   const cards = [
@@ -87,7 +87,7 @@ function renderCategorySummary() {
 function renderAlerts() {
   const container = document.getElementById('shoe-alerts');
   const alerts = coreData.shoes.map(s => ({ shoe: s, calc: shoeFormat.calc(s) }))
-    .filter(({ calc: c }) => c.lifeProgress * 100 >= LIFECYCLE_MONITOR_PERCENT)
+    .filter(({ calc: c }) => c.lifeProgress * 100 >= shoeFormat.LIFECYCLE_MONITOR_PERCENT)
     .sort((a, b) => b.calc.lifeProgress - a.calc.lifeProgress);
 
   if (alerts.length === 0) {
@@ -95,7 +95,7 @@ function renderAlerts() {
     return;
   }
   container.innerHTML = alerts.map(({ shoe: s, calc: c }) => {
-    const urgent = c.lifeProgress * 100 >= LIFECYCLE_REPLACE_SOON_PERCENT;
+    const urgent = c.lifeProgress * 100 >= shoeFormat.LIFECYCLE_REPLACE_SOON_PERCENT;
     const pct = Math.round(c.lifeProgress * 100);
     const categories = shoeFormat.shoeCategories(s);
     const uncovered = categories.filter(category => !coreData.shoes.some(other =>
@@ -143,14 +143,14 @@ function shoeTableRow(s, i, table) {
 }
 
 function renderTable() {
-  if (preserveInlineTable('shoe-table')) return;
-  inlineTableRows.set('shoe-table', coreData.shoes.map(shoe => ({ ...shoe })));
+  if (appInlineEdits.preserveInlineTable('shoe-table')) return;
+  appInlineEdits.inlineTableRows.set('shoe-table', coreData.shoes.map(shoe => ({ ...shoe })));
   document.getElementById('shoe-table').innerHTML = coreData.shoes.map((s, i) => shoeTableRow(s, i, 'shoe-table')).join('');
 }
 
 function renderRetiredTable() {
-  if (preserveInlineTable('retired-table')) return;
-  inlineTableRows.set('retired-table', coreData.retiredShoes.map(shoe => ({ ...shoe })));
+  if (appInlineEdits.preserveInlineTable('retired-table')) return;
+  appInlineEdits.inlineTableRows.set('retired-table', coreData.retiredShoes.map(shoe => ({ ...shoe })));
   document.getElementById('retired-table').innerHTML = coreData.retiredShoes.map((s, i) => shoeTableRow(s, i, 'retired-table')).join('');
 }
 

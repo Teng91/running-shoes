@@ -185,8 +185,52 @@ test('SPEC-154 shared state helpers, the identity and the run log are frozen nam
   assert.equal(Object.isFrozen(page), true);
   assert.deepEqual(JSON.parse(JSON.stringify(page)), { rows: [{ id: 1 }], summary: null, offset: 0, hasMore: true, day: null });
   assert.equal(vm.runInContext('runLog.runPage().hasMore = false; runController.state.hasMore', runs), true, 'insights cannot change the run log');
-  assert.match(readText('frontend/app-format.js'), /shoeCategories, shoeLabel,\n\}\);/);
+  assert.match(readText('frontend/app-format.js'), /shoeCategories, shoeLabel,\n/);
   assert.doesNotMatch(readText('frontend/app-lifecycle.js'), /function shoeLabel/);
+});
+
+test('SPEC-156 shared state has one owner: the shell, forms, inline edits and charts are frozen namespaces', () => {
+  const plain = require('node:vm');
+  // The real lifecycle, shell cache, inline editors and chart registry.
+  const drawn = [];
+  class Chart { constructor(canvas, config) { this.canvas = canvas; this.config = config; this.destroyed = false; drawn.push(this); }
+    destroy() { this.destroyed = true; }
+    static defaults = { font: {}, plugins: { tooltip: {} } }; }
+  const context = plain.createContext({ Chart, document: { getElementById: id => ({ id }) }, console });
+  plain.runInContext(['app-lifecycle.js', 'app-inline-editors.js', 'app-charts.js'].map(file => readText('frontend/' + file)).join('\n'), context);
+  const read = code => plain.runInContext(code, context);
+  const json = code => JSON.parse(plain.runInContext(`JSON.stringify(${code})`, context));
+  assert.equal(read('[appForms, appInlineEdits, appCharts].every(Object.isFrozen)'), true);
+  assert.equal(read('appForms.readForm === readForm && appInlineEdits.beginInlineEdit === beginInlineEdit'), true);
+  // The snapshot matcher arrives with the native module after this script loaded.
+  read('formSnapshotMatches = (a, b) => JSON.stringify(a) === JSON.stringify(b)');
+  assert.equal(read("appForms.formSnapshotMatches({ a: '1' }, { a: '1' })"), true);
+
+  const first = read("appCharts.drawChart('weekly', 'chart-weekly', { type: 'bar' })");
+  read("appCharts.drawChart('weekly', 'chart-weekly', { type: 'line' })");
+  read("appCharts.drawChart('weekday', 'chart-weekday', { type: 'bar' })");
+  assert.equal(first.destroyed, true, 'drawing under the same key replaces the chart');
+  assert.deepEqual(json('appCharts.chartList().map(chart => chart.canvas.id)'), ['chart-weekly', 'chart-weekday']);
+  read("appCharts.dropCharts('weekday', 'missing')");
+  assert.deepEqual(json('appCharts.chartList().map(chart => chart.config.type)'), ['line']);
+  read('appCharts.dropAllCharts()');
+  assert.deepEqual([read('appCharts.chartList().length'), drawn.every(chart => chart.destroyed)], [0, true]);
+
+  // Each piece of shared state is named only in the script that owns it.
+  const owners = { renderedPanels: 'app-core.js', drawnCharts: 'app-charts.js', selectedYear: 'app-monthly-charts.js',
+    dashboardAnalyticsRequest: 'app-run-insights.js', localWorkspace: 'app-workspace.js', inlineEditors: 'app-inline-editors.js',
+    coreDataStore: 'app-resources.js', LIFECYCLE_MONITOR_PERCENT: 'app-format.js' };
+  for (const [name, owner] of Object.entries(owners)) {
+    const bare = new RegExp(String.raw`(?<![\w$.'"])${name}(?![\w$])(?!\s*:)`);
+    for (const file of scriptPaths.filter(path => !path.endsWith('/' + owner))) {
+      assert.doesNotMatch(withoutComments(file), bare, `${file} names ${name}, which ${owner} owns`);
+    }
+  }
+  for (const file of scriptPaths.filter(path => !path.endsWith('/app-charts.js'))) {
+    assert.doesNotMatch(withoutComments(file), /new Chart\(|chartInstances/, `${file} draws only through appCharts`);
+  }
+  assert.match(readText('frontend/app-core.js'), /function markPanelStale\(name\) \{\s+renderedPanels\.delete\(name\);/);
+  assert.match(readText('frontend/app-core.js'), /const appShell = Object\.freeze\(\{\s+loadData, refreshCoreData, refreshPanels, renderActivePanel, markPanelStale, switchTab, setMobileMenu,/);
 });
 
 test('SPEC-145 the settings modal runs the open and close hooks features register', () => {
