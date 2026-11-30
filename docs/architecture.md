@@ -120,6 +120,7 @@ flowchart TB
     RaceRoutes --> RaceReadiness[read_models/race_readiness.py]
     AnalyticsRoutes --> RacePlan[read_models/race_plan.py]
     RacePlan --> RaceReadiness
+    RacePlan --> RacePlanRuns[read_models/race_plan_runs.py]
     AnalyticsRoutes --> PersonalBests[read_models/personal_bests.py]
     Factory --> MonthlyRoutes[routers/monthly.py]
     Factory --> AgentRoutes[routers/agent.py]
@@ -277,7 +278,7 @@ flowchart LR
     Updates[app-updates.js<br/>explicit PWA update] --> Bootstrap
 ```
 
-`app-state.js` 只保存共享 state、常數、帳號時區的日曆（`appCalendarDate()`／`localDateISO()`，時區由 window 事件 `account-timezone` 帶入，SPEC-147）與有 try/catch 的 localStorage 存取函式；`app-api.js` 是 transport adapter，其他 script 只經凍結的 `appApi` 命名空間呼叫它（`appApi.apiGet(...)`），不直接用它的頂層名稱或請求紀錄（SPEC-149）；`app-auth.js` 管理 session
+`app-state.js` 只保存共享 state、常數、帳號時區的日曆（`appCalendar.localDateISO()` 等，時區由 window 事件 `account-timezone` 帶入，SPEC-147）與有 try/catch 的 localStorage 存取函式；其他 script 只經三個凍結命名空間使用它們：`appStorage`（本機儲存）、`runRules`（與後端一致的運動類型與配速上下限）、`appCalendar`（日曆），主題狀態只在 `app-core.js`、支出年份只在 `app-spending.js`（SPEC-154）；身分只經 `captureAuthSession()` 的 `token`／`name`／`account` 讀取，`authToken`、`currentUser` 不離開 `app-session.js`；跑步洞察與 Strava 只讀 `app-runs.js` 的凍結 `runLog`（`runPage()` 是當頁的唯讀快照），不碰 run controller（SPEC-154）；`app-api.js` 是 transport adapter，其他 script 只經凍結的 `appApi` 命名空間呼叫它（`appApi.apiGet(...)`），不直接用它的頂層名稱或請求紀錄（SPEC-149）；`app-auth.js` 管理 session
 transition；`app-core.js` 組合畫面資料但不承擔 feature-specific rendering：功能 script 載入時以 `registerPanel()`（繪製、分頁打開前準備、重畫鍵）、
 `registerResourceReader()`（`loadData()` 的額外資源，例如跑步紀錄）與 `registerDataHooks()`（資源到達、整體失效、`refreshPanels()` 重繪後、匯入紀錄）登記自己，
 殼層不以名稱呼叫任何功能函式，依賴方向是 feature → shell（SPEC-101）。資料變更後的重繪只有 `app-core.refreshPanels(resource)` 一個入口（SPEC-135）；
@@ -394,7 +395,7 @@ ARIA 與 `agent-mode` 狀態，不以 inline style 決定 shell 幾何，因此�
 | `backend/rate_limits.py` | auth／AI／備份預覽／Strava 上傳的 SQLite 固定視窗限額，於 app engine 的獨立交易消耗；來源位址沿用 `middleware.client_address` | settings、SQLAlchemy engine、middleware | 請求 session、routers、`backend.main` |
 | `backend/routers/` | HTTP 參數、認證 dependency、response；`workspace.py` 是回執、歷史與帳號還原的 adapter；`errors.py`、`password_notices.py` 是不定義 router 的共用 helper | auth、domain/service、read models、共用 helper | `backend.main`、資料庫 query、其他 route module |
 | `backend/services/` | 配額、版本、里程與 application transaction owner；`accounts.py` 註冊／改密碼、`fingerprints.py` 回執與備份的 payload 指紋、`retention.py` 每帳號保留上限 | models、schemas、read models、persistence | FastAPI、routers、`backend.main` |
-| `backend/read_models/` | user-scoped native statistics：`account_clock.py`（帳號時區與「今天」，給只有 user id 的讀取模型、服務與 AI 工具）、`shoes.py`、`shoe_statistics.py`、`shoe_matching.py`（名稱消歧義）、`runs.py`、`run_statistics.py`、`mileage.py`、`spending.py`、`trends.py`、`pace.py`、`race_readiness.py`、`race_plan.py`（每週備賽課表）、`personal_bests.py`（個人最佳）、`highlights.py`、`saved_reports.py`、`strava_preview.py`、`insights.py`（首頁洞察與單鞋分析）、`goal_progress.py`（目標進度）、`report_snapshot.py`（月報統計快照與提示詞），共用 `rounding.py` | models、純 domain、SQLAlchemy | HTTP frameworks、routers、tools |
+| `backend/read_models/` | user-scoped native statistics：`account_clock.py`（帳號時區與「今天」，給只有 user id 的讀取模型、服務與 AI 工具）、`shoes.py`、`shoe_statistics.py`、`shoe_matching.py`（名稱消歧義）、`runs.py`、`run_statistics.py`、`mileage.py`、`spending.py`、`trends.py`、`pace.py`、`race_readiness.py`、`race_plan.py`（每週備賽課表）、`race_plan_runs.py`（把一週拆成每次跑步，SPEC-154）、`personal_bests.py`（個人最佳）、`highlights.py`、`saved_reports.py`、`strava_preview.py`、`insights.py`（首頁洞察與單鞋分析）、`goal_progress.py`（目標進度）、`report_snapshot.py`（月報統計快照與提示詞），共用 `rounding.py` | models、純 domain、SQLAlchemy | HTTP frameworks、routers、tools |
 | `backend/shoe_metrics.py` | 折數、成本、壽命共同算術 | models | HTTP、AI、UI |
 | `backend/run_metrics.py` | 跑步時間合理範圍與配速推導（時間加權平均） | Python stdlib | HTTP、AI、UI、database |
 | `backend/migrations.py` | ordered/idempotent schema upgrade 與版本 | models、database | routers、frontend |
@@ -417,7 +418,7 @@ app 共用同一份模型目錄（刻意的取捨，模型目錄是外部的全�
 `architecture-check` 會阻止 router 反向 import `backend.main`、service 穿透 HTTP layer，並檢查
 API method/path 重複、OpenAPI path contract、`main.py` route 數與最小 entry-point imports。
 SPEC-100 加上只准變少的基準 `scripts/architecture_ratchet.json`：前端 classic script 之間共用的頂層名稱數、
-互相使用的 script 對，以及後端暫時以 `# noqa: C901` 豁免複雜度（ruff 上限 10）的函式數；增加會失敗，減少後必須同步降低基準。
+互相使用的 script 對，以及後端暫時以 `# noqa: C901` 豁免複雜度（ruff 上限 9，SPEC-154 由 10 調降）的函式數；增加會失敗，減少後必須同步降低基準。
 SPEC-017 同時追蹤 transitive/relative imports，禁止 service/read model 間接穿透 HTTP 或 tool adapters，
 檢查 native runtime 不直接存取 DOM／fetch 與 lifecycle ownership 不重複；run controller 的 transport 由 adapter 注入；來源生成漂移由 verify／docs-check 阻擋。
 

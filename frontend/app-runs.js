@@ -22,8 +22,8 @@ registerFeatureReset('run-editor', () => {
   updateRunPacePreview('run');
   document.getElementById('run-error').textContent = '';
   document.getElementById('run-load-error').hidden = true;
-  document.getElementById('run-month').value = localDateISO().slice(0, 7);
-  document.getElementById('run-date').value = localDateISO();
+  document.getElementById('run-month').value = appCalendar.localDateISO().slice(0, 7);
+  document.getElementById('run-date').value = appCalendar.localDateISO();
   const select = document.getElementById('run-shoe');
   select.value = '';
   delete select.dataset.requiresSelection;
@@ -64,7 +64,7 @@ function updateRunPacePreview(prefix) {
   if (seconds === null) target.textContent = '填寫後會自動計算配速';
   else if (Number.isNaN(seconds)) target.textContent = '格式例如 32:15、1:05:30 或 45（分鐘）';
   else if (!Number.isFinite(km) || km <= 0) target.textContent = '填寫距離後會顯示配速';
-  else if (!plausibleRunPace(seconds, km, activityType)) target.textContent = `配速不合理（${runPaceRangeText(activityType)}），請確認時間與距離`;
+  else if (!runRules.plausibleRunPace(seconds, km, activityType)) target.textContent = `配速不合理（${runRules.runPaceRangeText(activityType)}），請確認時間與距離`;
   else target.textContent = `配速 ${runFormat.formatPace(seconds / km)}`;
 }
 
@@ -74,7 +74,7 @@ function readRunDuration(prefix, km) {
   if (seconds === null) return { seconds: null };
   if (Number.isNaN(seconds)) return { error: '跑步時間格式例如 32:15、1:05:30 或 45（分鐘）。' };
   const activityType = document.getElementById(`${prefix}-activity`)?.value;
-  if (!plausibleRunPace(seconds, km, activityType)) return { error: `跑步時間換算的配速不合理（${runPaceRangeText(activityType)}），請確認時間與距離。` };
+  if (!runRules.plausibleRunPace(seconds, km, activityType)) return { error: `跑步時間換算的配速不合理（${runRules.runPaceRangeText(activityType)}），請確認時間與距離。` };
   return { seconds };
 }
 
@@ -99,7 +99,7 @@ function updateRunDateWarning(prefix) {
 // SPEC-096: a new run starts with the type the chosen shoe was last used for among the
 // loaded runs (a trail pair is usually worn on trails), and road when it has none.
 function lastActivityTypeForShoe(shoeId, rows) {
-  const latest = (rows || []).filter(run => run.shoe_id === shoeId && RUN_ACTIVITY_TYPES.includes(run.activity_type))
+  const latest = (rows || []).filter(run => run.shoe_id === shoeId && runRules.RUN_ACTIVITY_TYPES.includes(run.activity_type))
     .reduce((best, run) => (!best || run.date > best.date || (run.date === best.date && run.id > best.id) ? run : best), null);
   return latest ? latest.activity_type : 'road';
 }
@@ -109,8 +109,8 @@ function updateRunActivityHint(prefix) {
   const target = document.getElementById(`${prefix}-activity-hint`);
   if (!target) return;
   const type = document.getElementById(`${prefix}-activity`)?.value || 'road';
-  if (!RUN_TRAINING_ACTIVITY_TYPES.includes(type)) target.textContent = '只計入鞋子里程，不計入跑量、目標與配速';
-  else if (!RUN_PACE_ACTIVITY_TYPES.includes(type)) target.textContent = '計入鞋子里程與跑量，不計入配速分析';
+  if (!runRules.RUN_TRAINING_ACTIVITY_TYPES.includes(type)) target.textContent = '只計入鞋子里程，不計入跑量、目標與配速';
+  else if (!runRules.RUN_PACE_ACTIVITY_TYPES.includes(type)) target.textContent = '計入鞋子里程與跑量，不計入配速分析';
   else target.textContent = '';
 }
 
@@ -126,7 +126,7 @@ function onRunShoeChange(prefix) {
 function populateRunShoeSelects(selectedId = null) {
   const shoeList = allRunShoes();
   const options = shoeList.map(shoe =>
-    `<option value="${shoe.id}">${esc(shoeLabel(shoe))}</option>`
+    `<option value="${shoe.id}">${esc(shoeFormat.shoeLabel(shoe))}</option>`
   ).join('');
   ['run-shoe', 'edit-run-shoe'].forEach(id => {
     const select = document.getElementById(id);
@@ -152,7 +152,7 @@ function populateRunShoeSelects(selectedId = null) {
 
 function selectedRunMonth() {
   const value = document.getElementById('run-month').value;
-  return /^\d{4}-\d{2}$/.test(value) ? value : localDateISO().slice(0, 7);
+  return /^\d{4}-\d{2}$/.test(value) ? value : appCalendar.localDateISO().slice(0, 7);
 }
 
 // SPEC-101: the shown month's runs are one of the dashboard resources that loadData() reads.
@@ -233,7 +233,7 @@ async function addRun() {
     error.textContent = '請填寫日期、正確里程與鞋款。';
     return;
   }
-  if (date > localDateISO()) {
+  if (date > appCalendar.localDateISO()) {
     error.textContent = '跑步日期不可晚於今天。';
     return;
   }
@@ -317,7 +317,7 @@ async function saveRun() {
   if (!payload.date || !Number.isFinite(payload.km) || payload.km <= 0 || !payload.shoe_id) {
     error.textContent = '請完整填寫紀錄。'; error.style.display = 'block'; return;
   }
-  if (payload.date > localDateISO()) {
+  if (payload.date > appCalendar.localDateISO()) {
     error.textContent = '跑步日期不可晚於今天。'; error.style.display = 'block'; return;
   }
   const duration = readRunDuration('edit-run', payload.km);
@@ -425,3 +425,11 @@ registerUiActions({
     'save-run': () => saveRun(),
   },
 });
+
+// SPEC-154: what other features read from the run log, read-only: run insights draw the shown
+// month's page and Strava maps runs to shoes, without reaching the run controller itself.
+function runPage() {
+  const { rows, summary, offset, hasMore, day } = runController.state;
+  return Object.freeze({ rows, summary, offset, hasMore, day });
+}
+const runLog = Object.freeze({ RUN_PAGE_SIZE, selectedRunMonth, runPage, runShoe, allRunShoes });

@@ -100,7 +100,7 @@ function agentContext() {
     readAuthenticatedError: async response => response.json(),
     captureAuthSession: () => ({ current: true, account: 'aid-runner' }), isCurrentAuthSession: session => session.current,
     registerFeatureReset() {}, registerUiActions() {}, registerBusyCheck() {}, onAuthView() {}, renderMarkdown: text => `<p>${text}</p>`, esc: text => String(text),
-    API_BASE: '/api', authToken: 'synthetic-token', currentUser: 'runner',
+    API_BASE: '/api', authHeaders: () => ({ 'Content-Type': 'application/json' }),
   });
   context.authenticatedFetch = async (url, options) => {
     requests.push({ url, body: JSON.parse(options.body) });

@@ -71,13 +71,13 @@ function announceTimeZone(timeZone) {
 function applyAccountTimeZone(timeZone) {
   if (typeof timeZone !== 'string' || !timeZone) return;
   const key = timeZoneKey();
-  if (key) writeStoredValue(key, timeZone);
+  if (key) appStorage.writeStoredValue(key, timeZone);
   if (timeZone !== accountTimeZone) announceTimeZone(timeZone);
 }
 
 function restoreAccountTimeZone() {
   const key = timeZoneKey();
-  announceTimeZone((key && readStoredValue(key)) || null);
+  announceTimeZone((key && appStorage.readStoredValue(key)) || null);
 }
 
 function deviceTimeZone() {
@@ -116,7 +116,7 @@ function renderTimeZoneSection() {
   }
   select.value = current;
   document.getElementById('timezone-current').textContent =
-    `目前：${current}，這個帳號的今天是 ${localDateISO()}。`;
+    `目前：${current}，這個帳號的今天是 ${appCalendar.localDateISO()}。`;
   const device = deviceTimeZone();
   const button = document.getElementById('timezone-device');
   button.hidden = !device || device === current;
@@ -245,7 +245,7 @@ async function deleteAccount() {
   const input = document.getElementById('delete-account-password');
   const status = document.getElementById('delete-account-status');
   if (!input.value) { status.textContent = '請輸入密碼。'; return; }
-  if (!confirm(`確定要永久刪除帳號「${currentUser}」和所有資料嗎？這個動作無法復原。`)) return;
+  if (!confirm(`確定要永久刪除帳號「${captureAuthSession().name}」和所有資料嗎？這個動作無法復原。`)) return;
   status.textContent = '刪除中…';
   try {
     await appApi.apiPost('/auth/delete-account', { password: input.value });
@@ -433,7 +433,7 @@ async function changePassword() {
   if (password !== password2) { status.textContent = '兩次新密碼不一致。'; return; }
   // Public request: a mistyped current password (401) must not look like an expired session.
   try {
-    await publicPost('/auth/change-password', { username: currentUser, old_password: oldPassword, new_password: password });
+    await publicPost('/auth/change-password', { username: captureAuthSession().name, old_password: oldPassword, new_password: password });
   } catch (error) {
     status.textContent = '更改失敗：' + (error.message === 'Incorrect username or old password' ? '目前密碼不正確' : error.message);
     return;

@@ -66,29 +66,34 @@ def test_restore_commit_failure_rolls_back_every_business_and_mapping_row(worksp
             assert db.query(model).filter_by(user_id=2).count() == 0
 
 
+def _deeply_nested(depth: int = 30) -> dict:
+    value: dict = {}
+    for _ in range(depth):
+        value = {"nested": value}
+    return value
+
+
+def _break_archive(payload: dict, mutation: str) -> None:
+    """Breaks one rule of a valid archive in place ("oversize" changes the bytes instead)."""
+    changes = {
+        "secret": lambda: payload.update(hashed_password="do-not-echo"),
+        "foreign_id": lambda: payload["runs"][0].update(user_id=2),
+        "reference": lambda: payload["runs"][0].update(shoe_id=99999),
+        "duplicate": lambda: payload["shoes"].append(payload["shoes"][0]),
+        "nan": lambda: payload["runs"][0].update(km=float("nan")),
+        "mileage": lambda: payload["shoes"][0].update(mileage=1),
+        "version": lambda: payload.update(version=99),
+        "deep": lambda: payload.update(monthly_reports=[{"stats_json": _deeply_nested()}]),
+        "oversize": lambda: None,
+    }
+    changes[mutation]()
+
+
 @pytest.mark.parametrize("mutation", ["secret", "foreign_id", "reference", "duplicate", "nan", "mileage", "version", "deep", "oversize"])
 def test_backup_validation_rejects_untrusted_or_inconsistent_archives(workspace, mutation):
     with workspace.sessions() as db:
         payload = archive(db)
-    if mutation == "secret":
-        payload["hashed_password"] = "do-not-echo"
-    elif mutation == "foreign_id":
-        payload["runs"][0]["user_id"] = 2
-    elif mutation == "reference":
-        payload["runs"][0]["shoe_id"] = 99999
-    elif mutation == "duplicate":
-        payload["shoes"].append(payload["shoes"][0])
-    elif mutation == "nan":
-        payload["runs"][0]["km"] = float("nan")
-    elif mutation == "mileage":
-        payload["shoes"][0]["mileage"] = 1
-    elif mutation == "version":
-        payload["version"] = 99
-    elif mutation == "deep":
-        value = {}
-        for _ in range(30):
-            value = {"nested": value}
-        payload["monthly_reports"] = [{"stats_json": value}]
+    _break_archive(payload, mutation)
     raw = b" " * (MAX_BACKUP_BYTES + 1) if mutation == "oversize" else json.dumps(payload).encode()
     with pytest.raises(Invalid) as error:
         parse_backup(raw)

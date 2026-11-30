@@ -1,8 +1,8 @@
 // Run dashboard cards, calendar, charts, and per-shoe analytics.
 // SPEC-115: the shown month's loaded runs; only the run log uses them.
 function monthRuns() {
-  const month = selectedRunMonth();
-  return runController.state.rows.filter(run => run.date.slice(0, 7) === month);
+  const month = runLog.selectedRunMonth();
+  return runLog.runPage().rows.filter(run => run.date.slice(0, 7) === month);
 }
 let shoeAnalyticsRequestId = 0;
 registerFeatureReset('run-insights', () => {
@@ -16,12 +16,12 @@ registerFeatureReset('run-insights', () => {
   closeShoeAnalytics();
 });
 function renderRunLog() {
-  const month = selectedRunMonth();
+  const month = runLog.selectedRunMonth(), page = runLog.runPage();
   const filtered = monthRuns();
   // SPEC-098: hikes and walks stay in the list for editing, but the cards, calendar and
   // shoe split before the summary arrives count runs only, like the backend summary.
-  const runsOnly = filtered.filter(run => RUN_TRAINING_ACTIVITY_TYPES.includes(run.activity_type || 'road'));
-  const summary = runController.state.summary && `${runController.state.summary.year}-${String(runController.state.summary.month).padStart(2, '0')}` === month ? runController.state.summary : null;
+  const runsOnly = filtered.filter(run => runRules.RUN_TRAINING_ACTIVITY_TYPES.includes(run.activity_type || 'road'));
+  const summary = page.summary && `${page.summary.year}-${String(page.summary.month).padStart(2, '0')}` === month ? page.summary : null;
   const total = summary ? summary.total_km : runsOnly.reduce((sum, run) => sum + run.km, 0);
   const days = summary ? summary.run_days : new Set(runsOnly.map(run => run.date)).size;
   const shoeStats = new Map();
@@ -34,7 +34,7 @@ function renderRunLog() {
     summary.shoe_usage.forEach(row => shoeStats.set(row.shoe_id, { km: row.km, count: row.count }));
   }
   const favoriteEntry = [...shoeStats.entries()].sort((a, b) => b[1].km - a[1].km)[0];
-  const favorite = favoriteEntry ? runShoe(favoriteEntry[0]) : null;
+  const favorite = favoriteEntry ? runLog.runShoe(favoriteEntry[0]) : null;
   const monthLabel = `${parseInt(month.slice(5), 10)} 月`;
   // SPEC-060: time-weighted average over runs that have a moving time, from the backend.
   const averagePace = summary?.average_pace_seconds_per_km;
@@ -49,14 +49,14 @@ function renderRunLog() {
   document.getElementById('run-table-title').textContent = `${monthLabel}跑步紀錄`;
   const paging = document.getElementById('run-paging');
   if (paging) {
-    paging.hidden = !runController.state.offset && !runController.state.hasMore && !runController.state.day;
-    document.getElementById('run-prev').disabled = runController.state.offset === 0;
-    document.getElementById('run-next').disabled = !runController.state.hasMore;
-    document.getElementById('run-page-label').textContent = `${runController.state.day ? `${runController.state.day} 日 · ` : ''}第 ${Math.floor(runController.state.offset / RUN_PAGE_SIZE) + 1} 頁`;
-    document.getElementById('run-clear-day').hidden = !runController.state.day;
+    paging.hidden = !page.offset && !page.hasMore && !page.day;
+    document.getElementById('run-prev').disabled = page.offset === 0;
+    document.getElementById('run-next').disabled = !page.hasMore;
+    document.getElementById('run-page-label').textContent = `${page.day ? `${page.day} 日 · ` : ''}第 ${Math.floor(page.offset / runLog.RUN_PAGE_SIZE) + 1} 頁`;
+    document.getElementById('run-clear-day').hidden = !page.day;
   }
   document.getElementById('run-table').innerHTML = filtered.length ? filtered.map(run => {
-    const shoe = runShoe(run.shoe_id);
+    const shoe = runLog.runShoe(run.shoe_id);
     const color = shoe ? shoeFormat.shoeColor(shoe.id) : '#64748b';
     const shoeText = shoe ? `${esc(shoe.brand)} ${esc(shoe.model)}` : '鞋款已刪除';
     const source = run.strava_id ? '<span class="run-source strava">Strava</span>' : '<span class="run-source">手動</span>';
@@ -72,9 +72,9 @@ function renderRunLog() {
 
 async function loadDashboardAnalytics(month) {
   const target = document.getElementById('dashboard-insights');
-  if (!target || !authToken) return;
+  if (!target || !captureAuthSession().token) return;
   const session = captureAuthSession();
-  const cachePrefix = `${session.generation}|${localDateISO()}|`;
+  const cachePrefix = `${session.generation}|${appCalendar.localDateISO()}|`;
   const cacheKey = `${cachePrefix}${month}`;
   const requestId = ++dashboardAnalyticsRequest;
   target.innerHTML = '<div class="insight-card"><div class="insight-card-sub">分析載入中…</div></div>';
@@ -85,7 +85,7 @@ async function loadDashboardAnalytics(month) {
     if (!resourceStore.current(result)) return;
     if (result.status === 'rejected') throw result.error;
     const data = result.value;
-    if (!isCurrentAuthSession(session) || requestId !== dashboardAnalyticsRequest || selectedRunMonth() !== month) return;
+    if (!isCurrentAuthSession(session) || requestId !== dashboardAnalyticsRequest || runLog.selectedRunMonth() !== month) return;
     renderDashboardInsights(data);
   } catch (error) {
     if (!isCurrentAuthSession(session) || requestId !== dashboardAnalyticsRequest) return;
@@ -140,7 +140,7 @@ function renderRunCalendar(filtered, month) {
   });
   const weekdays = ['一','二','三','四','五','六','日'].map(day => `<div class="calendar-weekday">${day}</div>`);
   const blanks = Array.from({length:firstWeekday}, () => '<div class="calendar-day outside"></div>');
-  const today = localDateISO();
+  const today = appCalendar.localDateISO();
   const cells = Array.from({length:daysInMonth}, (_, index) => {
     const day = index + 1;
     const date = `${month}-${String(day).padStart(2,'0')}`;
@@ -149,10 +149,10 @@ function renderRunCalendar(filtered, month) {
     const intensity = total ? Math.min(.18 + total / 25, .68) : 0;
     const items = dayRuns.map(run => {
       if (run.shoes) return run.shoes.map(group => {
-        const shoe = runShoe(group.shoe_id);
+        const shoe = runLog.runShoe(group.shoe_id);
         return `<button class="calendar-run" data-click="filter-run-day" data-date="${date}">${esc(shoe?.model || '已刪除')}</button>`;
       }).join('');
-      const shoe = runShoe(run.shoe_id);
+      const shoe = runLog.runShoe(run.shoe_id);
       return `<button class="calendar-run" data-click="open-run" data-run-id="${run.id}">${esc(shoe?.model || '跑鞋')}</button>`;
     }).join('');
     return `<div class="calendar-day${total ? ' has-run' : ''}${date === today ? ' today' : ''}" style="--day-load:${intensity.toFixed(2)}" data-click="select-calendar-date" data-date="${date}"><div class="calendar-number">${day}</div>${total ? `<div class="calendar-total">${total.toFixed(2)} km</div>` : ''}${items}</div>`;
@@ -162,7 +162,7 @@ function renderRunCalendar(filtered, month) {
 
 function renderRunShoeChart(shoeStats) {
   const entries = [...shoeStats.entries()].sort((a, b) => b[1].km - a[1].km);
-  const shoeList = entries.map(([id]) => runShoe(id));
+  const shoeList = entries.map(([id]) => runLog.runShoe(id));
   const colors = shoeList.map(shoe => shoe ? shoeFormat.shoeColor(shoe.id) : '#64748b');
   const total = entries.reduce((sum, [, stats]) => sum + stats.km, 0);
   const legend = document.getElementById('run-shoe-legend');
@@ -266,7 +266,7 @@ async function renderHomeSummary() {
   try {
     // Keyed by the local date: rest days change at midnight.
     const result = await resourceStore.read('home-summary', {
-      key: localDateISO(), refresh: false,
+      key: appCalendar.localDateISO(), refresh: false,
       loader: async () => {
         const value = await appApi.apiGet('/analytics/home');
         if (!Array.isArray(value?.suggestion)) {

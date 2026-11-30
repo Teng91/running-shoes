@@ -91,7 +91,7 @@ class ShoeModal {
   // ── 內部邏輯 ──────────────────────────────────────────────
   _resetForm() {
     Object.values(this.formIds).forEach(id => document.getElementById(id).value = '');
-    document.getElementById('f-date').value = localDateISO();
+    document.getElementById('f-date').value = appCalendar.localDateISO();
     document.getElementById('f-expected').value = 800;
     // Reset category checkboxes — default to "Daily" checked
     document.querySelectorAll('#f-category-group input[type="checkbox"]')

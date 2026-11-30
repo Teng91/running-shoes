@@ -302,6 +302,10 @@ SPEC-032：合成資料驗證歷史筆數上限（v4.7.3 起 10,000／10,001）�
 
 [規格與具名案例](specs/116-keep-scheduled-workflows-enabled.md) 以文字解析 `offsite-backup.yml`：續命 job 不依賴備份 job、只有它有 `actions: write`、只用 `GITHUB_TOKEN` 不用 secret、失敗只發警告，且 repo 裡每個有 `schedule` 的 workflow 都在它的重新啟用清單中。
 
+## SPEC-154 共用狀態收進命名空間、功能之間不再直接引用、複雜度上限降到 9
+
+[規格與具名案例](specs/154-shared-namespaces-and-complexity.md) 載入真正的 `app-state.js` 與 `app-session.js`，確認 `appStorage`、`runRules`、`appCalendar` 是凍結物件且成員就是原本的函式，`captureAuthSession()` 帶有 `token` 與 `name`；掃描每個其他 script（去掉註解）找不到這些成員、主題狀態、支出年份、`authToken`／`currentUser` 與 run log 的裸名稱；`runLog.runPage()` 是凍結快照，改它不影響 run controller；新帳號引導的「設定目標」由 goals 註冊的 action 切換分頁並打開設定。後端以 `race_plan_runs.week_targets()` 直接拆一個累積週與比賽週，並確認模組只依賴 `race_readiness` 與 `rounding`；`pyproject.toml` 的 C901 上限是 9。測試 helper 為命名空間安裝讀取 context 同名 binding 的 Proxy，並替 session 替身補上 `token`／`name`，所以既有測試照舊以 `localDateISO`、`authToken` 等名稱放替身。`architecture-check` 的跨 script 名稱基準是 97。
+
 ## SPEC-153 比賽結束後保留課表，直到設定下一場比賽
 
 [規格與具名案例](specs/153-plan-after-race.md) 以週日比賽的 4 週半馬課表確認比賽當天比賽週仍是本週、隔天 `race_over` 為 true 且比賽週依實際跑量判定、幾個月後（之後還有跑步）每週都不變，以及週六比賽在隔天就判定比賽週；API 測試確認比賽日已過仍回傳自己的課表。前端測試確認比賽後課表仍顯示、比賽週顯示達成，說明以比賽結束的總結開頭，且不顯示本週進度與賽前建議。

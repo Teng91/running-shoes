@@ -18,7 +18,7 @@ function formatLocalTimestamp(value) {
 }
 
 function refreshDateLimits() {
-  const today = localDateISO();
+  const today = appCalendar.localDateISO();
   ['run-date', 'edit-run-date', 'strava-start-date', 'strava-end-date'].forEach(id => {
     const input = document.getElementById(id);
     if (input) input.max = today;
@@ -29,7 +29,7 @@ function refreshDateLimits() {
 }
 
 function resumeCalendarDay() {
-  if (!refreshDateLimits() || !authToken) return;
+  if (!refreshDateLimits() || !captureAuthSession().token) return;
   // Invalidate date-based results, but leave tab, month, input values and drafts alone.
   resourceStore.invalidate(['dashboard-analytics', 'goal-progress']);
   refreshPanels();

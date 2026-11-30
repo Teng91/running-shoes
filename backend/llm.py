@@ -409,30 +409,12 @@ def call_llm_stream(
     client = _build_client(provider)
 
     kwargs = _stream_request(model, messages, tools)
-    full_content = ""
-    finish_reason = None
-    actual_model = None
-    tool_call_parts: dict[int, dict[str, str]] = {}
-
+    state = _StreamState()
     stream = None
     try:
         stream = client.chat.completions.create(**kwargs)
         for chunk in stream:
-            actual_model = getattr(chunk, "model", None) or actual_model
-            if not chunk.choices:
-                continue
-            choice = chunk.choices[0]
-            delta = choice.delta
-            if include_reasoning and delta:
-                reasoning = _reasoning_text(delta)
-                if reasoning:
-                    yield ReasoningText(reasoning)
-            if delta and delta.content:
-                full_content += delta.content
-                yield delta.content
-            _merge_tool_call_deltas(tool_call_parts, getattr(delta, "tool_calls", None) or [])
-            if choice.finish_reason:
-                finish_reason = choice.finish_reason
+            yield from state.take(chunk, include_reasoning)
     except LLMError:
         raise
     except Exception as exc:
@@ -441,15 +423,44 @@ def call_llm_stream(
     finally:
         _close_quietly(stream)
 
-    if not full_content and finish_reason is None:
+    if not state.content and state.finish_reason is None:
         raise LLMError(f"LLM 回傳空串流（{provider.value} / {model}）")
 
     return {
-        "content": full_content,
-        "finish_reason": finish_reason,
-        "tool_calls": _finished_tool_calls(tool_call_parts),
-        "model": actual_model,
+        "content": state.content,
+        "finish_reason": state.finish_reason,
+        "tool_calls": _finished_tool_calls(state.tool_call_parts),
+        "model": state.model,
     }
+
+
+class _StreamState:
+    """What a streamed answer has gathered so far: text, finish reason, tool calls and model."""
+
+    def __init__(self) -> None:
+        self.content = ""
+        self.finish_reason: str | None = None
+        self.model: str | None = None
+        self.tool_call_parts: dict[int, dict[str, str]] = {}
+
+    def take(self, chunk: Any, include_reasoning: bool) -> list[str]:
+        """Records one chunk; returns its pieces in order: reasoning (when asked), then answer text."""
+        self.model = getattr(chunk, "model", None) or self.model
+        if not chunk.choices:
+            return []
+        choice = chunk.choices[0]
+        delta = choice.delta
+        pieces: list[str] = []
+        reasoning = _reasoning_text(delta) if include_reasoning and delta else None
+        if reasoning:
+            pieces.append(ReasoningText(reasoning))
+        if delta and delta.content:
+            self.content += delta.content
+            pieces.append(delta.content)
+        _merge_tool_call_deltas(self.tool_call_parts, getattr(delta, "tool_calls", None) or [])
+        if choice.finish_reason:
+            self.finish_reason = choice.finish_reason
+        return pieces
 
 
 def _stream_request(model: str, messages: list[dict[str, Any]], tools: list[dict[str, Any]] | None) -> dict[str, Any]:

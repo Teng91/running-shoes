@@ -36,7 +36,7 @@ function calendarPage(now) {
   const context = nodeVm.createContext({
     window: new EventTarget(), console, NOW: now.getTime(),
     document: { getElementById: id => elements[id] || null, addEventListener() {} },
-    registerFeatureReset() {}, authToken: 'synthetic',
+    registerFeatureReset() {}, captureAuthSession: () => ({ token: 'synthetic' }),
     resourceStore: { invalidate: keys => calls.push(keys.join(',')) }, refreshPanels: () => calls.push('refresh'),
   });
   // The page's clock is fixed; every `new Date()` in the scripts reads it.

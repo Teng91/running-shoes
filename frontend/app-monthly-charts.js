@@ -7,7 +7,7 @@ function populateYearSelect() {
   const years = [...new Set([
     ...coreData.monthlyMileages.map(m => m.year),
     coreData.runningGoal.start_year,
-    appCalendarDate().year,
+    appCalendar.appCalendarDate().year,
   ])].sort((a, b) => b - a);
   if (years.length === 0) {
     sel.innerHTML = '<option value="">無資料</option>';
@@ -282,7 +282,7 @@ function renderYearOverYearChart() {
     const emphasis = year === chosen;
     const color = emphasis ? getThemeColor('--chart-1', '#c8ff3c') : YEAR_LINE_COLORS[index % YEAR_LINE_COLORS.length];
     return {
-      label: String(year), data: yearOverYearSeries(byYear.get(year), year, localDateISO()), borderColor: color, backgroundColor: color,
+      label: String(year), data: yearOverYearSeries(byYear.get(year), year, appCalendar.localDateISO()), borderColor: color, backgroundColor: color,
       borderWidth: emphasis ? 3 : 1.5, pointRadius: emphasis ? 3 : 0, spanGaps: false, tension: .25,
       order: emphasis ? 0 : 1,
     };

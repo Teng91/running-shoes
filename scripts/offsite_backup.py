@@ -37,7 +37,8 @@ def _fly_command(arguments: list[str], *, stage: str) -> str:
     return result.stdout
 
 
-def pull_backup(app: str, output_dir: Path, *, machine: str | None = None) -> Path:
+def _checked_target(app: str, output_dir: Path, machine: str | None) -> tuple[Path, str]:
+    """The resolved output directory and the Fly CLI, once the app, machine and directory are valid."""
     if not re.fullmatch(r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?", app):
         raise ValueError("invalid Fly app name")
     if machine is not None and not re.fullmatch(r"[a-f0-9]{14,16}", machine):
@@ -48,6 +49,11 @@ def pull_backup(app: str, output_dir: Path, *, machine: str | None = None) -> Pa
     executable = shutil.which("flyctl") or shutil.which("fly")
     if not executable:
         raise ValueError("Fly CLI is required; install and authenticate it before pulling backups")
+    return output_dir, executable
+
+
+def pull_backup(app: str, output_dir: Path, *, machine: str | None = None) -> Path:
+    output_dir, executable = _checked_target(app, output_dir, machine)
     flags = ["-a", app] + (["--machine", machine] if machine else [])
     command = (
         "python scripts/database_backup.py create --source /data/shoes.db "

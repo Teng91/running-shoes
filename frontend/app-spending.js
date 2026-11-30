@@ -6,8 +6,11 @@ function fmtMoney(v) {
 
 let spendingLoadRequestId = 0;
 let spendingLoadPending = false;
+// The chosen year of the spending chart; only this feature reads it (SPEC-154).
+let selectedSpendingYear = null;
 
 registerFeatureReset('spending', () => {
+  selectedSpendingYear = null;
   spendingLoadRequestId += 1;
   spendingLoadPending = false;
   if (coreDataStore) applyCoreResource('spending', null);

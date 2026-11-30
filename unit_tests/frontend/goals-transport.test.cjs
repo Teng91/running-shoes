@@ -141,7 +141,7 @@ test('dashboard monthly goal shows whether current progress is ahead or behind',
 test('dashboard analytics cache expires by local date and goals invalidate it', () => {
   const loader = extract('loadDashboardAnalytics');
   const saveGoal = extract('saveRunningGoal');
-  assert.match(loader, /const cachePrefix = `\$\{session\.generation\}\|\$\{localDateISO\(\)\}\|`/);
+  assert.match(loader, /const cachePrefix = `\$\{session\.generation\}\|\$\{appCalendar\.localDateISO\(\)\}\|`/);
   assert.match(loader, /const cacheKey = `\$\{cachePrefix\}\$\{month\}`/);
   assert.match(loader, /resourceStore\.read\('dashboard-analytics'/);
   assert.match(saveGoal, /expected_version: Number\(coreData\.runningGoal\.version \|\| 0\)/);

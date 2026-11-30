@@ -64,9 +64,9 @@ test('SPEC-095 scripts read core data through the store view, which only the bri
   assert.equal(read(context, 'coreData.runningGoal.monthly_km'), 100);
   assert.equal(read(context, 'coreData.monthlyMileages.length'), 1, 'a goal write leaves monthly history alone');
 
-  nodeVm.runInContext("selectedSpendingYear = 2025; featureResetters.get('dashboard-data')(); featureResetters.get('dashboard-selection')()", context);
-  assert.deepEqual(read(context, '[coreData.shoes, coreData.runningGoal, selectedYear, selectedSpendingYear]'),
-    [[], rules.coreDataDefaults().runningGoal, null, null]);
+  nodeVm.runInContext("featureResetters.get('dashboard-data')(); featureResetters.get('dashboard-selection')()", context);
+  assert.deepEqual(read(context, '[coreData.shoes, coreData.runningGoal, selectedYear]'),
+    [[], rules.coreDataDefaults().runningGoal, null]);
 });
 
 test('SPEC-095 the store view is read-only and its shared arrays cannot change in place', () => {

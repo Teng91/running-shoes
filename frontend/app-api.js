@@ -114,7 +114,8 @@ async function readAuthenticatedError(response) {
 
 function authHeaders() {
   const headers = { 'Content-Type': 'application/json' };
-  if (authToken) headers['Authorization'] = 'Bearer ' + authToken;
+  const { token } = captureAuthSession();
+  if (token) headers['Authorization'] = 'Bearer ' + token;
   return headers;
 }
 
@@ -176,7 +177,8 @@ async function apiUpload(url, file, fields = {}, signal = undefined) {
   form.append('file', file);
   Object.entries(fields).forEach(([key, value]) => form.append(key, value));
   const headers = {};
-  if (authToken) headers['Authorization'] = 'Bearer ' + authToken;
+  const { token } = captureAuthSession();
+  if (token) headers['Authorization'] = 'Bearer ' + token;
   return jsonRequest(url, { method: 'POST', headers, body: form, signal }, { timeoutMs: 90_000 });
 }
 

@@ -80,23 +80,23 @@ function notifyWorkspaceCommit(account) {
 }
 
 function receiveWorkspaceCommit(message) {
-  if (message?.type !== 'run-committed' || !authToken || !navigator.onLine ||
+  if (message?.type !== 'run-committed' || !captureAuthSession().token || !navigator.onLine ||
       !localWorkspace.controller?.account || message.account !== localWorkspace.controller.account) return;
   void syncWorkspace({ refresh: true });
 }
 
 function activateLocalWorkspace() {
-  if (!localWorkspace.ready || !authToken || !currentUser) return Promise.resolve();
   const session = captureAuthSession();
+  if (!localWorkspace.ready || !session.token || !session.name) return Promise.resolve();
   if (localWorkspace.session && isCurrentAuthSession(localWorkspace.session)) return localWorkspace.activating || Promise.resolve();
   localWorkspace.session = session;
   // SPEC-129: the partition is the account's permanent ID, so another spelling of the name or a
   // new account reusing a deleted name never shares it; older name partitions are moved in once.
   // Names match like the server's: only A–Z ignore case (SPEC-093).
   const origin = window.location.origin, nameKey = text => text.replace(/[A-Z]/g, letter => letter.toLowerCase());
-  localWorkspace.account = session.account ? `${origin}|aid:${session.account}` : `${origin}|${currentUser}`;
+  localWorkspace.account = session.account ? `${origin}|aid:${session.account}` : `${origin}|${session.name}`;
   const legacy = session.account ? partition => partition.startsWith(origin + '|') && !partition.startsWith(origin + '|aid:')
-    && nameKey(partition.slice(origin.length + 1)) === nameKey(String(currentUser)) : null;
+    && nameKey(partition.slice(origin.length + 1)) === nameKey(String(session.name)) : null;
   localWorkspace.fresh.clear(); localWorkspace.edited.clear(); localWorkspace.editors = {};
   localWorkspace.activating = (async () => {
     const records = await localWorkspace.controller.attach(localWorkspace.account, legacy);
@@ -141,7 +141,7 @@ function applyLocalResource(resource, value) {
 
 function workspaceDataArrived(resource, value) {
   localWorkspace.fresh.add(resource);
-  if (!localWorkspace.controller?.account || !authToken) return;
+  if (!localWorkspace.controller?.account || !captureAuthSession().token) return;
   if (resource === 'runs') value = { month: workspaceRuns?.month(), rows: value.page.rows,
     summary: value.summary, hasMore: value.page.hasMore };
   void localWorkspace.controller.save('resource', resource, value).catch(workspaceStorageError);
@@ -230,7 +230,7 @@ function setWorkspaceSyncState(message, busy = false) {
 }
 
 async function syncWorkspace({ manual = false, refresh = false } = {}) {
-  const unavailable = !authToken ? '請先登入，再同步此帳號的跑步紀錄。'
+  const unavailable = !captureAuthSession().token ? '請先登入，再同步此帳號的跑步紀錄。'
     : !navigator.onLine ? '目前離線；待送跑步會保留在這台裝置，連線後自動送出。'
     : !localWorkspace.controller?.account ? localWorkspace.error || '本機工作區尚未就緒，請稍後重試；若持續發生，請重新整理頁面。' : '';
   if (unavailable) {
@@ -288,14 +288,14 @@ async function renderWorkspaceQueue() {
   let queue;
   try { queue = await localWorkspace.controller?.read('queue') || []; }
   catch (error) {
-    if (!authToken || !isCurrentAuthSession(session)) return;
+    if (!captureAuthSession().token || !isCurrentAuthSession(session)) return;
     localWorkspace.error = '本機儲存讀取失敗：' + error.message;
     status.textContent = localWorkspace.error;
     const button = document.getElementById('workspace-sync');
     if (button && !localWorkspace.syncing) { button.disabled = true; button.textContent = '本機儲存不可用'; }
     return;
   }
-  if (!authToken || !isCurrentAuthSession(session)) return;
+  if (!captureAuthSession().token || !isCurrentAuthSession(session)) return;
   status.textContent = localWorkspace.error || (queue.length
     ? navigator.onLine ? `${queue.length} 筆跑步只存在這台裝置，尚未送到雲端` : `${queue.length} 筆跑步留在這台裝置，等待連線後送到雲端`
     : navigator.onLine ? '已連線；新增成功的跑步會直接存到雲端' : '離線：新增的跑步會暫存在這台裝置，連線後送出');
@@ -320,7 +320,7 @@ async function renderWorkspaceQueue() {
     card.append(text);
     if (row.status === 'blocked') {
       const select = document.createElement('select'); select.setAttribute('aria-label', '重新配對鞋款');
-      select.innerHTML = '<option value="">請明確選擇鞋款</option>' + (workspaceRuns?.shoes() || []).map(shoe => `<option value="${shoe.id}">${esc(shoeLabel(shoe))}</option>`).join('');
+      select.innerHTML = '<option value="">請明確選擇鞋款</option>' + (workspaceRuns?.shoes() || []).map(shoe => `<option value="${shoe.id}">${esc(shoeFormat.shoeLabel(shoe))}</option>`).join('');
       const retry = document.createElement('button'); retry.className = 'btn btn-edit'; retry.textContent = '重新配對並重試';
       retry.onclick = async () => {
         if (!select.value) return;
@@ -349,7 +349,7 @@ async function renderWorkspaceQueue() {
 }
 
 function openWorkspaceModal() {
-  document.getElementById('workspace-owner').textContent = '目前網站：' + window.location.origin + '；目前帳號：' + currentUser + '。匯入只寫入這個網站的此帳號。';
+  document.getElementById('workspace-owner').textContent = '目前網站：' + window.location.origin + '；目前帳號：' + captureAuthSession().name + '。匯入只寫入這個網站的此帳號。';
   document.getElementById('workspace-modal').classList.add('active');
   void renderWorkspaceQueue();
   workspaceModalViews.forEach(view => view());

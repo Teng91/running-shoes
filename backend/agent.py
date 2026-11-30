@@ -251,6 +251,14 @@ def run_agent_stream(
         yield agent_protocol.sse({"type": "done"})
         return
 
+    if not (yield from _agent_turns(run, prov, model_id, available_tools)):
+        return
+    yield _source_summary_event(run.search_payloads)
+    yield agent_protocol.sse({"type": "done"})
+
+
+def _agent_turns(run: _AgentRun, prov: llm.LLMProvider, model_id: str, available_tools: Any) -> Generator[str, None, bool]:
+    """The model and tool turns; False when a tool call already ended the stream."""
     for turn_number in range(MAX_TURNS):
         is_last_turn = turn_number == MAX_TURNS - 1
         if is_last_turn:
@@ -266,12 +274,10 @@ def run_agent_stream(
         _record_assistant_turn(run.messages, turn)
         blocked = yield from _run_tool_calls(run, turn)
         if blocked is None:
-            return
+            return False
         if run.web_search_fails >= WEB_SEARCH_FAIL_LIMIT or blocked:
             run.messages.append({"role": "user", "content": _STOP_TOOLS_PROMPT})
-
-    yield _source_summary_event(run.search_payloads)
-    yield agent_protocol.sse({"type": "done"})
+    return True
 
 
 def _resolve_model(provider: str, model: str | None) -> tuple[llm.LLMProvider, str]:

@@ -25,11 +25,11 @@ function onboardingKey() {
 function onboardingDismissed() {
   const key = onboardingKey();
   if (!key) return false;
-  if (readStoredValue(key) === '1') return true;
-  const legacyKey = `onboarding-dismissed:${String(currentUser || '').toLowerCase()}`;
-  if (readStoredValue(legacyKey) !== '1') return false;
-  writeStoredValue(key, '1');
-  removeStoredValue(legacyKey);
+  if (appStorage.readStoredValue(key) === '1') return true;
+  const legacyKey = `onboarding-dismissed:${String(captureAuthSession().name || '').toLowerCase()}`;
+  if (appStorage.readStoredValue(legacyKey) !== '1') return false;
+  appStorage.writeStoredValue(key, '1');
+  appStorage.removeStoredValue(legacyKey);
   return true;
 }
 
@@ -61,18 +61,13 @@ function renderOnboarding() {
 
 function dismissOnboarding() {
   const key = onboardingKey();
-  if (key) writeStoredValue(key, '1');
+  if (key) appStorage.writeStoredValue(key, '1');
   renderOnboarding();
   document.getElementById('run-date')?.focus();
 }
 
 function onboardingLogRun() {
   document.getElementById('run-km').focus();
-}
-
-function onboardingSetGoal() {
-  switchTab('monthly');
-  toggleGoalSettings(true);
 }
 
 // SPEC-101: the getting-started card sits on the runs tab, after the home summary.
@@ -85,6 +80,5 @@ registerUiActions({
   click: {
     'dismiss-onboarding': () => dismissOnboarding(),
     'onboarding-log-run': () => onboardingLogRun(),
-    'onboarding-set-goal': () => onboardingSetGoal(),
   },
 });

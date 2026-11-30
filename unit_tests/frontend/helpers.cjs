@@ -123,11 +123,52 @@ function installFormatNamespaces(context) {
   return context;
 }
 
-// SPEC-149: features reach the transport only through appApi (app-api.js). In a test context each
-// appApi member is the context's own global of that name when the code reads it, so a test keeps
-// stubbing apiGet, API_BASE or authenticatedFetch (even after the context was built).
+// SPEC-149/154: scripts reach app-api.js, app-state.js and the run log through frozen namespaces
+// whose members keep their names. In a test context each member is the context's own binding of
+// that name when the code reads it, so a test keeps passing doubles as apiGet, localDateISO or
+// runShoe, even when it replaces one after creating the context.
+const NAMESPACES = ['appApi', 'appStorage', 'runRules', 'appCalendar', 'runLog'];
+
+// A name the test gave the context: a property, or a `const`/`let` it ran there (RUN_ACTIVITY_TYPES).
+function contextBinding(context, key) {
+  if (typeof key !== 'string' || !/^[A-Za-z_$][\w$]*$/.test(key)) return undefined;
+  if (key in context) return context[key];
+  return vm.runInContext(`typeof ${key} === 'undefined' ? undefined : ${key}`, context);
+}
+
+// SPEC-154: scripts read the token and the user name only as captureAuthSession().token and
+// .name. A test that passes authToken or currentUser, with or without its own session double
+// (installed before or after this), still sees them there; a double's own fields win, and the
+// double's session object itself comes back, so identity checks (value === session) still hold.
+const SESSION_FIELDS = [['token', 'authToken'], ['name', 'currentUser']];
+
+function installSessionFields(context) {
+  let own = Object.prototype.hasOwnProperty.call(context, 'captureAuthSession') ? context.captureAuthSession : undefined;
+  const capture = () => {
+    const value = own ? own() : {};
+    if (!value || typeof value !== 'object' || !Object.isExtensible(value)) return value;
+    for (const [field, binding] of SESSION_FIELDS) {
+      if (!(field in value)) {
+        Object.defineProperty(value, field, { configurable: true, enumerable: true,
+          get: () => contextBinding(context, binding) ?? null });
+      }
+    }
+    return value;
+  };
+  Object.defineProperty(context, 'captureAuthSession', { configurable: true, enumerable: true,
+    get: () => capture, set: value => { own = value; } });
+}
+
+// runLog.runPage() is the run controller's page, read-only; a test gives the controller itself.
+function namespaceMember(context, key) {
+  const value = contextBinding(context, key);
+  if (value === undefined && key === 'runPage') return () => contextBinding(context, 'runController')?.state;
+  return value;
+}
+
 function installApiNamespace(context) {
-  context.appApi = new Proxy({}, { get: (_target, key) => context[key] });
+  for (const name of NAMESPACES) context[name] = new Proxy({}, { get: (_target, key) => namespaceMember(context, key) });
+  installSessionFields(context);
   return context;
 }
 
@@ -240,7 +281,7 @@ function transportContext() {
     DOMException, FormData, Blob, AbortController, setTimeout, clearTimeout, registerFeatureReset() {}, registerBusyCheck() {},
     clearCalls: 0, loginCalls: 0,
   });
-  vm.runInContext(`let authToken = 'A', authGeneration = 1;
+  vm.runInContext(`let authToken = 'A', currentUser = null, authGeneration = 1;
     ${extract('authTokenClaims')}
     ${extract('captureAuthSession')}
     ${extract('isCurrentAuthSession')}

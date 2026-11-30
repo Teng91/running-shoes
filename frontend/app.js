@@ -4,16 +4,16 @@
 async function init() {
   // Every new document starts at the home page, regardless of legacy saved tabs.
   resetAppLayout();
-  const today = localDateISO();
+  const today = appCalendar.localDateISO();
   document.getElementById('run-date').value = today;
   document.getElementById('run-date').max = today;
   document.getElementById('edit-run-date').max = today;
   document.getElementById('strava-start-date').max = today;
   document.getElementById('strava-end-date').max = today;
   refreshDateLimits();
-  document.getElementById('run-month').value = localDateISO().slice(0, 7);
+  document.getElementById('run-month').value = appCalendar.localDateISO().slice(0, 7);
   document.getElementById('report-month').value = previousMonthValue();
-  if (authToken) {
+  if (captureAuthSession().token) {
     const session = captureAuthSession();
     try {
       const response = await appApi.withRequestDeadline(signal =>
@@ -59,5 +59,5 @@ initializeFeatureLifecycle().then(() => {
 window.addEventListener('pageshow', event => {
   if (!event.persisted) return;
   resetAppLayout();
-  if (authToken) renderActivePanel();
+  if (captureAuthSession().token) renderActivePanel();
 });

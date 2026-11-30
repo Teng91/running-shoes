@@ -19,7 +19,7 @@ function invalidatePanels(resource = null) {
 // SPEC-135: the one redraw after data changed (resource: what changed, null for everything).
 // Features call it instead of the dashboard; data hooks hear it as refreshed(resource).
 function refreshPanels(resource = null) {
-  document.getElementById('today-label').textContent = '資料日期：' + localDateISO().replace(/-/g, '/');
+  document.getElementById('today-label').textContent = '資料日期：' + appCalendar.localDateISO().replace(/-/g, '/');
   invalidatePanels(resource);
   renderActivePanel();
   dataHooks.forEach(hook => hook.refreshed?.(resource));
@@ -35,7 +35,7 @@ function resetPanelRendering() {
 function renderActivePanel() {
   const name = document.querySelector('.tab-panel.active')?.dataset.panel;
   const hooks = panelHooks.get(name) || [];
-  const key = [panelRevision, currentTheme, localDateISO(), ...hooks.map(hook => hook.key?.() ?? '')].join('|');
+  const key = [panelRevision, currentTheme, appCalendar.localDateISO(), ...hooks.map(hook => hook.key?.() ?? '')].join('|');
   if (!name || renderedPanels.get(name) === key) return;
   renderedPanels.set(name, key);
   hooks.forEach(hook => hook.render?.());
@@ -69,6 +69,12 @@ function switchTab(name) {
   requestAnimationFrame(() => renderActivePanel());
 }
 
+// SPEC-082: the saved preference is light, dark or system (the default); currentTheme is
+// the theme actually shown, resolved from the device setting when following the system.
+// Only this shell reads them (SPEC-154), so they live here rather than in app-state.js.
+const THEME_PREFERENCES = ['light', 'dark', 'system'];
+let themePreference = THEME_PREFERENCES.includes(appStorage.readStoredValue('theme')) ? appStorage.readStoredValue('theme') : 'system';
+let currentTheme = 'dark';
 const systemLightQuery = window.matchMedia ? window.matchMedia('(prefers-color-scheme: light)') : null;
 
 function resolveTheme(preference, systemPrefersLight) {

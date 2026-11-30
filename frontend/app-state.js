@@ -137,14 +137,18 @@ let coreData = Object.freeze({
   stravaImports: Object.freeze([]), spendingSummary: null, monthlySpending: Object.freeze([]),
 });
 let selectedYear = null;
-let selectedSpendingYear = null;
 let dashboardAnalyticsRequest = 0;
-// SPEC-082: the saved preference is light, dark or system (the default); currentTheme is
-// the theme actually shown, resolved from the device setting when following the system.
-const THEME_PREFERENCES = ['light', 'dark', 'system'];
-let themePreference = THEME_PREFERENCES.includes(readStoredValue('theme')) ? readStoredValue('theme') : 'system';
-let currentTheme = 'dark';
 
 registerFeatureReset('dashboard-selection', () => {
-  selectedYear = null; selectedSpendingYear = null;
+  selectedYear = null;
 });
+
+// SPEC-154: other scripts use this file's helpers through frozen namespaces, like appApi
+// (SPEC-149), so a bare name in a feature never hides where it comes from. Members keep
+// their names (appStorage.readStoredValue), and the bindings above stay where tests extract them.
+const appStorage = Object.freeze({ readStoredValue, writeStoredValue, removeStoredValue, isLocalStorageEvent });
+const runRules = Object.freeze({
+  RUN_ACTIVITY_TYPES, RUN_TRAINING_ACTIVITY_TYPES, RUN_PACE_ACTIVITY_TYPES, RUN_ACTIVITY_LABELS,
+  plausibleRunPace, runPaceRangeText,
+});
+const appCalendar = Object.freeze({ appCalendarDate, localDateISO });

@@ -40,7 +40,7 @@ async function previewAccountRestore() {
     const preview = await accountRestore.preview(operation, raw, mode);
     if (!preview) return;
     const summary = preview.summary;
-    const source = `來源帳號：${summary.source_username}；匯出時間：${summary.exported_at}。接收網站：${window.location.origin}；接收帳號：${currentUser}。`;
+    const source = `來源帳號：${summary.source_username}；匯出時間：${summary.exported_at}。接收網站：${window.location.origin}；接收帳號：${captureAuthSession().name}。`;
     const updates = mode === 'update' ? `將更新 ${summary.updated_shoes} 雙鞋、${summary.updated_runs} 筆跑步、${summary.updated_months} 個月份、${summary.updated_reports} 份月報${restoreGoalText(summary.updated_goal, summary.updated_race_goal)}。` : '';
     const unchanged = mode === 'update' ? `內容相同：${summary.unchanged_shoes || 0} 雙鞋、${summary.unchanged_runs || 0} 筆跑步、${summary.unchanged_months || 0} 個月份、${summary.unchanged_reports || 0} 份月報${restoreGoalText(summary.unchanged_goal, summary.unchanged_race_goal)}。` : '';
     const additions = `另新增 ${summary.new_months || 0} 個月份、${summary.new_reports || 0} 份月報${restoreGoalText(summary.new_goal, summary.new_race_goal)}。`;
@@ -64,7 +64,7 @@ async function applyAccountRestore() {
   if (!accountRestore?.state.preview || accountRestore.state.pending) return;
   const preview = accountRestore.state.preview;
   const updating = preview.summary?.mode === 'update';
-  if (updating && !confirm(`將把檔案資料匯入 ${window.location.origin} 的帳號「${currentUser}」，並覆寫同來源紀錄、檔案內月份調整、目標及月報。額外資料保留。請確認已下載接收帳號的備份。確定繼續？`)) return;
+  if (updating && !confirm(`將把檔案資料匯入 ${window.location.origin} 的帳號「${captureAuthSession().name}」，並覆寫同來源紀錄、檔案內月份調整、目標及月報。額外資料保留。請確認已下載接收帳號的備份。確定繼續？`)) return;
   const operation = accountRestore.beginApply();
   if (!operation) return;
   const button = document.getElementById('restore-apply');

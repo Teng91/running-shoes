@@ -310,6 +310,25 @@ def _columns(bind: Any, table: str) -> set[str]:
     return {column["name"] for column in inspect(bind).get_columns(table)}
 
 
+# Columns a legacy users table gains before the owner lookup reads users through the current
+# ORM model (SPEC-079).
+_LEGACY_USER_COLUMNS = (
+    ("token_version", "ALTER TABLE users ADD COLUMN token_version INTEGER NOT NULL DEFAULT 0"),
+    ("backup_id", "ALTER TABLE users ADD COLUMN backup_id VARCHAR(36) NOT NULL DEFAULT ''"),
+    ("data_revision", "ALTER TABLE users ADD COLUMN data_revision INTEGER NOT NULL DEFAULT 0"),
+    ("email", "ALTER TABLE users ADD COLUMN email VARCHAR(254)"),
+    ("timezone", _ADD_USER_TIMEZONE),
+)
+
+
+def _add_legacy_user_columns(engine: Engine) -> None:
+    with engine.begin() as connection:
+        columns = _columns(connection, "users")
+        for column, statement in _LEGACY_USER_COLUMNS:
+            if column not in columns:
+                connection.exec_driver_sql(statement)
+
+
 def _migrate_legacy_owner(
     engine: Engine, session_factory: Callable[[], Session], migration_password: str | None,
 ) -> None:
@@ -327,22 +346,9 @@ def _migrate_legacy_owner(
     # Old schema: create users table, add user_id to shoes, assign to "Demo"
     user_table = cast(Table, models.User.__table__)
     Base.metadata.create_all(bind=engine, tables=[user_table])
-    with engine.begin() as conn:
-        if "token_version" not in _columns(conn, "users"):
-            conn.execute(text("ALTER TABLE users ADD COLUMN token_version INTEGER NOT NULL DEFAULT 0"))
+    _add_legacy_user_columns(engine)
     db = session_factory()
     try:
-        with engine.begin() as connection:
-            columns = _columns(connection, "users")
-            if "backup_id" not in columns:
-                connection.execute(text("ALTER TABLE users ADD COLUMN backup_id VARCHAR(36) NOT NULL DEFAULT ''"))
-            if "data_revision" not in columns:
-                connection.execute(text("ALTER TABLE users ADD COLUMN data_revision INTEGER NOT NULL DEFAULT 0"))
-            # The legacy owner lookup below reads users through the current ORM model (SPEC-079).
-            if "email" not in columns:
-                connection.execute(text("ALTER TABLE users ADD COLUMN email VARCHAR(254)"))
-            if "timezone" not in columns:
-                connection.exec_driver_sql(_ADD_USER_TIMEZONE)
         demo_user = db.query(models.User).filter(models.User.username == "Demo").first()
         if demo_user is None:
             demo_user = models.User(

@@ -25,7 +25,7 @@ registerFeatureReset('monthly-reports', () => {
 
 function previousMonthValue(now = new Date()) {
   // 依服務的台灣日曆（SPEC-093）；當月尚未結束，預設回上個完整月
-  const { year, month: currentMonth } = appCalendarDate(now);
+  const { year, month: currentMonth } = appCalendar.appCalendarDate(now);
   const month = currentMonth - 1; // 0-based
   const prevMonth = month === 0 ? 12 : month;
   const prevYear = month === 0 ? year - 1 : year;
@@ -171,10 +171,7 @@ async function generateReport() {
     report.content.classList.add('is-streaming');
     const res = await appApi.authenticatedFetch(appApi.API_BASE + '/reports/generate', {
       method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        'Authorization': 'Bearer ' + authToken,
-      },
+      headers: appApi.authHeaders(),
       body: JSON.stringify({
         year: parts[0],
         month: parts[1],
@@ -280,7 +277,7 @@ function endReportGeneration(report) {
 
 // SPEC-101: opening the report tab loads the saved reports, only when signed in.
 registerPanel('report', { enter: () => {
-  if (!authToken) return;
+  if (!captureAuthSession().token) return;
   loadReportHistory();
   loadSavedReport();
 } });

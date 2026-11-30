@@ -19,7 +19,7 @@ function racePlanWeeksUntil(raceDate) {
     const value = Date.UTC(year, month - 1, day) / 86400000;
     return value - (new Date(value * 86400000).getUTCDay() + 6) % 7;
   };
-  return Math.round((monday(raceDate) - monday(localDateISO())) / 7) + 1;
+  return Math.round((monday(raceDate) - monday(appCalendar.localDateISO())) / 7) + 1;
 }
 
 // The weeks left until the race, at most the distance's default and never below the minimum.

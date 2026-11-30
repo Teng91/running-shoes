@@ -34,7 +34,7 @@ function formatPace(secondsPerKm) {
 }
 
 function runActivityLabel(type) {
-  return RUN_ACTIVITY_LABELS[type] || RUN_ACTIVITY_LABELS.road;
+  return runRules.RUN_ACTIVITY_LABELS[type] || runRules.RUN_ACTIVITY_LABELS.road;
 }
 
 // ====== Shoes ======
@@ -168,9 +168,15 @@ function dashboardGoalSummary(goal) {
   return parts.join(' · ');
 }
 
+// A shoe in a picker: nickname, brand and model, first-worn date, and whether it is retired.
+function shoeLabel(shoe) {
+  const name = [shoe.brand, shoe.model].join(' ');
+  return `${shoe.nickname ? shoe.nickname + ' · ' : ''}${name} · ${shoe.date}${shoe.is_retired ? ' · 已退役' : ''}`;
+}
+
 const runFormat = Object.freeze({ parseRunDuration, formatRunDuration, formatPace, runActivityLabel });
 const shoeFormat = Object.freeze({
-  calc, fmtDate, forecastSourceText, floorShoeKm, formatShoeMileage, progressColor, shoeColor, shoeName, shoeCategories,
+  calc, fmtDate, forecastSourceText, floorShoeKm, formatShoeMileage, progressColor, shoeColor, shoeName, shoeCategories, shoeLabel,
 });
 const raceFormat = Object.freeze({ raceClock, raceShortDate, raceDistanceName });
 const goalFormat = Object.freeze({ dashboardGoalSummary });
