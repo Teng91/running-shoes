@@ -226,7 +226,7 @@ test('SPEC-153 after the race the plan stays as a record until the next race is 
   const rows = nodes['race-plan-table'].innerHTML.split('</tr>').filter(row => row.includes('<tr'));
   assert.match(rows[5], /比賽 21\.1[\s\S]*30\.0<small> · 最長 21\.3<\/small>[\s\S]*達成/, 'race week is judged like the others');
   const note = nodes['race-plan-note'].textContent;
-  assert.match(note, /^比賽已在 12\/13 結束：課表從 9\/21 開始共 12 週，達成 4 週、部分完成 1 週。課表會保留到你設定下一場比賽；按「調整比賽」改成下一場，就會排新的課表。起點是/);
+  assert.match(note, /^比賽已在 12\/13 結束：課表從 9\/21 開始共 12 週，達成 4 週、部分完成 1 週。可以在下方「比賽紀錄」記下完賽時間；按「調整比賽」改成下一場，就會排新的課表，這場比賽和課表會留在比賽紀錄。起點是/);
   // Advice for a race still ahead is left out.
   assert.doesNotMatch(note, /本週是|課表週數沿用|課表最長只排到/);
 });

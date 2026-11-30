@@ -4,6 +4,15 @@
 每版的摘要見 [CHANGELOG.md](../CHANGELOG.md)；目前的功能與操作方式以 [README](../README.md) 為準。
 這裡保留當時的文字，後續版本可能已調整其中的行為。
 
+### 比賽紀錄與共用命名空間（SPEC-155、SPEC-154，v5.6.0）
+
+- Schema 16 新增 `race_results`：複製目標賽事的欄位，加上可為 NULL 的 `finish_seconds`；`(user_id, race_date)` 唯一，每帳號最多 200 場（額滿時拒絕新增，不會自動刪除）。資料表在啟動時建立，既有資料不變；稽核 trigger 啟動時重建，刪除可從異動歷史復原。
+- `services/race_goals.py` 把目標換成別天的比賽或刪除目標時，在同一個交易裡先以 `services/race_results.keep_finished_goal` 保存比賽日已過的目標（已存在的那天不變）。`POST /api/race-results` 比賽當天起記錄完賽時間，配速必須在每公里 1:00–60:00。
+- `read_models/race_results.py` 以存下的參考成績算預估與差距，並以 `race_plan.build_plan` 與新的 `race_plan.training_runs` 重算每場的課表；AI 工具 `race_training_plan` 新增 `finished_races`。
+- 帳號備份升為 v7 並包含 `race_results`（不含 id 與版本）；v6 以前的備份照常匯入，但不能帶比賽紀錄。v7 備份不能匯入 v5.5.6 以前的版本。
+- 前端新增 `app-race-results.js`；`paceClock`、`zoneColor`、`zoneRangeText` 與 `racePlanFormat` 移到 `raceFormat`。SPEC-154 的命名空間、`runLog`、`race_plan_runs.py` 與複雜度上限 9 只是重構，畫面與 API 不變。
+- 回滾：先停止寫入並確認 schema-16 備份，執行 `scripts/rollback_schema_sixteen.sql`（刪除 `race_results` 與它的異動事件，schema 改回 15；schema-15 程式不認得這張表，留著會讓刪除帳號因外鍵失敗），再部署 v5.5.6 image。比賽紀錄保留在部署前的快照與 v7 備份。
+
 ### 比賽結束後保留課表，直到設定下一場比賽（SPEC-153，v5.5.6）
 
 - `read_models/race_plan.build_plan()` 比賽日過後不再回傳 null，改回傳 `race_over`；`race_over` 時 `_status()` 也判定比賽週。實際跑量只算每週的週一到週日，所以比賽週之後的跑步不影響課表。`race_preparation()` 只有沒有目標賽事時 `plan` 才是 null。

@@ -326,13 +326,23 @@ def race_preparation(db: Session, user_id: int, as_of: date) -> dict:
 
 
 def _race_plan(db: Session, user_id: int, goal: dict, as_of: date) -> dict:
+    runs, timed = training_runs(db, user_id, as_of)
+    return build_plan(goal, runs, as_of, timed)
+
+
+def training_runs(db: Session, user_id: int, as_of: date) -> tuple[list[tuple[date, float]], list[tuple[date, float, int]]]:
+    """The account's training runs up to `as_of` by date, and the timed road runs among them.
+
+    A plan reads volume from every training run and pace zones from road runs with a time
+    only, like race readiness (SPEC-096); finished races reuse the same lists (SPEC-155).
+    """
     rows = (
         db.query(models.Run.date, models.Run.km, models.Run.duration_seconds, models.Run.activity_type)
         .filter(models.Run.user_id == user_id, TRAINING_RUN, models.Run.date <= as_of.isoformat())
+        .order_by(models.Run.date, models.Run.id)
         .all()
     )
     runs = [(date.fromisoformat(day), float(km)) for day, km, _, _ in rows]
-    # Pace zones use road runs only, like race readiness (SPEC-096).
     timed = [(date.fromisoformat(day), float(km), seconds) for day, km, seconds, kind in rows
              if seconds and kind in PACE_ACTIVITY_TYPES]
-    return build_plan(goal, runs, as_of, timed)
+    return runs, timed

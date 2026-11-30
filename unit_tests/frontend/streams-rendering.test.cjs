@@ -3,7 +3,7 @@ const { runContext, test, assert, fs, path, vm, htmlSource, scriptPaths, scriptS
 test('panel rendering is lazy, reused, and invalidated by data or theme changes', () => {
   const counts = {};
   const hooks = ['renderCards', 'renderAlerts', 'renderCategorySummary', 'renderTable', 'renderRetiredTable',
-    'renderCharts', 'populateRunShoeSelects', 'renderRunLog', 'renderHomeSummary', 'renderOnboarding', 'renderMonthlyCharts', 'renderPaceAnalysis', 'renderPersonalBests', 'renderSpendingCharts',
+    'renderCharts', 'populateRunShoeSelects', 'renderRunLog', 'renderHomeSummary', 'renderOnboarding', 'renderMonthlyCharts', 'renderPaceAnalysis', 'renderPersonalBests', 'renderRaceResults', 'renderSpendingCharts',
     'renderGoalProgress', 'renderTrends', 'prepareGoalForm'];
   let active = 'runs';
   const context = runContext({ document: { querySelector: () => ({ dataset: { panel: active } }) },
@@ -25,6 +25,8 @@ test('panel rendering is lazy, reused, and invalidated by data or theme changes'
   assert.equal(counts.renderPaceAnalysis, 1);
   // SPEC-136: personal bests need no Chart.js, so they draw with the race readiness.
   assert.equal(counts.renderPersonalBests, 1);
+  // SPEC-155: the finished races draw with race preparation too.
+  assert.equal(counts.renderRaceResults, 1);
   active = 'runs'; context.renderActivePanel();
   assert.equal(counts.renderRunLog, 1);
   context.invalidatePanels(); context.renderActivePanel();

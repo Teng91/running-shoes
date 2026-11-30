@@ -10,6 +10,7 @@ from backend.backup_contract import AccountBackup, BackupImport, backup_fingerpr
 from backend.services.account_import_changes import ImportChanges, build_changes
 from backend.services.errors import Conflict
 from backend.services.fingerprints import payload_hash
+from backend.services.retention import RACE_RESULTS_PER_USER
 from backend.services.run_identity import add_local_tombstones
 from backend.settings import Settings
 
@@ -29,6 +30,8 @@ class ImportPlan:
     import_count: int
     run_targets: dict[int, int | None]
     race_goal: models.RaceGoal | None = None
+    # SPEC-155: the account's finished races by race day.
+    race_results: dict[str, models.RaceResult] = field(default_factory=dict)
     changes: ImportChanges = field(default_factory=ImportChanges)
 
     def existing(self, entity: str, key: str | int) -> int | None:
@@ -48,7 +51,8 @@ def build_import_plan(db: Session, uid: int, backup: AccountBackup, mode: Restor
                       {(row.year, row.month): row for row in db.query(models.MonthlyMileage).filter_by(user_id=uid).all()},
                       {(row.year, row.month): row for row in db.query(models.MonthlyReport).filter_by(user_id=uid).all()},
                       db.query(models.RunningGoal).filter_by(user_id=uid).first(), len(imports), targets,
-                      db.query(models.RaceGoal).filter_by(user_id=uid).first())
+                      db.query(models.RaceGoal).filter_by(user_id=uid).first(),
+                      {row.race_date: row for row in db.query(models.RaceResult).filter_by(user_id=uid).all()})
     if mode == "update":
         plan.changes = build_changes(plan, backup)
     return plan
@@ -112,6 +116,9 @@ def summarize_import(plan: ImportPlan, backup: AccountBackup, config: Settings, 
     available_imports = max(0, config.max_strava_import_history_per_user - plan.import_count)
     periods = plan.months.keys()
     reports = plan.reports.keys()
+    new_races = sum(row.race_date not in plan.race_results for row in backup.race_results)
+    if len(plan.race_results) + new_races > RACE_RESULTS_PER_USER:
+        raise Conflict("還原後比賽紀錄會超過上限")
     return {"mode": mode, "source_username": backup.username, "exported_at": backup.exported_at.isoformat(),
             "updated_shoes": len(plan.changes.shoes),
             "updated_runs": len(plan.changes.runs),
@@ -119,6 +126,10 @@ def summarize_import(plan: ImportPlan, backup: AccountBackup, config: Settings, 
             "updated_reports": len(plan.changes.reports),
             "updated_goal": bool(plan.changes.goal),
             "updated_race_goal": bool(plan.changes.race_goal),
+            "updated_race_results": len(plan.changes.race_results),
+            "new_race_results": new_races,
+            "unchanged_race_results": sum(row.race_date in plan.race_results and row.race_date not in plan.changes.race_results
+                                          for row in backup.race_results) if mode == "update" else 0,
             "new_months": len((set(plan.changes.months) if mode == "update" else
                                 {(row.year, row.month) for row in backup.monthly_mileages} |
                                 {(int(row.date[:4]), int(row.date[5:7])) for row in new_runs}) - set(periods)),
@@ -140,6 +151,6 @@ def summarize_import(plan: ImportPlan, backup: AccountBackup, config: Settings, 
             "skipped_runs": len(backup.runs) - len(new_runs),
             "monthly_records": len(backup.monthly_mileages), "reports": len(backup.monthly_reports),
             "history_records": len(backup.history), "legacy": backup.version == 1,
-            "policy": "新增並更新同來源鞋款與跑步、檔案內月份調整、目標、目標賽事與月報；保留額外資料及已刪除紀錄" if mode == "update"
-                      else "合併新增，保留既有鞋款、紀錄、月份調整、目標、目標賽事與月報"}
+            "policy": "新增並更新同來源鞋款與跑步、檔案內月份調整、目標、目標賽事、比賽紀錄與月報；保留額外資料及已刪除紀錄" if mode == "update"
+                      else "合併新增，保留既有鞋款、紀錄、月份調整、目標、目標賽事、比賽紀錄與月報"}
 

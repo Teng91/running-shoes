@@ -1,4 +1,4 @@
-"""Bounded, credential-free account archive contract (v1 through v6)."""
+"""Bounded, credential-free account archive contract (v1 through v7)."""
 
 import json
 import math
@@ -8,10 +8,14 @@ from typing import Annotated, Any, Literal
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_validator
 
 from backend import schemas
-from backend.run_metrics import DEFAULT_ACTIVITY_TYPE, counts_toward_training
+from backend.run_metrics import DEFAULT_ACTIVITY_TYPE, counts_toward_training, is_plausible_duration
 from backend.services.errors import Invalid
 from backend.services.fingerprints import payload_hash
-from backend.services.retention import AUDIT_EVENTS_PER_USER, IMPORTED_AUDIT_EVENTS_PER_USER
+from backend.services.retention import (
+    AUDIT_EVENTS_PER_USER,
+    IMPORTED_AUDIT_EVENTS_PER_USER,
+    RACE_RESULTS_PER_USER,
+)
 from backend.settings import megabytes_label
 
 MAX_RUN_ALIASES = 50_000
@@ -23,6 +27,7 @@ ARCHIVE_LIMITS = {"shoes": 5000,
                   # Twice the default MAX_RUNS_PER_USER (5,000).
                   "runs": 10_000,
                   "monthly_mileages": 2412, "monthly_reports": 2412, "strava_imports": 1000,
+                  "race_results": RACE_RESULTS_PER_USER,
                   # Retention never keeps more local plus imported events per account.
                   "history": AUDIT_EVENTS_PER_USER + IMPORTED_AUDIT_EVENTS_PER_USER}
 
@@ -69,6 +74,21 @@ class BackupRaceGoal(schemas.RaceGoalUpdate):
 RACE_GOAL_FIELDS = tuple(name for name in BackupRaceGoal.model_fields if name != "expected_version")
 
 
+class BackupRaceResult(BackupRaceGoal):
+    """SPEC-155: a finished race, its goal as it was and the official time if recorded."""
+    finish_seconds: schemas.RaceSeconds | None = None
+
+    @model_validator(mode="after")
+    def validate_finish(self) -> "BackupRaceResult":
+        if self.finish_seconds is not None and not is_plausible_duration(self.finish_seconds, self.distance_km):
+            raise ValueError("finish_seconds must give a pace between 1:00 and 60:00 per km")
+        return self
+
+
+# The stored race result columns an archive carries (SPEC-155).
+RACE_RESULT_FIELDS = (*RACE_GOAL_FIELDS, "finish_seconds")
+
+
 class BackupReport(BaseModel):
     model_config = ConfigDict(extra="forbid")
     year: schemas.ReasonableYear
@@ -110,7 +130,7 @@ class BackupHistory(BaseModel):
 class AccountBackup(BaseModel):
     model_config = ConfigDict(extra="forbid")
     format: Literal["running-shoes-account-backup"]
-    version: Literal[1, 2, 3, 4, 5, 6]
+    version: Literal[1, 2, 3, 4, 5, 6, 7]
     source_id: str | None = Field(default=None, min_length=16, max_length=80, pattern=r"^[A-Za-z0-9._:-]+$")
     exported_at: datetime
     username: str = Field(max_length=50)
@@ -119,6 +139,7 @@ class AccountBackup(BaseModel):
     monthly_mileages: list[BackupMonth] = Field(max_length=ARCHIVE_LIMITS["monthly_mileages"])
     running_goal: BackupGoal | None = None
     race_goal: BackupRaceGoal | None = None
+    race_results: list[BackupRaceResult] = Field(default_factory=list, max_length=ARCHIVE_LIMITS["race_results"])
     monthly_reports: list[BackupReport] = Field(default_factory=list, max_length=ARCHIVE_LIMITS["monthly_reports"])
     strava_imports: list[BackupImport] = Field(default_factory=list, max_length=ARCHIVE_LIMITS["strava_imports"])
     history: list[BackupHistory] = Field(default_factory=list, max_length=ARCHIVE_LIMITS["history"])
@@ -141,6 +162,7 @@ class AccountBackup(BaseModel):
         collections: list[tuple[list[Any], Any]] = [(self.shoes, lambda row: row.id), (self.runs, lambda row: row.id),
                             (self.monthly_mileages, lambda row: (row.year, row.month)),
                             (self.monthly_reports, lambda row: (row.year, row.month)),
+                            (self.race_results, lambda row: row.race_date),
                             (self.history, lambda row: row.id)]
         for items, keys in collections:
             values = [keys(row) for row in items]
@@ -148,7 +170,7 @@ class AccountBackup(BaseModel):
                 raise ValueError("備份含有重複識別碼或月份")
 
     def _check_run_features(self) -> None:
-        """Aliases need v3, moving time v4, activity types v5 and the target race v6."""
+        """Aliases need v3, moving time v4, activity types v5, the target race v6 and finished races v7."""
         alias_count = sum(len(row.aliases) for row in self.runs)
         if alias_count > MAX_RUN_ALIASES or (self.version < 3 and alias_count):
             raise ValueError("跑步來源別名版本或容量不正確")
@@ -157,7 +179,9 @@ class AccountBackup(BaseModel):
         if self.version < 5 and any(row.activity_type != DEFAULT_ACTIVITY_TYPE for row in self.runs):
             raise ValueError("運動類型只能出現在 v5 以上備份")
         if self.version < 6 and self.race_goal is not None:
-            raise ValueError("目標賽事只能出現在 v6 備份")
+            raise ValueError("目標賽事只能出現在 v6 以上備份")
+        if self.version < 7 and self.race_results:
+            raise ValueError("比賽紀錄只能出現在 v7 備份")
 
     def _check_run_aliases(self) -> None:
         identities = {row.id for row in self.runs}
@@ -235,6 +259,9 @@ def backup_fingerprint(backup: AccountBackup) -> str:
     if backup.version < 6:
         # Archives before SPEC-126 have no target race; keep their fingerprints stable.
         payload.pop("race_goal", None)
+    if backup.version < 7:
+        # Nor finished races before SPEC-155.
+        payload.pop("race_results", None)
     for run in payload["runs"]:
         if backup.version < 3:
             run.pop("aliases", None)

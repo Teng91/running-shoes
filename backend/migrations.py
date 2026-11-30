@@ -14,7 +14,7 @@ from backend.clock import DEFAULT_TIMEZONE, MAX_TIMEZONE_LENGTH
 from backend.credentials import get_password_hash
 from backend.database import Base
 
-CURRENT_SCHEMA_VERSION = 15
+CURRENT_SCHEMA_VERSION = 16
 
 
 def _migrate_preview_tokens(engine: Engine) -> None:
@@ -192,6 +192,11 @@ def _migrate_schema_fifteen(engine: Engine) -> None:
             connection.exec_driver_sql(_ADD_USER_TIMEZONE)
 
 
+def _migrate_schema_sixteen(engine: Engine) -> None:
+    """Finished races (SPEC-155): a new table, so every existing row stays as it is."""
+    cast(Table, models.RaceResult.__table__).create(bind=engine, checkfirst=True)
+
+
 def _ensure_lookup_indexes(engine: Engine) -> None:
     """Indexes that only speed up reads (SPEC-089).
 
@@ -292,6 +297,7 @@ def run_startup_migrations(
     _migrate_schema_thirteen(engine, applied_version)
     _migrate_schema_fourteen(engine)
     _migrate_schema_fifteen(engine)
+    _migrate_schema_sixteen(engine)
     _ensure_lookup_indexes(engine)
     _sync_entity_sequences(engine)
     install_audit_triggers(engine)
@@ -302,7 +308,7 @@ def run_startup_migrations(
 # Tables created later by their own schema steps, not by the first create_all().
 _LATER_SCHEMA_TABLES = {
     "report_generations", "mutation_receipts", "entity_sequences", "write_contexts", "audit_events",
-    "restore_previews", "restore_mappings", "run_tombstones",
+    "restore_previews", "restore_mappings", "run_tombstones", "race_results",
 }
 
 

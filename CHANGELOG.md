@@ -2,6 +2,17 @@
 
 ## [Unreleased]
 
+## [5.6.0] - 2026-11-30
+
+### Added
+- **比賽紀錄**（SPEC-155）：比賽當天起可以為目標賽事記下正式完賽時間（比賽當天有一筆不短於比賽距離的跑步時，可一鍵帶入它的移動時間），和當時的目標與預估比較快或慢多少。把目標換成另一場比賽或刪除目標時，比賽日已過的目標會自動留在「比賽紀錄」，每一場都能看課表（依實際跑步重算，比賽後的跑步不影響）、修改或清除完賽時間、刪除（可從異動歷史復原）；每個帳號最多 200 場。帳號備份升為 v7 並包含比賽紀錄，AI 教練的 `race_training_plan` 也讀得到。新增 `GET`／`POST /api/race-results`、`PUT`／`DELETE /api/race-results/{result_id}` 與 `GET /api/race-results/{result_id}/plan`。
+
+### Changed
+- **前端共用狀態收進命名空間、功能之間不再直接引用**（SPEC-154）：`app-state.js` 對其他 script 只提供 `appStorage`、`runRules`、`appCalendar`，主題狀態移到 `app-core.js`；身分只經 `captureAuthSession()` 讀取；跑步洞察與 Strava 只讀唯讀的 `runLog`；`shoeLabel` 移到 `shoeFormat`；新帳號引導改用 goals 自己的「設定目標」動作。跨 script 共用名稱 118 → 97。
+- 課表把一週拆成每次跑步的計算移到 `read_models/race_plan_runs.py`；7 個複雜度 10 的函式拆開，ruff 上限降到 9。
+- README 的訓練課表說明補上往上調整、每週拆成幾次跑與比賽後保留課表。
+- Asset 5.6.0／shell v155，schema 16（回滾腳本 `scripts/rollback_schema_sixteen.sql`）。
+
 ## [5.5.6] - 2026-11-30
 
 ### Changed

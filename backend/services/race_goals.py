@@ -9,6 +9,7 @@ from backend import models, schemas
 from backend.read_models.race_plan import suggested_plan_weeks
 from backend.read_models.race_readiness import race_goal_values
 from backend.services.errors import Conflict
+from backend.services.race_results import keep_finished_goal
 from backend.services.transactions import write_transaction
 
 
@@ -20,9 +21,12 @@ def save_race_goal(db: Session, user_id: int, payload: schemas.RaceGoalUpdate, t
             # SPEC-125: store the length the race goal form suggests, so every client agrees.
             values["plan_weeks"] = suggested_plan_weeks(
                 values["distance_km"], date.fromisoformat(values["race_date"]), today)
+        current = db.query(models.RaceGoal).filter(models.RaceGoal.user_id == user_id).one_or_none()
         if expected_version is None:
-            current = db.query(models.RaceGoal.version).filter(models.RaceGoal.user_id == user_id).scalar()
-            expected_version = int(current or 0)
+            expected_version = current.version if current else 0
+        # SPEC-155: a race that is over is kept before another race replaces it.
+        if current is not None and current.version == expected_version and current.race_date != values["race_date"]:
+            keep_finished_goal(db, current, today)
         insert_statement = sqlite_insert(models.RaceGoal).values(user_id=user_id, version=1, **values)
         statement = insert_statement.on_conflict_do_update(
             index_elements=["user_id"],
@@ -31,16 +35,22 @@ def save_race_goal(db: Session, user_id: int, payload: schemas.RaceGoalUpdate, t
         ).returning(models.RaceGoal.id)
         if db.execute(statement).scalar_one_or_none() is None:
             raise Conflict("比賽目標已被更新，請重新載入後再編輯")
+        if current is not None:
+            db.expire(current)  # the upsert wrote past the loaded row
         goal = race_goal_values(db, user_id)
         if goal is None:
             raise Conflict("比賽目標已被更新，請重新載入後再編輯")
         return goal
 
 
-def delete_race_goal(db: Session, user_id: int, expected_version: int | None) -> None:
+def delete_race_goal(db: Session, user_id: int, expected_version: int | None, today: date) -> None:
     with write_transaction(db, user_id, reason="race_goal.delete"):
         query = db.query(models.RaceGoal).filter(models.RaceGoal.user_id == user_id)
         if expected_version is not None:
             query = query.filter(models.RaceGoal.version == expected_version)
+        # SPEC-155: deleting the goal of a race that is over keeps the race.
+        current = query.one_or_none()
+        if current is not None:
+            keep_finished_goal(db, current, today)
         if query.delete(synchronize_session=False) == 0 and expected_version is not None:
             raise Conflict("比賽目標已被更新，請重新載入後再編輯")

@@ -17,6 +17,8 @@ AUDIT_EVENTS_PER_USER = 5_000
 IMPORTED_AUDIT_EVENTS_PER_USER = 5_000
 MUTATION_RECEIPTS_PER_USER = 1_000
 RUN_TOMBSTONES_PER_USER = 50_000
+# Finished races an account keeps (SPEC-155); a new one beyond it is refused, never pruned.
+RACE_RESULTS_PER_USER = 200
 
 
 def _keep_newest(

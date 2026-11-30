@@ -145,6 +145,33 @@ function raceDistanceName(km) {
   return RACE_DISTANCES[String(km)] || `${Number(km).toFixed(1)} km`;
 }
 
+// A pace or a short duration as m:ss (SPEC-065).
+function paceClock(seconds) {
+  if (!Number.isFinite(seconds) || seconds <= 0) return '—';
+  const total = Math.round(seconds);
+  return `${Math.floor(total / 60)}:${String(total % 60).padStart(2, '0')}`;
+}
+
+// Intensity zone colours, from the theme (SPEC-065).
+const RACE_ZONE_COLORS = { easy: ['--chart-2', '#2fd8f0'], steady: ['--chart-line', '#ffd23f'], race: ['--chart-1', '#c8ff3c'], fast: ['--chart-warn', '#ff8a1f'] };
+
+function zoneColor(key) {
+  const [token, fallback] = RACE_ZONE_COLORS[key] || ['--chart-muted', '#6b7684'];
+  return getThemeColor(token, fallback);
+}
+
+function zoneRangeText(zone) {
+  if (zone.min_pace == null) return `${paceClock(zone.max_pace)} 以內`;
+  if (zone.max_pace == null) return `${paceClock(zone.min_pace)} 以上`;
+  return `${paceClock(zone.min_pace)}–${paceClock(zone.max_pace)}`;
+}
+
+// SPEC-127/155: the formatters runtime/race-plan-view.mjs lays a plan out with, for the goal's
+// plan and for a finished race's plan alike.
+function racePlanFormat() {
+  return { esc, paceClock, zoneColor, zoneRangeText, raceShortDate, raceDistanceName };
+}
+
 // ====== Goals ======
 // The month line of the running goal, shared by the home summary and the goal panel.
 function dashboardGoalSummary(goal) {
@@ -178,5 +205,5 @@ const runFormat = Object.freeze({ parseRunDuration, formatRunDuration, formatPac
 const shoeFormat = Object.freeze({
   calc, fmtDate, forecastSourceText, floorShoeKm, formatShoeMileage, progressColor, shoeColor, shoeName, shoeCategories, shoeLabel,
 });
-const raceFormat = Object.freeze({ raceClock, raceShortDate, raceDistanceName });
+const raceFormat = Object.freeze({ raceClock, raceShortDate, raceDistanceName, paceClock, zoneColor, zoneRangeText, racePlanFormat });
 const goalFormat = Object.freeze({ dashboardGoalSummary });

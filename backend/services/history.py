@@ -7,6 +7,7 @@ from sqlalchemy.orm import Session
 
 from backend import models
 from backend.backup_contract import RACE_GOAL_FIELDS
+from backend.read_models.race_results import GOAL_FIELDS
 from backend.run_metrics import DEFAULT_ACTIVITY_TYPE
 from backend.services.errors import Conflict, Invalid, NotFound
 from backend.services.identifiers import allocate_id
@@ -19,7 +20,7 @@ from backend.settings import Settings
 def can_restore(event: models.AuditEvent) -> bool:
     if event.restored or event.imported or not event.before_json:
         return False
-    if event.entity in {"runs", "monthly_mileages", "race_goals"} and event.action == "delete":
+    if event.entity in {"runs", "monthly_mileages", "race_goals", "race_results"} and event.action == "delete":
         return True
     if event.entity == "shoes":
         return bool(event.after_json and event.after_json.get("is_deleted")
@@ -123,5 +124,16 @@ def _restore_race_goal(db: Session, user_id: int, event: models.AuditEvent, data
     return row
 
 
+def _restore_race_result(db: Session, user_id: int, event: models.AuditEvent, data: dict, config: Settings) -> Any:
+    """SPEC-155: a deleted finished race comes back, unless that race day was kept again since."""
+    if db.query(models.RaceResult.id).filter_by(user_id=user_id, race_date=data.get("race_date")).first() is not None:
+        raise Conflict("這天的比賽已經有紀錄")
+    row = models.RaceResult(user_id=user_id, version=data["version"] + 1, finish_seconds=data.get("finish_seconds"),
+                            **{name: data.get(name) for name in GOAL_FIELDS})
+    db.add(row)
+    db.flush()
+    return row
+
+
 _RESTORERS = {"runs": _restore_run, "shoes": _restore_shoe, "monthly_mileages": _restore_month,
-              "race_goals": _restore_race_goal}
+              "race_goals": _restore_race_goal, "race_results": _restore_race_result}

@@ -10,6 +10,7 @@ from backend.read_models import (
     highlights,
     mileage,
     race_plan,
+    race_results,
     shoes,
     spending,
     trends,
@@ -165,10 +166,26 @@ def spending_summary(db: Session, user_id: int) -> str:
     )
 
 
+# SPEC-155: what each finished race row means, for both answers below.
+_FINISHED_RACE_FIELDS = {
+    "finished_races": "已結束並保留的比賽（新到舊），保留比賽當時的目標；finish_seconds 是使用者記錄的正式完賽時間，null 代表沒記錄",
+    "finished_races.target_gap_seconds": "完賽減目標時間，負數代表比目標快",
+    "finished_races.predicted_gap_seconds": "完賽減當時依參考成績預估的時間，負數代表比預估快",
+    "finished_races.plan": "那場比賽的課表共幾週、達成、部分完成與未達各幾週（依實際跑步重算）",
+}
+
+
 def race_training_plan(db: Session, user_id: int) -> str:
-    preparation = race_plan.race_preparation(db, user_id, account_today(db, user_id))
+    today = account_today(db, user_id)
+    preparation = race_plan.race_preparation(db, user_id, today)
+    # A summary of each finished race, without the stored reference fields.
+    finished = [{key: race[key] for key in ("race_name", "race_date", "distance_km", "target_seconds", "finish_seconds",
+                                            "finish_pace", "target_gap_seconds", "predicted_seconds",
+                                            "predicted_gap_seconds", "plan")}
+                for race in race_results.finished_races(db, user_id, today)]
     if preparation["goal"] is None:
-        return _json_result("race_training_plan", ok=True, goal=None,
+        return _json_result("race_training_plan", ok=True, goal=None, field_definitions=_FINISHED_RACE_FIELDS,
+                            finished_races=finished,
                             message="尚未設定目標賽事；請到訓練分析分頁的「比賽準備」按「設定比賽」。")
     return _json_result(
         "race_training_plan",
@@ -194,8 +211,10 @@ def race_training_plan(db: Session, user_id: int) -> str:
             "plan.long_base_needed_km": "最長一次不足且課表尚未開始時，平常週跑量提高到幾 km 就排得到；null 代表不適用",
             "plan.race_over": "true 代表比賽日已過；課表保留到設定下一場比賽，每週（含比賽週）都已判定達成與否",
             "plan": "沒有目標賽事時為 null；比賽結束後仍保留，直到設定下一場比賽",
+            **_FINISHED_RACE_FIELDS,
         },
         **{key: value for key, value in preparation.items() if key != "intensity"},
+        finished_races=finished,
         intensity_zones=preparation["intensity"]["zones"],
     )
 

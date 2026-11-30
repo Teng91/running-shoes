@@ -1,6 +1,6 @@
 const CACHE_PREFIX = 'running-shoes-shell-';
-const CACHE_NAME = 'running-shoes-shell-v154';
-const APP_ASSET_VERSION = '5.5.6';
+const CACHE_NAME = 'running-shoes-shell-v155';
+const APP_ASSET_VERSION = '5.6.0';
 const versioned = path => `${path}?v=${APP_ASSET_VERSION}`;
 const APP_SHELL = [
   '/',
@@ -39,6 +39,7 @@ const APP_SHELL = [
   versioned('/app-trend-charts.js'),
   versioned('/app-pace-charts.js'),
   versioned('/app-race-goal.js'),
+  versioned('/app-race-results.js'),
   versioned('/app-spending.js'),
   versioned('/app-dialogs.js'),
   versioned('/app-updates.js'),

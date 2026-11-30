@@ -265,3 +265,12 @@
 .race-plan-zone { display: inline-flex; align-items: center; gap: 4px; margin-right: 10px; white-space: nowrap; }
 .race-plan-zone i { width: 8px; height: 8px; border-radius: 2px; }
 .race-plan-zone-met { font-weight: 600; }
+/* SPEC-155: finished races and their plans. */
+.race-history { margin-bottom: 16px; }
+.race-history .chart-note { margin-top: 0; }
+.race-history-pending td { color: var(--text-dim); }
+.race-history-actions { white-space: nowrap; }
+.race-history-actions .btn + .btn { margin-left: 6px; }
+.race-result-form { margin-top: 12px; }
+.race-history-plan { margin-top: 16px; }
+.race-history-plan h4 { margin: 0; font-size: 14px; }
