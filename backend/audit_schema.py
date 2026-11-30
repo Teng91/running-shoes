@@ -7,8 +7,10 @@ from backend import models
 AUDITED = {"shoes": models.Shoe, "runs": models.Run,
            "monthly_mileages": models.MonthlyMileage, "running_goals": models.RunningGoal,
            # SPEC-128: the target race shows in the history and a deleted one can be recovered.
-           "race_goals": models.RaceGoal}
-# Entities whose events a v6 account archive carries; race goal events stay out of backups.
+           "race_goals": models.RaceGoal,
+           # SPEC-155: so does a finished race.
+           "race_results": models.RaceResult}
+# Entities whose events an account archive carries; race goal and race result events stay out.
 ARCHIVED_HISTORY_ENTITIES = ("shoes", "runs", "monthly_mileages", "running_goals")
 
 

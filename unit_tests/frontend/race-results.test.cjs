@@ -1,0 +1,135 @@
+// SPEC-155: finished races keep their result and plan; the frontend only lays out backend values.
+const { test, assert, vm, readText, htmlSource, extract } = require('./helpers.cjs');
+
+const esc = value => String(value).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+
+// The plan view is a native module; the test VM cannot import, so it is installed directly.
+let racePlanModule;
+require('node:test').before(async () => {
+  racePlanModule = await import('../../frontend/runtime/race-plan-view.mjs');
+});
+
+const kept = {
+  id: 5, version: 2, race_name: '示範半馬', race_date: '2026-03-29', distance_km: 21.0975, target_seconds: 7200,
+  reference_distance_km: 10, reference_seconds: 3120, reference_temperature_c: null, plan_weeks: 4,
+  finish_seconds: 7050, finish_pace: 334, target_gap_seconds: -150, predicted_seconds: 6870, predicted_gap_seconds: 180,
+  plan: { weeks_total: 4, weeks_done: 2, weeks_partial: 1, weeks_missed: 1 },
+};
+const untimed = { ...kept, id: 3, version: 1, race_name: '', race_date: '2025-11-02', distance_km: 10, target_seconds: 3000,
+  finish_seconds: null, finish_pace: null, target_gap_seconds: null, predicted_seconds: null, predicted_gap_seconds: null,
+  plan: { weeks_total: 8, weeks_done: 8, weeks_partial: 0, weeks_missed: 0 } };
+const current = { race_date: '2026-11-29', goal_version: 4, recorded: null, race_day_run: { km: 21.3, seconds: 7065 } };
+
+function resultsContext(results) {
+  const nodes = new Proxy({}, { get: (target, id) => target[id] ||= {
+    id, value: '', textContent: '', innerHTML: '', hidden: true, disabled: false, focus() {}, replaceChildren() { this.innerHTML = ''; },
+  } });
+  const calls = { posts: [], puts: [], deletes: [], gets: [], invalidated: [], refreshed: [] };
+  const context = vm.createContext({
+    esc, console: { error() {} }, confirm: () => true, registerFeatureReset() {}, registerPanel() {}, registerUiActions() {},
+    getThemeColor: (token, fallback) => fallback,
+    document: { getElementById: id => nodes[id], querySelector: () => null },
+    resourceStore: { read: async (name, { loader }) => ({ status: 'fulfilled', value: await loader() }), current: () => true },
+    apiGet: async path => { calls.gets.push(path); return path === '/race-results' ? results : context.planResponse; },
+    apiPost: async (path, payload) => { calls.posts.push({ path, payload }); return {}; },
+    apiPut: async (path, payload) => { calls.puts.push({ path, payload }); return {}; },
+    apiDelete: async path => { calls.deletes.push(path); return { deleted: true }; },
+    invalidateDataResources: names => calls.invalidated.push(...names),
+    refreshPanels: resource => calls.refreshed.push(resource),
+  });
+  vm.runInContext(readText('frontend/app-race-results.js'), context);
+  context.installedModule = racePlanModule;
+  vm.runInContext('raceHistoryModule = installedModule;', context);
+  return { context, nodes, calls };
+}
+
+const rowsOf = html => html.split('</tr>').filter(row => row.includes('<tr'));
+const button = (raceId, open = 'true') => ({ dataset: raceId ? { raceId: String(raceId), open } : { open } });
+
+test('SPEC-155 finished races list their gaps and plan completion, with the goal race waiting to be recorded', async () => {
+  const { context, nodes } = resultsContext({ current, races: [kept, untimed] });
+  await context.renderRaceResults();
+  assert.equal(nodes['race-history'].hidden, false);
+  const rows = rowsOf(nodes['race-history-table'].innerHTML);
+  assert.equal(rows.length, 3);
+  assert.match(rows[0], /2026\/11\/29[\s\S]*目前的目標賽事[\s\S]*尚未記錄[\s\S]*data-click="race-result-form" data-open="true">記錄成績/);
+  assert.doesNotMatch(rows[0], /data-race-id/, 'the goal race has no kept record yet');
+  assert.match(rows[1], /2026\/03\/29[\s\S]*示範半馬 · 半馬[\s\S]*2:00:00[\s\S]*1:57:30<small> · 5:34\/km<\/small>/);
+  assert.match(rows[1], /快 2:30[\s\S]*慢 3:00[\s\S]*達成 2、部分 1／4 週[\s\S]*修改成績[\s\S]*看課表[\s\S]*刪除/);
+  assert.match(rows[2], /2025\/11\/02[\s\S]*<td>10K<\/td>[\s\S]*50:00[\s\S]*<td class="numeric">—<\/td>[\s\S]*達成 8／8 週[\s\S]*記錄成績/);
+
+  const empty = resultsContext({ current: null, races: [] });
+  await empty.context.renderRaceResults();
+  assert.equal(empty.nodes['race-history'].hidden, true, 'nothing to show keeps the box hidden');
+  assert.match(htmlSource, /id="race-history" hidden[\s\S]*id="race-history-table"[\s\S]*id="race-result-form" hidden[\s\S]*data-submit="save-race-result"[\s\S]*id="race-history-plan" hidden/);
+});
+
+test('SPEC-155 recording sends the goal version, a correction the race version, and the race-day run fills the time', async () => {
+  const { context, nodes, calls } = resultsContext({ current, races: [kept, untimed] });
+  await context.renderRaceResults();
+  context.openRaceResultForm(button());
+  assert.equal(nodes['race-result-form'].hidden, false);
+  assert.match(nodes['race-result-label'].textContent, /^11\/29 目前的目標賽事的完賽時間/);
+  assert.match(nodes['race-result-hint'].textContent, /21\.3 km、1:57:45 的跑步（移動時間）/);
+  assert.equal(nodes['use-race-day-run'].hidden, false);
+  context.useRaceDayRun();
+  assert.equal(nodes['race-result-time'].value, '1:57:45');
+  await context.saveRaceResult();
+  assert.deepEqual(JSON.parse(JSON.stringify(calls.posts)), [{ path: '/race-results', payload: { finish_seconds: 7065, expected_goal_version: 4 } }]);
+  assert.equal(nodes['race-result-form'].hidden, true);
+  assert.deepEqual([calls.invalidated, calls.refreshed], [['race-results'], ['race']]);
+
+  context.openRaceResultForm(button(5));
+  assert.equal(nodes['race-result-time'].value, '1:57:30');
+  assert.equal(nodes['use-race-day-run'].hidden, true, 'another race day has no race-day run');
+  nodes['race-result-time'].value = 'abc';
+  await context.saveRaceResult();
+  assert.match(nodes['race-result-status'].textContent, /格式/);
+  nodes['race-result-time'].value = '1:56:40';
+  await context.saveRaceResult();
+  nodes['race-result-time'].value = '';
+  context.openRaceResultForm(button(3));
+  await context.saveRaceResult();
+  assert.deepEqual(JSON.parse(JSON.stringify(calls.puts)), [
+    { path: '/race-results/5', payload: { finish_seconds: 7000, expected_version: 2 } },
+    { path: '/race-results/3', payload: { finish_seconds: null, expected_version: 1 } },
+  ], 'a kept race may have its time cleared');
+  assert.equal(calls.posts.length, 1);
+});
+
+test('SPEC-155 a kept race shows its plan with the goal plan layout and can be deleted', async () => {
+  const { context, nodes, calls } = resultsContext({ current: null, races: [kept] });
+  const zones = [{ key: 'easy', label: '輕鬆', min_pace: 386, max_pace: null }, { key: 'steady', label: '穩定', min_pace: 356, max_pace: 386 },
+    { key: 'race', label: '比賽配速', min_pace: 331, max_pace: 356 }, { key: 'fast', label: '更快', min_pace: null, max_pace: 331 }];
+  const week = (number, phase, status) => ({ week: number, week_start: `2026-03-0${number + 1}`, phase, km: 30, long_km: 12, actual_km: 28,
+    actual_longest_km: 12, status, quality_runs: {}, zone_runs: {}, runs: [] });
+  context.planResponse = { goal: kept, zones, plan: { race_over: true, weeks_chosen: true, weeks_total: 4, weeks_done: 2, weeks_past: 4,
+    start_date: '2026-03-02', baseline_start: '2026-02-02', baseline_end: '2026-03-01', baseline_km: 25, runs_per_week: 4,
+    weeks: [week(1, 'build', 'done'), week(2, 'build', 'partial'), week(3, 'taper', 'done'), week(4, 'race', 'missed')] } };
+  await context.renderRaceResults();
+  await context.showRaceHistoryPlan(button(5));
+  assert.deepEqual(calls.gets, ['/race-results', '/race-results/5/plan']);
+  assert.equal(nodes['race-history-plan'].hidden, false);
+  assert.equal(nodes['race-history-plan-title'].textContent, '2026/03/29 示範半馬 · 半馬的課表');
+  assert.equal(rowsOf(nodes['race-history-plan-table'].innerHTML).length, 4);
+  const note = nodes['race-history-plan-note'].textContent;
+  assert.match(note, /^比賽已在 3\/29 結束：課表從 3\/2 開始共 4 週，達成 2 週、部分完成 1 週。起點是/);
+  assert.doesNotMatch(note, /調整比賽|比賽紀錄/, 'a kept race has no next-goal advice');
+  await context.showRaceHistoryPlan(button(5));
+  assert.equal(nodes['race-history-plan'].hidden, true, 'the same button folds the plan');
+
+  await context.deleteRaceResult(button(5));
+  assert.deepEqual(calls.deletes, ['/race-results/5?expected_version=2']);
+  assert.match(nodes['race-result-status'].textContent, /異動歷史復原/);
+  assert.deepEqual([calls.invalidated, calls.refreshed], [['race-results'], ['race']]);
+});
+
+test('SPEC-155 a backup preview names the finished races it adds or updates', () => {
+  const context = vm.createContext({});
+  vm.runInContext(extract('restoreRaceResultsText'), context);
+  assert.deepEqual([0, undefined, 2].map(count => context.restoreRaceResultsText(count)), ['', '', '、2 場比賽紀錄']);
+  const source = readText('frontend/app-account-restore.js');
+  for (const field of ['new_race_results', 'updated_race_results', 'unchanged_race_results']) {
+    assert.ok(source.includes(`restoreRaceResultsText(summary.${field})`), field);
+  }
+});

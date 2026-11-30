@@ -174,7 +174,7 @@ def test_run_log_frontend_keeps_calendar_actions_and_select_state_safe():
     assert "document.getElementById('run-date').max = today" in source
     assert "document.getElementById('edit-run-date').max = today" in source
     assert "跑步日期不可晚於今天" in source
-    assert "document.getElementById('run-month').value = localDateISO().slice(0, 7)" in source
+    assert "document.getElementById('run-month').value = appCalendar.localDateISO().slice(0, 7)" in source
 
 
 def test_strava_upload_lets_browser_set_multipart_content_type():

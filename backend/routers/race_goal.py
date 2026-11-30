@@ -41,5 +41,5 @@ def delete_race_goal(
     db: Session = Depends(get_db),
 ):
     with service_errors():
-        race_goals.delete_race_goal(db, current_user.id, expected_version)
+        race_goals.delete_race_goal(db, current_user.id, expected_version, user_today(current_user))
     return {"deleted": True}

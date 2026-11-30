@@ -435,3 +435,22 @@ def test_easy_runs_never_outgrow_the_long_run_and_the_runs_add_up_exactly():
             assert all(km >= 3 for kind, km in runs if kind == "easy"), (distance, week)
             if week["phase"] != "race" and len(runs) < 6:
                 assert all(km <= week["long_km"] for kind, km in runs if kind == "easy"), (distance, week)
+
+
+def test_a_week_is_split_into_runs_without_the_plan_or_the_database():
+    """SPEC-154: race_plan_runs splits one planned week; it needs no query, date or user."""
+    import ast
+    import inspect
+
+    from backend.read_models import race_plan_runs
+
+    targets = race_plan_runs.week_targets({"phase": "build", "km": 33, "long_km": 13}, "steady", 4, 21.0975)
+    assert [(run["kind"], run["km"]) for run in targets["runs"]] == [("long", 13), ("steady", 6), ("race", 6), ("easy", 8)]
+    assert targets["quality_runs"] == {"easy": 2, "steady": 1, "race": 1, "fast": 0}
+    race_week = race_plan_runs.week_targets({"phase": "race", "km": 32, "long_km": 21.1}, "steady", 4, 21.0975)
+    assert [run["kind"] for run in race_week["runs"]] == ["event", "easy", "easy", "easy"]
+    assert round(sum(run["km"] for run in race_week["runs"]), 1) == 32
+    assert race_plan_runs.runs_per_week(13, 4) == 3 and race_plan_runs.runs_per_week(40, 4) == 6
+    imported = {node.module for node in ast.walk(ast.parse(inspect.getsource(race_plan_runs)))
+                if isinstance(node, ast.ImportFrom)}
+    assert imported == {"__future__", "backend.read_models.race_readiness", "backend.read_models.rounding"}

@@ -66,29 +66,34 @@ def test_restore_commit_failure_rolls_back_every_business_and_mapping_row(worksp
             assert db.query(model).filter_by(user_id=2).count() == 0
 
 
+def _deeply_nested(depth: int = 30) -> dict:
+    value: dict = {}
+    for _ in range(depth):
+        value = {"nested": value}
+    return value
+
+
+def _break_archive(payload: dict, mutation: str) -> None:
+    """Breaks one rule of a valid archive in place ("oversize" changes the bytes instead)."""
+    changes = {
+        "secret": lambda: payload.update(hashed_password="do-not-echo"),
+        "foreign_id": lambda: payload["runs"][0].update(user_id=2),
+        "reference": lambda: payload["runs"][0].update(shoe_id=99999),
+        "duplicate": lambda: payload["shoes"].append(payload["shoes"][0]),
+        "nan": lambda: payload["runs"][0].update(km=float("nan")),
+        "mileage": lambda: payload["shoes"][0].update(mileage=1),
+        "version": lambda: payload.update(version=99),
+        "deep": lambda: payload.update(monthly_reports=[{"stats_json": _deeply_nested()}]),
+        "oversize": lambda: None,
+    }
+    changes[mutation]()
+
+
 @pytest.mark.parametrize("mutation", ["secret", "foreign_id", "reference", "duplicate", "nan", "mileage", "version", "deep", "oversize"])
 def test_backup_validation_rejects_untrusted_or_inconsistent_archives(workspace, mutation):
     with workspace.sessions() as db:
         payload = archive(db)
-    if mutation == "secret":
-        payload["hashed_password"] = "do-not-echo"
-    elif mutation == "foreign_id":
-        payload["runs"][0]["user_id"] = 2
-    elif mutation == "reference":
-        payload["runs"][0]["shoe_id"] = 99999
-    elif mutation == "duplicate":
-        payload["shoes"].append(payload["shoes"][0])
-    elif mutation == "nan":
-        payload["runs"][0]["km"] = float("nan")
-    elif mutation == "mileage":
-        payload["shoes"][0]["mileage"] = 1
-    elif mutation == "version":
-        payload["version"] = 99
-    elif mutation == "deep":
-        value = {}
-        for _ in range(30):
-            value = {"nested": value}
-        payload["monthly_reports"] = [{"stats_json": value}]
+    _break_archive(payload, mutation)
     raw = b" " * (MAX_BACKUP_BYTES + 1) if mutation == "oversize" else json.dumps(payload).encode()
     with pytest.raises(Invalid) as error:
         parse_backup(raw)
@@ -486,7 +491,7 @@ def test_schema_six_preserves_existing_preview_and_is_idempotent(workspace):
         connection.execute(text("UPDATE schema_metadata SET value='5' WHERE key='schema_version'"))
     run_startup_migrations(workspace.engine, workspace.sessions)
     run_startup_migrations(workspace.engine, workspace.sessions)
-    assert schema_version(workspace.engine) == 15
+    assert schema_version(workspace.engine) == 16
     assert inspect(workspace.engine).get_pk_constraint('restore_previews')['constrained_columns'] == ['user_id', 'token']
     with workspace.sessions() as db:
         after = exports.build_account_export(db, db.get(models.User, 1))[0]
@@ -529,6 +534,7 @@ def test_preview_schema_rollback_preserves_business_rows(workspace):
         before = db.query(models.AuditEvent).count()
     connection = workspace.engine.raw_connection()
     try:
+        connection.executescript(Path('scripts/rollback_schema_sixteen.sql').read_text(encoding="utf-8"))
         connection.executescript(Path('scripts/rollback_schema_fifteen.sql').read_text(encoding="utf-8"))
         connection.executescript(Path('scripts/rollback_schema_fourteen.sql').read_text(encoding="utf-8"))
         connection.executescript(Path('scripts/rollback_schema_thirteen.sql').read_text(encoding="utf-8"))
@@ -548,7 +554,7 @@ def test_preview_schema_rollback_preserves_business_rows(workspace):
         assert db.query(models.AuditEvent).count() == before
         assert db.query(models.RestorePreview).count() == 0
     run_startup_migrations(workspace.engine, workspace.sessions)
-    assert schema_version(workspace.engine) == 15
+    assert schema_version(workspace.engine) == 16
 
 
 def test_export_contract_limits_and_explicit_history_omission(workspace):
@@ -808,7 +814,7 @@ def test_portable_source_recovery_aliases_roundtrip(workspace):
             history.restore_deleted(db, uid, event.id, workspace.config)
             return old_id
         original = export(1)
-        assert original['version'] == 6
+        assert original['version'] == 7
         apply(original, 'portable-first-import')
         source_old = recover(1)
         restored = export(1)
@@ -944,8 +950,9 @@ def test_legacy_archive_fingerprint_excludes_v3_defaults(workspace, version):
         row.pop('activity_type', None)
     parsed = parse_backup(json.dumps(payload).encode())
     original = parsed.model_dump(mode='json')
-    # SPEC-126: archives before v6 hash as before, without the target race field.
+    # SPEC-126/155: archives before v6 hash as before, without the target race or finished races.
     original.pop('race_goal')
+    original.pop('race_results')
     for row in original['runs']:
         row.pop('aliases')
         row.pop('duration_seconds')
@@ -1158,7 +1165,7 @@ def test_backup_v5_round_trips_activity_type(workspace):
             runs.create_run(db, 1, schemas.RunCreate(shoe_id=shoe.id, date=day, km=km, activity_type=kind),
                             max_runs=5000)
         payload = exports.build_account_export(db, db.get(models.User, 1))[0]
-        assert payload["version"] == 6
+        assert payload["version"] == 7
         assert [run["activity_type"] for run in payload["runs"]] == ["road", "trail", "hike"]
         assert payload["monthly_mileages"] == [{"year": 2026, "month": 3, "km": 22, "adjustment_km": 0}]
 
@@ -1205,7 +1212,7 @@ def test_backup_v6_round_trips_the_race_goal(workspace):
     with workspace.sessions() as db:
         race_goals.save_race_goal(db, 1, schemas.RaceGoalUpdate(**RACE), date(2026, 11, 25))
         payload = archive(db)
-        assert payload["version"] == 6 and payload["race_goal"] == RACE
+        assert payload["version"] == 7 and payload["race_goal"] == RACE
 
         summary = restore(db, payload, "merge", "race-merge-new")
         assert (summary["new_race_goal"], summary["updated_race_goal"]) == (True, False)
@@ -1240,3 +1247,61 @@ def test_only_v6_archives_carry_a_valid_race_goal(workspace):
         with pytest.raises(Invalid):
             parse_backup(json.dumps(bad).encode())
     assert parse_backup(json.dumps({**payload, "race_goal": {**RACE, "plan_weeks": None}}).encode()).race_goal.plan_weeks is None
+
+
+FINISHED = {**RACE, "race_date": "2026-03-29", "finish_seconds": 7100}
+
+
+def test_backup_v7_round_trips_finished_races(workspace):
+    """SPEC-155 AC-7: finished races are exported, merged when missing and updated only in update mode."""
+    def restore(db, payload, mode, key):
+        preview = account_restore.preview_restore(db, 2, json.dumps(payload).encode(), workspace.config, mode)
+        account_restore.apply_restore(db, 2, preview["token"], key, workspace.config)
+        db.expire_all()
+        return preview["summary"]
+
+    def stored(db):
+        return [(row.race_date, row.finish_seconds, row.version) for row in
+                db.query(models.RaceResult).filter_by(user_id=2).order_by(models.RaceResult.race_date)]
+
+    ten_k = {**RACE, "race_date": "2025-11-02", "distance_km": 10.0, "target_seconds": 3000, "plan_weeks": 8,
+             "reference_distance_km": None, "reference_seconds": None, "reference_temperature_c": None}
+    with workspace.sessions() as db:
+        db.add(models.RaceResult(user_id=1, version=3, **FINISHED))
+        db.add(models.RaceResult(user_id=1, version=1, **ten_k))
+        db.commit()
+        payload = archive(db)
+        assert payload["version"] == 7
+        assert payload["race_results"] == [FINISHED, {**ten_k, "finish_seconds": None}], "no row identity or version"
+
+        summary = restore(db, payload, "merge", "results-merge-new")
+        assert (summary["new_race_results"], summary["updated_race_results"]) == (2, 0)
+        assert stored(db) == [("2025-11-02", None, 1), ("2026-03-29", 7100, 1)]
+
+        # A merge keeps the receiving account's own time.
+        db.query(models.RaceResult).filter_by(user_id=2, race_date="2026-03-29").update({"finish_seconds": 7000, "version": 2})
+        db.commit()
+        summary = restore(db, payload, "merge", "results-merge-kept")
+        assert summary["new_race_results"] == 0 and stored(db)[1] == ("2026-03-29", 7000, 2)
+
+        # An update writes the archive's time, then reports both races unchanged.
+        summary = restore(db, payload, "update", "results-update")
+        assert (summary["updated_race_results"], summary["unchanged_race_results"]) == (1, 1)
+        assert stored(db)[1] == ("2026-03-29", 7100, 3)
+        summary = restore(db, payload, "update", "results-update-again")
+        assert (summary["updated_race_results"], summary["unchanged_race_results"]) == (0, 2)
+        assert db.query(models.RaceResult).filter_by(user_id=1).count() == 2, "the source account is untouched"
+
+
+def test_only_v7_archives_carry_valid_finished_races(workspace):
+    """SPEC-155 AC-7: earlier versions cannot carry them, and each one is validated like the API."""
+    with workspace.sessions() as db:
+        payload = archive(db)
+    assert parse_backup(json.dumps({**payload, "race_results": [FINISHED]}).encode()).race_results[0].finish_seconds == 7100
+    for bad in ({**payload, "version": 6, "race_results": [FINISHED]},
+                {**payload, "race_results": [FINISHED, {**FINISHED, "finish_seconds": None}]},
+                {**payload, "race_results": [{**FINISHED, "finish_seconds": 600}]},
+                {**payload, "race_results": [{**FINISHED, "race_date": "2026/03/29"}]},
+                {**payload, "race_results": [{**FINISHED, "id": 4}]}):
+        with pytest.raises(Invalid):
+            parse_backup(json.dumps(bad).encode())

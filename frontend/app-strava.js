@@ -51,15 +51,15 @@ function openStravaModal() {
   renderStravaImportHistory();
   const rangeKey = stravaRangeKey();
   let savedRange = null;
-  try { savedRange = rangeKey ? JSON.parse(readStoredValue(rangeKey)) : null; } catch {}
+  try { savedRange = rangeKey ? JSON.parse(appStorage.readStoredValue(rangeKey)) : null; } catch {}
   // Calendar arithmetic on the service's date (SPEC-093), not the device's zone.
-  const calendar = appCalendarDate();
+  const calendar = appCalendar.appCalendarDate();
   const defaultStart = new Date(calendar.year, calendar.month - 1 - 13, 1);
   const defaultEnd = new Date(calendar.year, calendar.month - 1, 0);
   const formatDate = date => `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
   const lastEnd = coreData.stravaImports[0]?.end_date;
   let nextStart = '';
-  const today = localDateISO();
+  const today = appCalendar.localDateISO();
   if (/^\d{4}-\d{2}-\d{2}$/.test(lastEnd || '')) {
     const next = new Date(`${lastEnd}T00:00:00`);
     next.setDate(next.getDate() + 1);
@@ -118,7 +118,7 @@ async function previewStravaFile() {
   const error = document.getElementById('strava-error');
   const mapping = document.getElementById('strava-mapping');
   const rangeKey = stravaRangeKey();
-  if (rangeKey) writeStoredValue(rangeKey, JSON.stringify({ start: startDate, end: endDate }));
+  if (rangeKey) appStorage.writeStoredValue(rangeKey, JSON.stringify({ start: startDate, end: endDate }));
   const operation = stravaController.beginPreview();
   summary.innerHTML = '';
   mapping.innerHTML = '';
@@ -148,7 +148,7 @@ async function previewStravaFile() {
       stravaDurationBackfillText(stravaController.state.preview) +
       stravaManualMatchText(stravaController.state.preview) +
       (unknown ? `有 ${unknown} 個鞋款需要手動配對或略過。` : '待匯入鞋款已全部自動配對。');
-    const shoeOptions = allRunShoes().map(shoe => `<option value="${shoe.id}">${esc(shoeLabel(shoe))}</option>`).join('');
+    const shoeOptions = runLog.allRunShoes().map(shoe => `<option value="${shoe.id}">${esc(shoeFormat.shoeLabel(shoe))}</option>`).join('');
     mapping.innerHTML = stravaController.state.preview.gear_groups.map((group, index) => `
       <div class="strava-group"><div><strong>${esc(group.gear || '未指定鞋款')}</strong><small>${group.count} 次 · ${Number(group.km).toFixed(2)} km${group.conflict_count ? ` · 另有 ${group.conflict_count} 筆待選擇的重複活動` : ''}</small>
         <small class="strava-date-warning" id="strava-warn-${index}" role="status" hidden></small></div>
@@ -269,7 +269,7 @@ function updateStravaDateWarning(index) {
   const group = stravaController.state.preview?.gear_groups[index];
   const target = document.getElementById(`strava-warn-${index}`);
   if (!group || !target) return;
-  const shoe = runShoe(parseInt(document.getElementById(`strava-map-${index}`).value, 10));
+  const shoe = runLog.runShoe(parseInt(document.getElementById(`strava-map-${index}`).value, 10));
   target.textContent = group.first_date && shoe?.date && group.first_date < shoe.date
     ? `最早一筆 ${group.first_date.replace(/-/g, '/')} 早於這雙鞋的購買日 ${shoe.date.replace(/-/g, '/')}，請確認配對。` : '';
   target.hidden = !target.textContent;

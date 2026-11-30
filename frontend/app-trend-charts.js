@@ -202,7 +202,7 @@ function renderWeeklyChart(trends) {
 
 // A past year's last week is cut off by 31 December; only this year's last week is "本週".
 function weekInProgress(trends) {
-  return Boolean(trends?.end_date) && trends.end_date === localDateISO();
+  return Boolean(trends?.end_date) && trends.end_date === appCalendar.localDateISO();
 }
 
 function partialWeekText(trends) {

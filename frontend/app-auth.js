@@ -77,21 +77,23 @@ function clearAuth({ persist = true } = {}) {
 
 // SPEC-143: another tab renewing the same account's token hands this tab the new one.
 function adoptRenewedToken(token) {
-  return typeof token === 'string' && token !== authToken && startAuthSession(token, currentUser, { renewal: true });
+  const session = captureAuthSession();
+  return typeof token === 'string' && token !== session.token && startAuthSession(token, session.name, { renewal: true });
 }
 
 function initializeAuthSync() {
   const invalidate = () => signOutWithNotice('其他分頁已變更登入狀態，請重新登入。', { persist: false });
   window.addEventListener('storage', event => {
-    if (!isLocalStorageEvent(event) || ![null, 'token', 'username'].includes(event.key)) return;
+    if (!appStorage.isLocalStorageEvent(event) || ![null, 'token', 'username'].includes(event.key)) return;
     if (event.key === 'token' && adoptRenewedToken(event.newValue)) return;
-    if (event.key !== 'username' || event.newValue !== currentUser) invalidate();
+    if (event.key !== 'username' || event.newValue !== captureAuthSession().name) invalidate();
   });
   window.addEventListener('visibilitychange', () => {
     if (document.visibilityState === 'visible') void renewSessionIfDue();
   });
-  const stored = readStoredValue('token');
-  if ((stored !== authToken && !adoptRenewedToken(stored)) || readStoredValue('username') !== currentUser) invalidate();
+  const stored = appStorage.readStoredValue('token');
+  if ((stored !== captureAuthSession().token && !adoptRenewedToken(stored))
+      || appStorage.readStoredValue('username') !== captureAuthSession().name) invalidate();
 }
 
 // SPEC-143: a token past half of its 7 days is renewed when the app is shown or comes back
@@ -109,7 +111,7 @@ async function renewSessionIfDue(now = Date.now()) {
   try {
     const body = await appApi.apiPost('/auth/refresh', {});
     return isCurrentAuthSession(session) && typeof body?.access_token === 'string'
-      && startAuthSession(body.access_token, currentUser, { renewal: true });
+      && startAuthSession(body.access_token, captureAuthSession().name, { renewal: true });
   } catch {
     // Offline or already expired: a 401 signs out through app-api.js; anything else retries later.
     return false;
@@ -126,7 +128,7 @@ function showLoginView() {
 function showAppView({ keepBoot = false } = {}) {
   document.getElementById('auth-view').hidden = true;
   document.getElementById('app-view').hidden = false;
-  document.getElementById('user-label').textContent = currentUser || '';
+  document.getElementById('user-label').textContent = captureAuthSession().name || '';
   refreshPanels();
   runAuthViewHooks('appShown');
   void renewSessionIfDue();

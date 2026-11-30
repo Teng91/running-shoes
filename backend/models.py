@@ -209,6 +209,31 @@ class RaceGoal(Base):
     plan_weeks: Mapped[int | None] = mapped_column(Integer, nullable=True)
 
 
+class RaceResult(Base):
+    """A finished race kept after its goal moves on, with the official time (SPEC-155).
+
+    The race columns copy the goal as it was, so the plan and the prediction can be worked
+    out again; one race per account and day.
+    """
+
+    __tablename__ = "race_results"
+    __table_args__ = (UniqueConstraint("user_id", "race_date", name="uq_race_results_user_date"),)
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    user_id: Mapped[int] = mapped_column(Integer, ForeignKey("users.id"), nullable=False)
+    version: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    race_name: Mapped[str] = mapped_column(String(80), default="", nullable=False)
+    race_date: Mapped[str] = mapped_column(String(10), nullable=False)
+    distance_km: Mapped[float] = mapped_column(Float, nullable=False)
+    target_seconds: Mapped[int] = mapped_column(Integer, nullable=False)
+    reference_distance_km: Mapped[float | None] = mapped_column(Float, nullable=True)
+    reference_seconds: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    reference_temperature_c: Mapped[float | None] = mapped_column(Float, nullable=True)
+    plan_weeks: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    # The official finish time; NULL until the runner records it.
+    finish_seconds: Mapped[int | None] = mapped_column(Integer, nullable=True)
+
+
 class Run(Base):
     __tablename__ = "runs"
     __table_args__ = (

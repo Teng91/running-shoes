@@ -40,10 +40,10 @@ async function previewAccountRestore() {
     const preview = await accountRestore.preview(operation, raw, mode);
     if (!preview) return;
     const summary = preview.summary;
-    const source = `來源帳號：${summary.source_username}；匯出時間：${summary.exported_at}。接收網站：${window.location.origin}；接收帳號：${currentUser}。`;
-    const updates = mode === 'update' ? `將更新 ${summary.updated_shoes} 雙鞋、${summary.updated_runs} 筆跑步、${summary.updated_months} 個月份、${summary.updated_reports} 份月報${restoreGoalText(summary.updated_goal, summary.updated_race_goal)}。` : '';
-    const unchanged = mode === 'update' ? `內容相同：${summary.unchanged_shoes || 0} 雙鞋、${summary.unchanged_runs || 0} 筆跑步、${summary.unchanged_months || 0} 個月份、${summary.unchanged_reports || 0} 份月報${restoreGoalText(summary.unchanged_goal, summary.unchanged_race_goal)}。` : '';
-    const additions = `另新增 ${summary.new_months || 0} 個月份、${summary.new_reports || 0} 份月報${restoreGoalText(summary.new_goal, summary.new_race_goal)}。`;
+    const source = `來源帳號：${summary.source_username}；匯出時間：${summary.exported_at}。接收網站：${window.location.origin}；接收帳號：${captureAuthSession().name}。`;
+    const updates = mode === 'update' ? `將更新 ${summary.updated_shoes} 雙鞋、${summary.updated_runs} 筆跑步、${summary.updated_months} 個月份、${summary.updated_reports} 份月報${restoreRaceResultsText(summary.updated_race_results)}${restoreGoalText(summary.updated_goal, summary.updated_race_goal)}。` : '';
+    const unchanged = mode === 'update' ? `內容相同：${summary.unchanged_shoes || 0} 雙鞋、${summary.unchanged_runs || 0} 筆跑步、${summary.unchanged_months || 0} 個月份、${summary.unchanged_reports || 0} 份月報${restoreRaceResultsText(summary.unchanged_race_results)}${restoreGoalText(summary.unchanged_goal, summary.unchanged_race_goal)}。` : '';
+    const additions = `另新增 ${summary.new_months || 0} 個月份、${summary.new_reports || 0} 份月報${restoreRaceResultsText(summary.new_race_results)}${restoreGoalText(summary.new_goal, summary.new_race_goal)}。`;
     const deleted = summary.preserved_deleted_runs ? `保留已刪除的 ${summary.preserved_deleted_runs} 筆跑步，不重建。` : '';
     text.textContent = source + `預計新增 ${summary.new_shoes} 雙鞋、${summary.new_runs} 筆跑步。` + updates + additions + unchanged + deleted + `${summary.policy}。` +
       `另有 ${summary.monthly_records} 個月份、${summary.reports} 份月報、${summary.history_records} 筆唯讀歷史；匯入摘要新增 ${summary.new_import_summaries} 筆、略過 ${summary.skipped_import_summaries} 筆（保留既有摘要及容量限制）。` +
@@ -52,6 +52,11 @@ async function previewAccountRestore() {
   } catch (error) {
     if (accountRestore.current(operation) && error.name !== 'AbortError') text.textContent = error.message;
   }
+}
+
+// SPEC-155: finished races a preview mentions, only when there are any (such as '、2 場比賽紀錄').
+function restoreRaceResultsText(count) {
+  return count > 0 ? `、${Number(count)} 場比賽紀錄` : '';
 }
 
 // SPEC-126: the one-row goals a preview mentions, such as '及跑量目標與目標賽事'.
@@ -64,7 +69,7 @@ async function applyAccountRestore() {
   if (!accountRestore?.state.preview || accountRestore.state.pending) return;
   const preview = accountRestore.state.preview;
   const updating = preview.summary?.mode === 'update';
-  if (updating && !confirm(`將把檔案資料匯入 ${window.location.origin} 的帳號「${currentUser}」，並覆寫同來源紀錄、檔案內月份調整、目標及月報。額外資料保留。請確認已下載接收帳號的備份。確定繼續？`)) return;
+  if (updating && !confirm(`將把檔案資料匯入 ${window.location.origin} 的帳號「${captureAuthSession().name}」，並覆寫同來源紀錄、檔案內月份調整、目標及月報。額外資料保留。請確認已下載接收帳號的備份。確定繼續？`)) return;
   const operation = accountRestore.beginApply();
   if (!operation) return;
   const button = document.getElementById('restore-apply');

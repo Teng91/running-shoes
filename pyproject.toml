@@ -13,10 +13,10 @@ ignore = [
     "RUF003",
 ]
 
-# SPEC-100/110: every function in backend/, scripts/ and unit_tests/ stays below complexity 10;
-# a new one above it fails the lint (no `# noqa: C901` remains anywhere).
+# SPEC-100/110/154: every function in backend/, scripts/ and unit_tests/ stays at complexity 9
+# or below; a new one above it fails the lint (no `# noqa: C901` remains anywhere).
 [tool.ruff.lint.mccabe]
-max-complexity = 10
+max-complexity = 9
 
 [tool.mypy]
 python_version = "3.13"

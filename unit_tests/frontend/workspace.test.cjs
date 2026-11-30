@@ -670,7 +670,7 @@ test('SPEC-128 a recovered race goal is labelled and refreshes race preparation'
   const row = elements['workspace-history'].children[0];
   assert.match(row.children[0].textContent, /目標賽事 #3 · 刪除 · race_goal\.delete/);
   await row.children[1].onclick();
-  assert.deepEqual(invalidated, ['race-readiness', 'pace-analysis']);
+  assert.deepEqual(invalidated, ['race-readiness', 'pace-analysis', 'race-results']);
 });
 
 test('SPEC-034 manual empty sync refreshes cloud and rejects foreign notifications', async () => {

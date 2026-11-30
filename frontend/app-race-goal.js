@@ -19,7 +19,7 @@ function racePlanWeeksUntil(raceDate) {
     const value = Date.UTC(year, month - 1, day) / 86400000;
     return value - (new Date(value * 86400000).getUTCDay() + 6) % 7;
   };
-  return Math.round((monday(raceDate) - monday(localDateISO())) / 7) + 1;
+  return Math.round((monday(raceDate) - monday(appCalendar.localDateISO())) / 7) + 1;
 }
 
 // The weeks left until the race, at most the distance's default and never below the minimum.
@@ -126,7 +126,7 @@ async function saveRaceGoal() {
   try {
     raceGoal = await appApi.apiPut('/race-goal', payload);
     if (!isCurrentAuthSession(session)) return;
-    invalidateDataResources(['race-readiness', 'pace-analysis']);
+    invalidateDataResources(['race-readiness', 'pace-analysis', 'race-results']);
     status.textContent = '比賽目標已儲存。';
     setRaceSettingsOpen(false);
     prepareRaceForm();
@@ -149,7 +149,7 @@ async function deleteRaceGoal() {
     await appApi.apiDelete(`/race-goal?expected_version=${Number(raceGoal.version)}`);
     if (!isCurrentAuthSession(session)) return;
     raceGoal = null;
-    invalidateDataResources(['race-readiness', 'pace-analysis']);
+    invalidateDataResources(['race-readiness', 'pace-analysis', 'race-results']);
     status.textContent = '比賽目標已刪除。';
     setRaceSettingsOpen(false);
     prepareRaceForm();

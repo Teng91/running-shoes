@@ -31,3 +31,4 @@ require('./frontend/agent-thinking.test.cjs');
 require('./frontend/core-data.test.cjs');
 require('./frontend/registries.test.cjs');
 require('./frontend/review-cleanup.test.cjs');
+require('./frontend/race-results.test.cjs');

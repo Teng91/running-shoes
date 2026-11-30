@@ -131,12 +131,15 @@ def test_coupling_ratchet_rejects_growth_and_unrecorded_improvement(tmp_path):
 
 
 def test_backend_complexity_is_linted_and_exemptions_only_shrink(tmp_path):
-    """SPEC-100: ruff enforces C901 at 10 on backend code; `# noqa: C901` lines are budgeted."""
+    """SPEC-100: ruff enforces C901 on backend code; `# noqa: C901` lines are budgeted.
+
+    SPEC-154 lowered the limit from 10 to 9; like the ratchet, it only goes down.
+    """
     import json
     import tomllib
 
     lint = tomllib.loads((check_architecture.ROOT / "pyproject.toml").read_text(encoding="utf-8"))["tool"]["ruff"]["lint"]
-    assert "C901" in lint["select"] and lint["mccabe"]["max-complexity"] == 10
+    assert "C901" in lint["select"] and lint["mccabe"]["max-complexity"] == 9
     # SPEC-110: no folder is exempt any more (scripts/ and unit_tests/ included).
     assert not any("C901" in rules for rules in lint.get("per-file-ignores", {}).values())
 

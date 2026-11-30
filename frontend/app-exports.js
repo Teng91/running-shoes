@@ -41,7 +41,7 @@ async function doExport() {
 
     // Get filename from Content-Disposition header
     const disposition = res.headers.get('Content-Disposition');
-    let filename = `running_shoes_${backendMode}_${localDateISO()}.${format}`;
+    let filename = `running_shoes_${backendMode}_${appCalendar.localDateISO()}.${format}`;
     if (disposition) {
       const match = disposition.match(/filename="([^"]+)"/);
       if (match) filename = match[1];
@@ -93,7 +93,7 @@ async function exportAccountData(fromWorkspace = false) {
     const url = window.URL.createObjectURL(blob);
     const link = document.createElement('a');
     link.href = url;
-    link.download = match ? match[1] : `running_shoes_account_${localDateISO()}.json`;
+    link.download = match ? match[1] : `running_shoes_account_${appCalendar.localDateISO()}.json`;
     document.body.appendChild(link);
     link.click();
     link.remove();

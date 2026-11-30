@@ -191,7 +191,7 @@ def test_backup_v4_round_trips_duration_and_merges_never_clear_it(client, db):
     client.post("/api/runs", headers=headers(user), json={
         "date": "2026-11-15", "km": 10, "shoe_id": shoe.id, "duration_seconds": 3330})
     archive = client.get("/api/export/account", headers=headers(user)).json()
-    assert archive["version"] == 6 and archive["runs"][0]["duration_seconds"] == 3330
+    assert archive["version"] == 7 and archive["runs"][0]["duration_seconds"] == 3330
     assert parse_backup(json.dumps(archive).encode()).runs[0].duration_seconds == 3330
     from backend.services.errors import Invalid
     with pytest.raises(Invalid):
@@ -235,6 +235,7 @@ def test_schema_nine_rollback_keeps_times_and_reupgrades(tmp_path):
     script = Path("scripts/rollback_schema_nine.sql").read_text(encoding="utf-8")
     connection = engine.raw_connection()
     try:
+        connection.executescript(Path("scripts/rollback_schema_sixteen.sql").read_text(encoding="utf-8"))
         connection.executescript(Path("scripts/rollback_schema_fifteen.sql").read_text(encoding="utf-8"))
         connection.executescript(Path("scripts/rollback_schema_fourteen.sql").read_text(encoding="utf-8"))
         connection.executescript(Path("scripts/rollback_schema_thirteen.sql").read_text(encoding="utf-8"))
@@ -249,7 +250,7 @@ def test_schema_nine_rollback_keeps_times_and_reupgrades(tmp_path):
         connection.close()
     assert schema_version(engine) == 8
     run_startup_migrations(engine, sessions)
-    assert schema_version(engine) == 15
+    assert schema_version(engine) == 16
     with sessions() as db:
         assert db.query(Run).one().duration_seconds == 3330
     engine.dispose()

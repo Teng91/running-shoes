@@ -241,10 +241,7 @@ async function sendAgentMessage(retryText) {
   try {
     const res = await appApi.authenticatedFetch(appApi.API_BASE + '/agent/chat/stream', {
       method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        'Authorization': 'Bearer ' + authToken,
-      },
+      headers: appApi.authHeaders(),
       body: JSON.stringify({
         user_message: text,
         history: agentHistoryForRequest(requestHistory),

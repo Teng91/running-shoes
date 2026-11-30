@@ -1,0 +1,100 @@
+"""User-scoped finished-race writes (SPEC-155).
+
+A race is kept when its result is recorded (race day or later) and, with no time, when a goal
+whose race is over is replaced by another race or deleted, so the next goal never wipes the
+last one. One race per account and day; a full history refuses a new race instead of pruning.
+"""
+
+from datetime import date
+
+from sqlalchemy import func
+from sqlalchemy.dialects.sqlite import insert as sqlite_insert
+from sqlalchemy.orm import Session
+
+from backend import models, schemas
+from backend.read_models.race_results import GOAL_FIELDS
+from backend.run_metrics import is_plausible_duration
+from backend.services.errors import Conflict, Invalid, NotFound
+from backend.services.retention import RACE_RESULTS_PER_USER
+from backend.services.transactions import write_transaction
+
+HISTORY_FULL = f"最多保留 {RACE_RESULTS_PER_USER} 場比賽紀錄，請先刪除較舊的紀錄"
+STALE_RESULT = "比賽紀錄已被更新，請重新載入後再編輯"
+
+
+def _snapshot(goal: models.RaceGoal) -> dict:
+    return {name: getattr(goal, name) for name in GOAL_FIELDS}
+
+
+def _count(db: Session, user_id: int) -> int:
+    return int(db.query(func.count(models.RaceResult.id)).filter(models.RaceResult.user_id == user_id).scalar() or 0)
+
+
+def _check_finish(seconds: int, distance_km: float) -> None:
+    if not is_plausible_duration(seconds, distance_km):
+        raise Invalid("完賽時間換算的配速不合理（每公里 1:00–60:00），請確認時間")
+
+
+def keep_finished_goal(db: Session, goal: models.RaceGoal, today: date) -> None:
+    """Keeps the goal's race when it is over; runs in the caller's goal transaction.
+
+    A race already kept (with its time) stays as it is, and a full history keeps no more.
+    """
+    if date.fromisoformat(goal.race_date) >= today or _count(db, goal.user_id) >= RACE_RESULTS_PER_USER:
+        return
+    db.execute(sqlite_insert(models.RaceResult)
+               .values(user_id=goal.user_id, version=1, **_snapshot(goal))
+               .on_conflict_do_nothing(index_elements=["user_id", "race_date"]))
+
+
+def record_result(db: Session, user_id: int, payload: schemas.RaceResultCreate, today: date) -> int:
+    """The goal race's official time, from race day on; the race copies the goal as it is now."""
+    with write_transaction(db, user_id, reason="race_result.record"):
+        goal = db.query(models.RaceGoal).filter_by(user_id=user_id).one_or_none()
+        if goal is None:
+            raise NotFound("還沒有目標賽事")
+        if payload.expected_goal_version is not None and goal.version != payload.expected_goal_version:
+            raise Conflict("比賽目標已被更新，請重新載入後再記錄成績")
+        if date.fromisoformat(goal.race_date) > today:
+            raise Invalid("比賽當天之後才能記錄成績")
+        _check_finish(payload.finish_seconds, goal.distance_km)
+        row = db.query(models.RaceResult).filter_by(user_id=user_id, race_date=goal.race_date).one_or_none()
+        if row is None:
+            if _count(db, user_id) >= RACE_RESULTS_PER_USER:
+                raise Invalid(HISTORY_FULL)
+            row = models.RaceResult(user_id=user_id, version=1, finish_seconds=payload.finish_seconds, **_snapshot(goal))
+            db.add(row)
+        else:
+            for name, value in _snapshot(goal).items():
+                setattr(row, name, value)
+            row.finish_seconds = payload.finish_seconds
+            row.version += 1
+        db.flush()
+        return row.id
+
+
+def update_result(db: Session, user_id: int, result_id: int, payload: schemas.RaceResultUpdate) -> None:
+    """A kept race's official time, set later or cleared (None)."""
+    with write_transaction(db, user_id, reason="race_result.update"):
+        row = db.query(models.RaceResult).filter_by(id=result_id, user_id=user_id).one_or_none()
+        if row is None:
+            raise NotFound("找不到這場比賽紀錄")
+        if payload.expected_version is not None and row.version != payload.expected_version:
+            raise Conflict(STALE_RESULT)
+        if payload.finish_seconds is not None:
+            _check_finish(payload.finish_seconds, row.distance_km)
+        row.finish_seconds = payload.finish_seconds
+        row.version += 1
+
+
+def delete_result(db: Session, user_id: int, result_id: int, expected_version: int | None) -> None:
+    """Removes a kept race; the history can bring it back (SPEC-128)."""
+    with write_transaction(db, user_id, reason="race_result.delete"):
+        query = db.query(models.RaceResult).filter_by(id=result_id, user_id=user_id)
+        if expected_version is not None:
+            query = query.filter(models.RaceResult.version == expected_version)
+        if query.delete(synchronize_session=False):
+            return
+        if db.query(models.RaceResult.id).filter_by(id=result_id, user_id=user_id).first() is None:
+            raise NotFound("找不到這場比賽紀錄")
+        raise Conflict(STALE_RESULT)

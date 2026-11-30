@@ -87,13 +87,27 @@ test('SPEC-084 an established account never sees the card and skipping is rememb
   assert.equal(other.card.hidden, false, 'skipping on one account does not hide it for another');
 });
 
+// The UI action table a script registers while it loads, run in the given context.
+function registeredUiActions(file, context) {
+  const source = readText(file), start = source.search(/^registerUiActions\(/m);
+  let depth = 0, end = start;
+  for (; end < source.length; end++) {
+    if (source[end] === '(') depth++;
+    else if (source[end] === ')' && --depth === 0) break;
+  }
+  return vm.runInContext(`(${source.slice(start + 'registerUiActions('.length, end)})`, context);
+}
+
 test('SPEC-084 the step buttons open the shoe form, the run form, Strava and the goal settings', () => {
   const { context, elements, calls } = onboardingContext();
   context.onboardingLogRun();
   assert.equal(elements['run-km'].focused, true);
-  context.onboardingSetGoal();
+  // SPEC-154: 設定目標 is the goals feature's own action; onboarding names no goals function.
+  const goalActions = registeredUiActions('frontend/app-goals.js', context);
+  goalActions.click['open-goal-settings']();
   assert.deepEqual(calls, [['tab', 'monthly'], ['goal', true]]);
-  assert.match(htmlSource, /<section class="onboarding" id="onboarding" hidden[\s\S]*?data-click="add-shoe">新增跑鞋[\s\S]*?data-click="onboarding-log-run"[\s\S]*?data-click="open-strava">從 Strava 匯入[\s\S]*?data-click="onboarding-set-goal"[\s\S]*?<\/section>\s*<div class="run-hero">/);
+  assert.doesNotMatch(readText('frontend/app-onboarding.js'), /toggleGoalSettings|switchTab/);
+  assert.match(htmlSource, /<section class="onboarding" id="onboarding" hidden[\s\S]*?data-click="add-shoe">新增跑鞋[\s\S]*?data-click="onboarding-log-run"[\s\S]*?data-click="open-strava">從 Strava 匯入[\s\S]*?data-click="open-goal-settings"[\s\S]*?<\/section>\s*<div class="run-hero">/);
   assert.match(htmlSource, /data-click="dismiss-onboarding">略過引導</);
 });
 

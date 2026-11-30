@@ -233,12 +233,16 @@ def settings_environment_variables(root: Path) -> list[str]:
     return sorted(set(re.findall(r'(?:env\.get\(|_positive_int\(\s*env,\s*)"([A-Z][A-Z0-9_]+)"', source)))
 
 
+def environment_errors(root: Path, readme: str) -> list[str]:
+    """Every environment variable ``backend/settings.py`` reads is documented in README."""
+    return [f"README.md: environment variable {name} read by backend/settings.py is undocumented"
+            for name in settings_environment_variables(root)
+            if f"`{name}`" not in readme and f"{name}=" not in readme]
+
+
 def inventory_errors(root: Path) -> list[str]:
-    errors = []
     readme = (root / "README.md").read_text(encoding="utf-8")
-    for name in settings_environment_variables(root):
-        if f"`{name}`" not in readme and f"{name}=" not in readme:
-            errors.append(f"README.md: environment variable {name} read by backend/settings.py is undocumented")
+    errors = environment_errors(root, readme)
     listed = readme_tree_paths(readme)
     if not listed:
         return ["README.md: the 目錄結構 tree is missing"]

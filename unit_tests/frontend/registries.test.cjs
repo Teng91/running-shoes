@@ -144,6 +144,51 @@ test('SPEC-149 other scripts reach the transport only through the frozen appApi 
   }
 });
 
+test('SPEC-154 shared state helpers, the identity and the run log are frozen namespaces other scripts read', () => {
+  const plain = require('node:vm');
+  const context = plain.createContext({ window: new EventTarget(), localStorage: { getItem: () => null, setItem() {}, removeItem() {} },
+    registerFeatureReset() {}, atob, TextDecoder, Uint8Array, DOMException });
+  for (const file of ['app-state.js', 'app-session.js']) plain.runInContext(readText('frontend/' + file), context);
+  const read = code => plain.runInContext(code, context);
+  assert.equal(read('[appStorage, runRules, appCalendar].every(Object.isFrozen)'), true);
+  assert.equal(read('appStorage.readStoredValue === readStoredValue && runRules.plausibleRunPace === plausibleRunPace'), true);
+  assert.equal(read('appCalendar.localDateISO === localDateISO'), true);
+  read("startAuthSession('synthetic.e30.signature', 'Runner')");
+  assert.deepEqual([...read('[captureAuthSession().token, captureAuthSession().name]')], ['synthetic.e30.signature', 'Runner']);
+
+  // No other script uses a namespaced helper, the identity or the run log by its bare name.
+  const bare = names => new RegExp(String.raw`(?<![\w$.'"])(?:${names.join('|')})(?![\w$])(?!\s*:)`);
+  const stateNames = ['readStoredValue', 'writeStoredValue', 'removeStoredValue', 'isLocalStorageEvent', 'RUN_ACTIVITY_TYPES',
+    'RUN_TRAINING_ACTIVITY_TYPES', 'RUN_PACE_ACTIVITY_TYPES', 'RUN_ACTIVITY_LABELS', 'plausibleRunPace', 'runPaceRangeText',
+    'appCalendarDate', 'localDateISO', 'THEME_PREFERENCES', 'themePreference', 'currentTheme', 'selectedSpendingYear'];
+  const owners = { 'app-state.js': stateNames, 'app-session.js': ['authToken', 'currentUser'],
+    'app-runs.js': ['runController', 'selectedRunMonth', 'RUN_PAGE_SIZE', 'runShoe', 'allRunShoes', 'runPage'] };
+  // Theme state lives in the shell and the spending year in its feature, their only readers.
+  const homes = { THEME_PREFERENCES: 'app-core.js', themePreference: 'app-core.js', currentTheme: 'app-core.js',
+    selectedSpendingYear: 'app-spending.js' };
+  for (const [owner, names] of Object.entries(owners)) {
+    for (const file of scriptPaths.filter(path => !path.endsWith('/' + owner))) {
+      const used = names.filter(name => !file.endsWith('/' + homes[name]));
+      assert.doesNotMatch(withoutComments(file), bare(used), `${file} reads ${owner} by a bare name`);
+    }
+  }
+  assert.doesNotMatch(readText('frontend/app-state.js'), /themePreference|selectedSpendingYear/);
+
+  // The run log hands out a read-only page; shoe labels are shoe formatting.
+  const runs = vm.createContext({ registerFeatureReset() {}, registerPanel() {}, registerUiActions() {}, registerDialog() {},
+    registerResourceReader() {}, registerWorkspaceRuns() {}, registerWorkspaceEditor() {}, registerDataHooks() {} });
+  vm.runInContext(['selectedRunMonth', 'runShoe', 'allRunShoes', 'runPage'].map(extract).join('\n')
+    + `\nconst RUN_PAGE_SIZE = 200; const runController = { state: { rows: [{ id: 1 }], summary: null, offset: 0, hasMore: true, day: null } };
+    const runLog = Object.freeze({ RUN_PAGE_SIZE, selectedRunMonth, runPage, runShoe, allRunShoes });`, runs);
+  assert.match(readText('frontend/app-runs.js'), /const runLog = Object\.freeze\(\{ RUN_PAGE_SIZE, selectedRunMonth, runPage, runShoe, allRunShoes \}\);/);
+  const page = vm.runInContext('runLog.runPage()', runs);
+  assert.equal(Object.isFrozen(page), true);
+  assert.deepEqual(JSON.parse(JSON.stringify(page)), { rows: [{ id: 1 }], summary: null, offset: 0, hasMore: true, day: null });
+  assert.equal(vm.runInContext('runLog.runPage().hasMore = false; runController.state.hasMore', runs), true, 'insights cannot change the run log');
+  assert.match(readText('frontend/app-format.js'), /shoeCategories, shoeLabel,\n\}\);/);
+  assert.doesNotMatch(readText('frontend/app-lifecycle.js'), /function shoeLabel/);
+});
+
 test('SPEC-145 the settings modal runs the open and close hooks features register', () => {
   const calls = [];
   const modal = { classList: { add: () => calls.push('shown'), remove: () => calls.push('hidden') } };

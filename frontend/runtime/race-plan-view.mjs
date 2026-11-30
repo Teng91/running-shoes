@@ -149,14 +149,17 @@ function noteText(race, format) {
   return parts.join('');
 }
 
-// SPEC-153: after the race the plan stays as a record until the next race is set.
+// SPEC-153: after the race the plan stays as a record until the next race is set; SPEC-155: then
+// it moves to the finished races, where a kept race (`race.kept`) shows the same summary.
 function raceOverText(race, format) {
   const { plan } = race;
   if (!plan.race_over) return '';
   const partial = plan.weeks.filter(week => week.status === 'partial').length;
   const partly = partial ? `、部分完成 ${partial} 週` : '';
+  const next = race.kept ? ''
+    : '可以在下方「比賽紀錄」記下完賽時間；按「調整比賽」改成下一場，就會排新的課表，這場比賽和課表會留在比賽紀錄。';
   return `比賽已在 ${format.raceShortDate(race.goal.race_date)} 結束：課表從 ${format.raceShortDate(plan.start_date)} 開始共 ${plan.weeks_total} 週，`
-    + `達成 ${plan.weeks_done} 週${partly}。課表會保留到你設定下一場比賽；按「調整比賽」改成下一場，就會排新的課表。`;
+    + `達成 ${plan.weeks_done} 週${partly}。${next}`;
 }
 
 /**

@@ -482,6 +482,54 @@ class RaceGoalOut(BaseModel):
     plan_weeks: int | None
 
 
+class RaceResultCreate(BaseModel):
+    """SPEC-155: the official finish time of the goal race, from race day on."""
+    model_config = ConfigDict(extra="forbid")
+    expected_goal_version: int | None = Field(default=None, ge=0)
+    finish_seconds: RaceSeconds
+
+
+class RaceResultUpdate(BaseModel):
+    """SPEC-155: a kept race's official time; None clears it."""
+    model_config = ConfigDict(extra="forbid")
+    expected_version: int | None = Field(default=None, ge=0)
+    finish_seconds: RaceSeconds | None
+
+
+class RaceResultPlanSummary(BaseModel):
+    weeks_total: int
+    weeks_done: int
+    weeks_partial: int
+    weeks_missed: int
+
+
+class RaceResultOut(RaceGoalOut):
+    id: int
+    finish_seconds: int | None
+    finish_pace: int | None
+    target_gap_seconds: int | None
+    predicted_seconds: int | None
+    predicted_gap_seconds: int | None
+    plan: RaceResultPlanSummary
+
+
+class RaceDayRun(BaseModel):
+    km: float
+    seconds: int
+
+
+class CurrentRaceResult(BaseModel):
+    race_date: str
+    goal_version: int
+    recorded: RaceResultOut | None
+    race_day_run: RaceDayRun | None
+
+
+class RaceResultsOut(BaseModel):
+    current: CurrentRaceResult | None
+    races: list[RaceResultOut]
+
+
 # ── Run Log Schemas ────────────────────────────────────
 
 def _validate_run_pace(duration_seconds: int | None, km: float | None, activity_type: str | None) -> None:

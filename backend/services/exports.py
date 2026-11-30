@@ -15,6 +15,7 @@ from backend.backup_contract import (
     ARCHIVE_LIMITS,
     MAX_RUN_ALIASES,
     RACE_GOAL_FIELDS,
+    RACE_RESULT_FIELDS,
     ArchiveBudget,
     validate_export,
 )
@@ -66,12 +67,13 @@ def _account_export_snapshot(db: Session, user: models.User, *, now: datetime | 
         result: list[dict[str, Any]] = []
         query = db.query(model).filter_by(user_id=user.id)
         if model is models.AuditEvent:
-            # SPEC-128: the v6 archive carries history for these entities only.
+            # SPEC-128: the archive carries history for these entities only.
             query = query.filter(models.AuditEvent.entity.in_(ARCHIVED_HISTORY_ENTITIES))
         query = query.order_by(model.id).limit(limit + 1)
         for row in query.yield_per(100):
             if len(result) == limit:
-                label = {"shoes": "鞋款", "runs": "跑步", "monthly_mileages": "月跑量", "monthly_reports": "月報", "strava_imports": "匯入摘要", "history": "異動歷史"}[collection]
+                label = {"shoes": "鞋款", "runs": "跑步", "monthly_mileages": "月跑量", "monthly_reports": "月報", "strava_imports": "匯入摘要",
+                         "race_results": "比賽紀錄", "history": "異動歷史"}[collection]
                 action = "取消包含異動歷史後再下載" if collection == "history" else "使用管理員完整資料庫備份"
                 raise Invalid(f"{label}超過 JSON 備份 {limit:,} 筆上限，未產生下載檔。請{action}。")
             value = serialize(row)
@@ -85,7 +87,7 @@ def _account_export_snapshot(db: Session, user: models.User, *, now: datetime | 
     aliases = export_run_aliases(db, user.id, user.backup_id, MAX_RUN_ALIASES)
     payload = {
         "format": "running-shoes-account-backup",
-        "version": 6,
+        "version": 7,
         "source_id": user.backup_id,
         "exported_at": exported_at.isoformat(),
         "username": user.username,
@@ -94,6 +96,7 @@ def _account_export_snapshot(db: Session, user: models.User, *, now: datetime | 
         "monthly_mileages": rows(models.MonthlyMileage, "monthly_mileages", _serialize_month),
         "running_goal": _serialize_goal(goal),
         "race_goal": _serialize_race_goal(race_goal),
+        "race_results": rows(models.RaceResult, "race_results", _serialize_race_result),
         "monthly_reports": rows(models.MonthlyReport, "monthly_reports", _serialize_report),
         "strava_imports": rows(models.StravaImport, "strava_imports", _serialize_strava_import),
         "history": rows(models.AuditEvent, "history", _serialize_history) if include_history else [],
@@ -218,6 +221,11 @@ def _serialize_race_goal(goal: models.RaceGoal | None) -> dict[str, Any] | None:
     if goal is None:
         return None
     return {name: getattr(goal, name) for name in RACE_GOAL_FIELDS}
+
+
+def _serialize_race_result(row: models.RaceResult) -> dict[str, Any]:
+    """SPEC-155: a finished race without its row identity or write version."""
+    return {name: getattr(row, name) for name in RACE_RESULT_FIELDS}
 
 
 def _serialize_goal(goal: models.RunningGoal | None) -> dict[str, Any] | None:

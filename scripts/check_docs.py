@@ -125,7 +125,13 @@ def main() -> None:
     errors = document_errors(ROOT) + inventory_errors(ROOT) + api_reference_errors(ROOT)
     if errors:
         fail("\n" + "\n".join(errors))
+    require_harness_paths()
+    require_platform_neutral_runner()
+    require_documented_counts()
 
+
+def require_harness_paths() -> None:
+    """Every documented harness path exists and README names every public task."""
     required_paths = (
         "docs/specs/019-reliable-requests-and-release-gates.md",
         "docs/adr/0004-request-reliability-and-release-gates.md",
@@ -280,6 +286,9 @@ def main() -> None:
         if command not in README:
             fail(f"README does not mention public harness command: {command}")
 
+
+def require_platform_neutral_runner() -> None:
+    """The docs and CI name only the cross-platform Python task runner."""
     legacy_terms = ("task.ps1", "pwsh", "PowerShell")
     checked_text = "\n".join(
         path.read_text(encoding="utf-8")
@@ -295,6 +304,9 @@ def main() -> None:
         if term in checked_text:
             fail(f"deprecated platform-specific runner reference remains: {term}")
 
+
+def require_documented_counts() -> None:
+    """README's test, tool, layout and asset numbers match the repository."""
     documented_python, documented_frontend = documented_counts()
     actual_python = collected_pytest_count()
     actual_frontend = frontend_test_count()

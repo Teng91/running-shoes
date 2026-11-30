@@ -22,6 +22,7 @@ class ImportChanges:
     reports: dict[tuple[int, int], dict[str, Any]] = field(default_factory=dict)
     goal: dict[str, Any] = field(default_factory=dict)
     race_goal: dict[str, Any] = field(default_factory=dict)
+    race_results: dict[str, dict[str, Any]] = field(default_factory=dict)
     new_shoe_mileages: dict[int, float] = field(default_factory=dict)
 
 
@@ -37,6 +38,7 @@ class ImportTargets(Protocol):
     reports: dict[tuple[int, int], models.MonthlyReport]
     goal: models.RunningGoal | None
     race_goal: models.RaceGoal | None
+    race_results: dict[str, models.RaceResult]
     run_targets: dict[int, int | None]
 
     def existing(self, entity: str, key: str | int) -> int | None: ...
@@ -63,6 +65,11 @@ def build_changes(plan: ImportTargets, backup: AccountBackup) -> ImportChanges:
                                                   'yearly_km': round(goal.monthly_km * 12, 2)})
     if backup.race_goal and plan.race_goal:
         changes.race_goal = changed_fields(plan.race_goal, backup.race_goal.model_dump())
+    for race in backup.race_results:
+        if race.race_date in plan.race_results:
+            patch = changed_fields(plan.race_results[race.race_date], race.model_dump())
+            if patch:
+                changes.race_results[race.race_date] = patch
     for report_item in backup.monthly_reports:
         period = (report_item.year, report_item.month)
         if period in plan.reports:

@@ -282,7 +282,7 @@ def test_startup_drops_only_empty_legacy_tables():
         assert connection.execute(text("SELECT value FROM app_settings")).scalar_one() == "row"
         assert connection.execute(text(
             "SELECT value FROM schema_metadata WHERE key = 'schema_version'"
-        )).scalar_one() == "15"
+        )).scalar_one() == "16"
 
 
 def test_startup_adds_the_shoe_owner_index_to_older_databases():
@@ -353,7 +353,7 @@ def test_schema_thirteen_defaults_runs_to_road(tmp_path):
         shoe_before = connection.execute(text("SELECT mileage FROM shoes")).scalar()
     run_startup_migrations(engine, sessions)
     run_startup_migrations(engine, sessions)  # idempotent
-    assert schema_version(engine) == 15
+    assert schema_version(engine) == 16
     with engine.connect() as connection:
         assert connection.execute(text("SELECT DISTINCT activity_type FROM runs")).scalars().all() == ["road"]
         assert connection.execute(text("SELECT mileage FROM shoes")).scalar() == shoe_before == 16.5
@@ -382,6 +382,7 @@ def test_rollback_schema_thirteen_restores_hike_mileage(tmp_path):
     script = Path("scripts/rollback_schema_thirteen.sql").read_text(encoding="utf-8")
     connection = engine.raw_connection()
     try:
+        connection.executescript(Path("scripts/rollback_schema_sixteen.sql").read_text(encoding="utf-8"))
         connection.executescript(Path("scripts/rollback_schema_fifteen.sql").read_text(encoding="utf-8"))
         connection.executescript(Path("scripts/rollback_schema_fourteen.sql").read_text(encoding="utf-8"))
         connection.executescript(script)
@@ -399,7 +400,7 @@ def test_rollback_schema_thirteen_restores_hike_mileage(tmp_path):
         )).scalar() == 1
 
     run_startup_migrations(engine, sessions)
-    assert schema_version(engine) == 15
+    assert schema_version(engine) == 16
     assert (_month_km(engine, user_id, 10), _month_km(engine, user_id, 11)) == (10, 0)
     assert _month_km(engine, other_id, 10) == 3
     with engine.connect() as connection:
@@ -422,6 +423,7 @@ def test_rollback_schema_thirteen_restores_walk_mileage(tmp_path):
     assert _month_km(engine, user_id, 10) == 10
     connection = engine.raw_connection()
     try:
+        connection.executescript(Path("scripts/rollback_schema_sixteen.sql").read_text(encoding="utf-8"))
         connection.executescript(Path("scripts/rollback_schema_fifteen.sql").read_text(encoding="utf-8"))
         connection.executescript(Path("scripts/rollback_schema_fourteen.sql").read_text(encoding="utf-8"))
         connection.executescript(Path("scripts/rollback_schema_thirteen.sql").read_text(encoding="utf-8"))
@@ -442,7 +444,7 @@ def test_schema_fourteen_adds_plan_weeks_and_rolls_back_keeping_goals(tmp_path):
 
     engine, sessions = _file_engine(tmp_path, "rollback14.sqlite")
     run_startup_migrations(engine, sessions)
-    assert schema_version(engine) == 15
+    assert schema_version(engine) == 16
     user_id, _ = _account(sessions, "rollback14-owner")
     with engine.begin() as connection:
         connection.execute(text(
@@ -452,6 +454,7 @@ def test_schema_fourteen_adds_plan_weeks_and_rolls_back_keeping_goals(tmp_path):
     script = Path("scripts/rollback_schema_fourteen.sql").read_text(encoding="utf-8")
     connection = engine.raw_connection()
     try:
+        connection.executescript(Path("scripts/rollback_schema_sixteen.sql").read_text(encoding="utf-8"))
         connection.executescript(Path("scripts/rollback_schema_fifteen.sql").read_text(encoding="utf-8"))
         connection.executescript(script)
         with pytest.raises(Exception, match="CHECK constraint failed"):
@@ -461,7 +464,7 @@ def test_schema_fourteen_adds_plan_weeks_and_rolls_back_keeping_goals(tmp_path):
         connection.close()
     assert schema_version(engine) == 13
     run_startup_migrations(engine, sessions)
-    assert schema_version(engine) == 15
+    assert schema_version(engine) == 16
     with engine.connect() as connection:
         assert connection.execute(text("SELECT plan_weeks FROM race_goals WHERE user_id = :u"), {"u": user_id}).scalar() == 10
     engine.dispose()
@@ -487,7 +490,7 @@ def test_schema_fifteen_starts_accounts_in_taipei_and_rolls_back_keeping_their_z
         connection.exec_driver_sql("ALTER TABLE users DROP COLUMN timezone")
         connection.exec_driver_sql("UPDATE schema_metadata SET value = '14' WHERE key = 'schema_version'")
     run_startup_migrations(engine, sessions)
-    assert schema_version(engine) == 15
+    assert schema_version(engine) == 16
     assert (_account_zone(engine, user_id), _account_zone(engine, other_id)) == ("Asia/Taipei", "Asia/Taipei")
 
     with engine.begin() as connection:
@@ -495,6 +498,7 @@ def test_schema_fifteen_starts_accounts_in_taipei_and_rolls_back_keeping_their_z
     script = Path("scripts/rollback_schema_fifteen.sql").read_text(encoding="utf-8")
     connection = engine.raw_connection()
     try:
+        connection.executescript(Path("scripts/rollback_schema_sixteen.sql").read_text(encoding="utf-8"))
         connection.executescript(script)
         with pytest.raises(Exception, match="CHECK constraint failed"):
             connection.executescript(script)
@@ -510,7 +514,51 @@ def test_schema_fifteen_starts_accounts_in_taipei_and_rolls_back_keeping_their_z
         ))
         new_id = connection.execute(text("SELECT id FROM users WHERE username = 'schema14-new'")).scalar()
     run_startup_migrations(engine, sessions)
-    assert schema_version(engine) == 15
+    assert schema_version(engine) == 16
     assert _account_zone(engine, user_id) == "Asia/Tokyo", "the upgrade reuses the saved zone"
     assert (_account_zone(engine, other_id), _account_zone(engine, new_id)) == ("Asia/Taipei", "Asia/Taipei")
+    engine.dispose()
+
+
+def test_schema_sixteen_adds_finished_races_and_rolls_back_dropping_them(tmp_path):
+    """SPEC-155 AC-8: a schema-15 database gains race_results; the rollback drops it with its history."""
+    from pathlib import Path
+
+    from backend.migrations import schema_version
+    from backend.models import RaceGoal, RaceResult
+
+    engine, sessions = _file_engine(tmp_path, "rollback16.sqlite")
+    run_startup_migrations(engine, sessions)
+    user_id, _ = _account(sessions, "rollback16-owner")
+    race = {"race_name": "", "race_date": "2026-03-29", "distance_km": 21.0975, "target_seconds": 7200,
+            "reference_distance_km": None, "reference_seconds": None, "reference_temperature_c": None, "plan_weeks": 4}
+    with sessions() as db:
+        db.add(RaceGoal(user_id=user_id, version=1, **race))
+        db.add(RaceResult(user_id=user_id, version=1, finish_seconds=7100, **race))
+        db.commit()
+    with engine.begin() as connection:
+        assert connection.execute(text("SELECT count(*) FROM audit_events WHERE entity = 'race_results'")).scalar() == 1
+
+    script = Path("scripts/rollback_schema_sixteen.sql").read_text(encoding="utf-8")
+    connection = engine.raw_connection()
+    try:
+        connection.executescript(script)
+        with pytest.raises(Exception, match="CHECK constraint failed"):
+            connection.executescript(script)
+        connection.rollback()
+    finally:
+        connection.close()
+    assert schema_version(engine) == 15
+    with engine.begin() as connection:
+        tables = {row[0] for row in connection.execute(text("SELECT name FROM sqlite_master WHERE type = 'table'"))}
+        assert "race_results" not in tables and "race_goals" in tables
+        assert connection.execute(text("SELECT count(*) FROM audit_events WHERE entity = 'race_results'")).scalar() == 0
+        assert connection.execute(text("SELECT count(*) FROM race_goals")).scalar() == 1, "the goal stays"
+
+    run_startup_migrations(engine, sessions)
+    assert schema_version(engine) == 16
+    with sessions() as db:
+        assert db.query(RaceResult).count() == 0
+        db.add(RaceResult(user_id=user_id, version=1, **race))
+        db.commit()
     engine.dispose()

@@ -1,8 +1,8 @@
 // Signed-in session identity shared by every script (SPEC-108). The token and user name start
 // from storage; every sign-in and sign-out advances the generation, so work captured under one
 // session can tell it no longer owns the screen. Sign-in itself lives in app-auth.js.
-let authToken = readStoredValue('token');
-let currentUser = readStoredValue('username');
+let authToken = appStorage.readStoredValue('token');
+let currentUser = appStorage.readStoredValue('username');
 let authGeneration = 0;
 
 // SPEC-129: the token's claims. `sub` is the account name as the server spells it (names
@@ -20,10 +20,13 @@ function authTokenClaims(token) {
   }
 }
 
+// SPEC-154: the only way other scripts read the identity: `token` for a request header,
+// `name` (the server spelling) for display, `account` for local data. authToken and
+// currentUser stay private to this file.
 function captureAuthSession() {
   const claims = authTokenClaims(authToken);
   return {
-    generation: authGeneration, token: authToken,
+    generation: authGeneration, token: authToken, name: currentUser,
     account: typeof claims.aid === 'string' ? claims.aid : null,
     expiresAt: Number.isFinite(claims.exp) ? claims.exp * 1000 : null,
   };
@@ -53,8 +56,8 @@ function startAuthSession(token, username, { renewal = false } = {}) {
   }
   authToken = token;
   currentUser = typeof claims.sub === 'string' && claims.sub ? claims.sub : username;
-  writeStoredValue('token', token);
-  writeStoredValue('username', currentUser);
+  appStorage.writeStoredValue('token', token);
+  appStorage.writeStoredValue('username', currentUser);
   return true;
 }
 
@@ -67,8 +70,8 @@ function endAuthSession(beforeForget, { persist = true } = {}) {
   authToken = null;
   currentUser = null;
   if (persist) {
-    removeStoredValue('token');
-    removeStoredValue('username');
+    appStorage.removeStoredValue('token');
+    appStorage.removeStoredValue('username');
   }
 }
 

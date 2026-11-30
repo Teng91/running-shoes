@@ -7,15 +7,8 @@ let racePrepRequestId = 0;
 let personalBestsRequestId = 0;
 const PACE_CHART_KEYS = ['paceTrend', 'raceLong', 'raceIntensity'];
 const PACE_DAY_MS = 86400000;
-const RACE_ZONE_COLORS = { easy: ['--chart-2', '#2fd8f0'], steady: ['--chart-line', '#ffd23f'], race: ['--chart-1', '#c8ff3c'], fast: ['--chart-warn', '#ff8a1f'] };
 
 registerFeatureReset('race-prep', () => { racePrepRequestId++; personalBestsRequestId++; });
-
-function paceClock(seconds) {
-  if (!Number.isFinite(seconds) || seconds <= 0) return '—';
-  const total = Math.round(seconds);
-  return `${Math.floor(total / 60)}:${String(total % 60).padStart(2, '0')}`;
-}
 
 function paceDayNumber(iso) {
   const [year, month, day] = String(iso).split('-').map(Number);
@@ -27,17 +20,6 @@ function paceDayLabel(dayNumber) {
   return `${value.getUTCFullYear()}/${value.getUTCMonth() + 1}`;
 }
 
-function zoneColor(key) {
-  const [token, fallback] = RACE_ZONE_COLORS[key] || ['--chart-muted', '#6b7684'];
-  return getThemeColor(token, fallback);
-}
-
-function zoneRangeText(zone) {
-  if (zone.min_pace == null) return `${paceClock(zone.max_pace)} 以內`;
-  if (zone.max_pace == null) return `${paceClock(zone.min_pace)} 以上`;
-  return `${paceClock(zone.min_pace)}–${paceClock(zone.max_pace)}`;
-}
-
 function destroyPaceCharts() {
   PACE_CHART_KEYS.forEach(key => {
     if (chartInstances[key]) { chartInstances[key].destroy(); delete chartInstances[key]; }
@@ -45,7 +27,7 @@ function destroyPaceCharts() {
 }
 
 function paceAxis(textColor, gridColor, extra = {}) {
-  return { reverse: true, grid: { color: gridColor }, ticks: { color: textColor, callback: value => paceClock(value) }, ...extra };
+  return { reverse: true, grid: { color: gridColor }, ticks: { color: textColor, callback: value => raceFormat.paceClock(value) }, ...extra };
 }
 
 async function readAnalytics(name, path, check) {
@@ -145,7 +127,7 @@ function personalBestCard(distance) {
     + `<span>${esc(personalBestRun(entry))}</span></li>`).join('');
   return `<div class="review-card pb-card"><div class="review-label">${esc(distance.label)}</div>`
     + `<div class="review-value">${esc(raceFormat.raceClock(best.seconds))}</div>`
-    + `<div class="review-sub">${esc(paceClock(best.pace))} /km · ${esc(personalBestRun(best))}<br>${esc(best.shoe)}</div>`
+    + `<div class="review-sub">${esc(raceFormat.paceClock(best.pace))} /km · ${esc(personalBestRun(best))}<br>${esc(best.shoe)}</div>`
     + (rest ? `<ol class="pb-others">${rest}</ol>` : '')
     + `<button type="button" class="btn btn-sm btn-edit pb-use" data-click="use-personal-best" data-km="${esc(String(distance.distance_km))}"`
     + ` data-seconds="${esc(String(best.seconds))}" data-label="${esc(distance.label)}">設為比賽參考成績</button></div>`;
@@ -163,7 +145,7 @@ function renderRaceCards(race) {
   const countdown = days > 0 ? `${days} 天` : days === 0 ? '今天' : '已結束';
   const cards = [
     reviewCard('倒數', esc(countdown), `${esc(raceFormat.raceShortDate(goal.race_date))} · ${esc(raceFormat.raceDistanceName(goal.distance_km))}`),
-    reviewCard('目標配速', `${esc(paceClock(race.goal_pace))} <small>/km</small>`, `目標 ${esc(raceFormat.raceClock(goal.target_seconds))}`),
+    reviewCard('目標配速', `${esc(raceFormat.paceClock(race.goal_pace))} <small>/km</small>`, `目標 ${esc(raceFormat.raceClock(goal.target_seconds))}`),
   ];
   const prediction = race.prediction;
   if (prediction) {
@@ -207,7 +189,7 @@ async function renderRacePlan(race, requestId) {
   if (!racePlanModule && !await racePlanModuleLoading) racePlanModuleLoading = loadRacePlanModule();
   if (!racePlanModule && !await racePlanModuleLoading) throw new Error('課表模組載入失敗');
   if (requestId !== racePrepRequestId) return;
-  const view = racePlanModule.racePlanView(race, { esc, paceClock, zoneColor, zoneRangeText, raceShortDate: raceFormat.raceShortDate, raceDistanceName: raceFormat.raceDistanceName });
+  const view = racePlanModule.racePlanView(race, raceFormat.racePlanFormat());
   section.hidden = false;
   table.innerHTML = view.rows;
   document.getElementById('race-plan-note').textContent = view.note;
@@ -274,8 +256,8 @@ function renderRaceIntensityChart(race, colors) {
   chartInstances.raceIntensity = new Chart(document.getElementById('chart-race-intensity'), {
     type: 'bar',
     data: {
-      labels: zones.map(zone => [zone.label, zoneRangeText(bounds[zone.key])]),
-      datasets: [{ label: '時間占比', data: zones.map(zone => zone.share), backgroundColor: zones.map(zone => zoneColor(zone.key)), borderRadius: 4 }],
+      labels: zones.map(zone => [zone.label, raceFormat.zoneRangeText(bounds[zone.key])]),
+      datasets: [{ label: '時間占比', data: zones.map(zone => zone.share), backgroundColor: zones.map(zone => raceFormat.zoneColor(zone.key)), borderRadius: 4 }],
     },
     options: {
       indexAxis: 'y',
@@ -283,7 +265,7 @@ function renderRaceIntensityChart(race, colors) {
       plugins: {
         legend: { display: false },
         tooltip: { callbacks: {
-          title: items => `${zones[items[0].dataIndex].label}（${zoneRangeText(bounds[zones[items[0].dataIndex].key])} /km）`,
+          title: items => `${zones[items[0].dataIndex].label}（${raceFormat.zoneRangeText(bounds[zones[items[0].dataIndex].key])} /km）`,
           label: ctx => {
             const zone = zones[ctx.dataIndex];
             return `${zone.share}% 的時間 · ${zone.runs} 次 · ${Number(zone.km).toFixed(1)} km`;
@@ -318,14 +300,14 @@ function renderPaceTrendChart(analysis, colors) {
   const zoned = analysis.zones.length > 0;
   const datasets = [
     { label: '單次配速', data: runs.map(run => ({ x: paceDayNumber(run.date), y: run.pace })),
-      backgroundColor: zoned ? runs.map(run => zoneColor(run.zone)) : colors.soft,
-      borderColor: zoned ? runs.map(run => zoneColor(run.zone)) : colors.soft, pointRadius: 2.5, pointHoverRadius: 5, order: 2 },
+      backgroundColor: zoned ? runs.map(run => raceFormat.zoneColor(run.zone)) : colors.soft,
+      borderColor: zoned ? runs.map(run => raceFormat.zoneColor(run.zone)) : colors.soft, pointRadius: 2.5, pointHoverRadius: 5, order: 2 },
     { label: '近 30 天平均', type: 'line', data: analysis.rolling.map(point => ({ x: paceDayNumber(point.date), y: point.pace })),
       borderColor: colors.secondary, backgroundColor: colors.secondary, borderWidth: 2, pointRadius: 0, tension: .3, order: 1 },
   ];
   if (analysis.goal_pace && runs.length) {
     const ends = [paceDayNumber(runs[0].date), paceDayNumber(runs[runs.length - 1].date)];
-    datasets.push({ label: `目標配速 ${paceClock(analysis.goal_pace)}`, type: 'line', data: ends.map(x => ({ x, y: analysis.goal_pace })),
+    datasets.push({ label: `目標配速 ${raceFormat.paceClock(analysis.goal_pace)}`, type: 'line', data: ends.map(x => ({ x, y: analysis.goal_pace })),
       borderColor: colors.warn, borderWidth: 2, borderDash: [6, 4], pointRadius: 0, order: 0 });
   }
   const zoneLabels = Object.fromEntries(analysis.zones.map(zone => [zone.key, zone.label]));
@@ -364,7 +346,7 @@ function paceTrendText(analysis) {
     const change = summary.first_90_days_pace - summary.recent_90_days_pace;
     const [year, month, day] = summary.first_date.split('-');
     const direction = change > 0 ? `快了 ${change} 秒/km` : change < 0 ? `慢了 ${-change} 秒/km` : '持平';
-    parts.push(`最早 90 天（${year}/${Number(month)}/${Number(day)} 起）平均 ${paceClock(summary.first_90_days_pace)}，最近 90 天 ${paceClock(summary.recent_90_days_pace)}，${direction}。`);
+    parts.push(`最早 90 天（${year}/${Number(month)}/${Number(day)} 起）平均 ${raceFormat.paceClock(summary.first_90_days_pace)}，最近 90 天 ${raceFormat.paceClock(summary.recent_90_days_pace)}，${direction}。`);
   }
   parts.push(analysis.zones.length
     ? '點的顏色是強度（青色輕鬆、黃色穩定、黃綠色比賽配速、橘色更快），虛線是目標配速；平均線會受課表組合影響，輕鬆跑變多時平均會變慢。'

@@ -119,7 +119,7 @@ test('SPEC-087 a browser that blocks site storage still starts and keeps the log
   }
   context.resetFeatureLifecycles = () => {};
   const state = names => nodeVm.runInContext(`JSON.stringify([${names}])`, context);
-  assert.equal(state('authToken, currentUser, themePreference'), '[null,null,"system"]');
+  assert.equal(state("authToken, currentUser, appStorage.readStoredValue('theme')"), '[null,null,null]');
   context.setAuth('synthetic-token', 'synthetic-user');
   assert.equal(state('authToken, currentUser'), '["synthetic-token","synthetic-user"]', 'the login lives in memory');
   context.clearAuth();

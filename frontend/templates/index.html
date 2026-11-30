@@ -376,7 +376,7 @@ window.__appBootLegacyPoll = window.setInterval(function () {
         <li data-onboarding-step="goal">
           <span class="onboarding-check" aria-hidden="true">3</span>
           <div class="onboarding-text"><strong>設定月目標</strong><p>每月想跑多少公里，「訓練分析」頁會顯示進度。</p></div>
-          <div class="onboarding-actions"><button type="button" class="btn btn-sm btn-primary" data-click="onboarding-set-goal">設定目標</button></div>
+          <div class="onboarding-actions"><button type="button" class="btn btn-sm btn-primary" data-click="open-goal-settings">設定目標</button></div>
         </li>
       </ol>
     </section>
@@ -589,6 +589,52 @@ window.__appBootLegacyPoll = window.setInterval(function () {
             </thead>
             <tbody id="race-plan-table"></tbody>
           </table>
+        </div>
+      </div>
+      <div class="chart-box race-history" id="race-history" hidden>
+        <div class="chart-title-row"><h3>比賽紀錄</h3></div>
+        <p class="chart-note">比賽日過後，換成下一場目標或刪除目標時，這場比賽和它的課表會留在這裡。記下正式完賽時間後，會和當時的目標與預估比較；課表依實際跑步重算，比賽後的跑步不影響。</p>
+        <div class="table-wrap" tabindex="0" role="region" aria-label="可左右滑動的比賽紀錄">
+          <table class="race-plan-table race-history-table">
+            <thead>
+              <tr>
+                <th>日期</th><th>比賽</th><th class="numeric">目標</th><th class="numeric">完賽</th>
+                <th class="numeric">與目標</th><th class="numeric">與預估</th><th>課表</th><th>操作</th>
+              </tr>
+            </thead>
+            <tbody id="race-history-table"></tbody>
+          </table>
+        </div>
+        <form class="goal-settings race-result-form" id="race-result-form" hidden novalidate data-submit="save-race-result">
+          <div class="form-group">
+            <label for="race-result-time" id="race-result-label">完賽時間（正式成績）</label>
+            <input id="race-result-time" type="text" inputmode="numeric" placeholder="15830 → 1:58:30" data-input="duration-digits" aria-describedby="race-result-hint">
+            <span class="goal-field-hint" id="race-result-hint"></span>
+          </div>
+          <div class="goal-settings-actions">
+            <button type="button" class="btn btn-edit" id="use-race-day-run" data-click="use-race-day-run" hidden>用當天的跑步時間</button>
+            <button type="button" class="btn btn-edit" data-click="race-result-form" data-open="false">取消</button>
+            <button type="submit" class="btn btn-primary" id="save-race-result-btn">儲存</button>
+          </div>
+        </form>
+        <p class="goal-settings-status" id="race-result-status" role="status"></p>
+        <div class="race-history-plan" id="race-history-plan" hidden>
+          <div class="chart-title-row">
+            <h4 id="race-history-plan-title"></h4>
+            <button type="button" class="btn btn-sm btn-edit" data-click="close-race-history-plan">收起課表</button>
+          </div>
+          <p class="chart-note" id="race-history-plan-note"></p>
+          <div class="table-wrap" tabindex="0" role="region" aria-label="可左右滑動的比賽課表">
+            <table class="race-plan-table">
+              <thead>
+                <tr>
+                  <th>週次</th><th>週一</th><th>階段</th>
+                  <th class="numeric">建議週跑量</th><th class="numeric">最長一次</th><th>建議怎麼跑</th><th class="numeric">實際跑量</th><th>強度（實際／建議）</th><th>狀態</th>
+                </tr>
+              </thead>
+              <tbody id="race-history-plan-table"></tbody>
+            </table>
+          </div>
         </div>
       </div>
       <div class="charts">

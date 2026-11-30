@@ -21,7 +21,7 @@ function formatGoalKm(value, digits = 1) {
 
 // Years with history, the saved start year and next year; a draft year is always kept selectable.
 function goalStartYearOptions(selected) {
-  const current = appCalendarDate().year;
+  const current = appCalendar.appCalendarDate().year;
   const known = [...coreData.monthlyMileages.map(item => item.year), coreData.runningGoal.start_year, current, Number(selected || NaN)]
     .filter(year => Number.isInteger(year) && year >= 1900 && year <= 2100);
   const first = Math.min(...known), last = Math.max(current + 1, ...known);
@@ -80,13 +80,13 @@ function renderGoalProgress() {
   const target = document.getElementById('goal-overview');
   if (!target) return;
   prepareGoalForm();
-  loadGoalProgress(selectedYear || appCalendarDate().year);
+  loadGoalProgress(selectedYear || appCalendar.appCalendarDate().year);
 }
 
 async function loadGoalProgress(year) {
   const session = captureAuthSession();
   const requestId = ++goalProgressRequestId;
-  const key = `${session.generation}|${coreData.runningGoal.version}|${localDateISO()}|${year}`;
+  const key = `${session.generation}|${coreData.runningGoal.version}|${appCalendar.localDateISO()}|${year}`;
   const target = document.getElementById('goal-overview');
   target.innerHTML = '<div class="goal-card"><div class="card-sub">目標進度載入中…</div></div>';
   try {
@@ -241,6 +241,8 @@ registerWorkspaceForm('goal', ['goal-start-year', 'goal-monthly-km'], {
 registerUiActions({
   click: {
     'goal-settings': element => toggleGoalSettings(element.dataset.open === 'true'),
+    // SPEC-154: the getting-started card's 設定目標 opens the settings on the analysis tab.
+    'open-goal-settings': () => { switchTab('monthly'); toggleGoalSettings(true); },
     'render-goal-progress': () => renderGoalProgress(),
   },
   input: {

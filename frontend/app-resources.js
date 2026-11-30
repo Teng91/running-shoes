@@ -25,7 +25,7 @@ function useCoreDataStore(store) {
 // exactly the fields runtime/core-data.mjs returns for it.
 function applyCoreResource(resource, value) {
   // Only monthly history chooses the shown year.
-  const options = resource === 'monthly' ? { selectedYear, currentYear: appCalendarDate().year } : {};
+  const options = resource === 'monthly' ? { selectedYear, currentYear: appCalendar.appCalendarDate().year } : {};
   const patch = coreDataStore.apply(resource, value, options);
   if ('selectedYear' in patch) selectedYear = patch.selectedYear;
   return patch;
@@ -44,7 +44,7 @@ function registerResourceCache(name, onInvalidate) {
 function registerResourceCaches() {
   for (const [name, onInvalidate] of resourceCacheHooks) resourceStore.registerCache(name, onInvalidate);
   resourceStore.registerCache('annual', () => {
-    resourceStore.invalidate(['annual-summary', 'training-trends', 'shoe-timeline', 'pace-analysis', 'race-readiness', 'run-totals']);
+    resourceStore.invalidate(['annual-summary', 'training-trends', 'shoe-timeline', 'pace-analysis', 'race-readiness', 'race-results', 'run-totals']);
   });
   resourceStore.registerCache('dashboard', () => {
     dashboardAnalyticsRequest++;
