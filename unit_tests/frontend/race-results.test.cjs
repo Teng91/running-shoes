@@ -1,5 +1,5 @@
 // SPEC-155: finished races keep their result and plan; the frontend only lays out backend values.
-const { test, assert, vm, readText, htmlSource } = require('./helpers.cjs');
+const { test, assert, vm, readText, htmlSource, extract } = require('./helpers.cjs');
 
 const esc = value => String(value).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 
@@ -122,4 +122,14 @@ test('SPEC-155 a kept race shows its plan with the goal plan layout and can be d
   assert.deepEqual(calls.deletes, ['/race-results/5?expected_version=2']);
   assert.match(nodes['race-result-status'].textContent, /異動歷史復原/);
   assert.deepEqual([calls.invalidated, calls.refreshed], [['race-results'], ['race']]);
+});
+
+test('SPEC-155 a backup preview names the finished races it adds or updates', () => {
+  const context = vm.createContext({});
+  vm.runInContext(extract('restoreRaceResultsText'), context);
+  assert.deepEqual([0, undefined, 2].map(count => context.restoreRaceResultsText(count)), ['', '', '、2 場比賽紀錄']);
+  const source = readText('frontend/app-account-restore.js');
+  for (const field of ['new_race_results', 'updated_race_results', 'unchanged_race_results']) {
+    assert.ok(source.includes(`restoreRaceResultsText(summary.${field})`), field);
+  }
 });

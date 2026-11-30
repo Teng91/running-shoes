@@ -40,7 +40,7 @@
   - `PUT`／`DELETE /api/race-results/{result_id}`；
   - `GET /api/race-results/{result_id}/plan`（和 `GET /api/analytics/race` 一樣的 `goal`、`zones`、`plan`）。
 - 稽核與復原：`race_results` 加入 `audit_schema.AUDITED`；刪除可從異動歷史復原，那天已經又有紀錄時拒絕；事件不放進備份（和目標賽事一樣）。
-- 備份 v7：`race_results` 陣列（不含 id 與 version），v6 以前的備份不能帶；還原以比賽日期對應，合併只新增，更新模式覆寫欄位，並受 200 場上限限制。
+- 備份 v7：`race_results` 陣列（不含 id 與 version），v6 以前的備份不能帶；還原以比賽日期對應，合併只新增，更新模式覆寫欄位，並受 200 場上限限制；還原預覽有比賽紀錄時列出新增、更新與相同的場數。
 - 前端：
   - 新的 `app-race-results.js` 畫出「比賽紀錄」表格、完賽時間表單（比賽當天的跑步可一鍵帶入）與已保存比賽的課表；
   - 課表沿用 `runtime/race-plan-view.mjs`，已保存的比賽（`kept`）不顯示「調整比賽」的建議；
@@ -68,7 +68,7 @@
 - [x] AC-4：Given 一場已保存的比賽，When 依版本修改、清除完賽時間、刪除並從異動歷史復原，Then 版本不符回 409、別的帳號回 404，刪除的紀錄回來；那天又被保存過時復原回 409。
 - [x] AC-5：Given 200 場比賽紀錄，When 記錄新的比賽或替換比賽日已過的目標，Then 記錄被拒絕、替換時不再保存，既有紀錄不會被刪。
 - [x] AC-6：Given 已保存的比賽，When AI 教練讀 `race_training_plan`（有或沒有目標賽事），Then 回傳相同的 `finished_races`，不含參考成績欄位。
-- [x] AC-7：Given 帶有比賽紀錄的帳號，When 匯出並合併或更新還原到另一個帳號，Then 備份是 v7、不含 id 與版本，合併只新增、更新才覆寫；v6 備份、重複日期、不合理配速或多餘欄位會被拒絕。
+- [x] AC-7：Given 帶有比賽紀錄的帳號，When 匯出並合併或更新還原到另一個帳號，Then 備份是 v7、不含 id 與版本，合併只新增、更新才覆寫，還原預覽列出新增、更新或相同的比賽紀錄數；v6 備份、重複日期、不合理配速或多餘欄位會被拒絕。
 - [x] AC-8：Given schema 16 的資料庫，When 執行 `rollback_schema_sixteen.sql` 再升級，Then 回到 15 時 `race_results` 與它的異動事件被移除、目標賽事保留，腳本不能重複執行，再升級後資料表重新建立。
 - [x] AC-9：Given 比賽紀錄資料，When 顯示比賽紀錄、記錄或修改成績、看課表與刪除，Then 表格列出差距與課表達成，目前目標用 `expected_goal_version`、已保存的比賽用 `expected_version`，課表沿用同一個排版且不顯示下一場的建議。
 
@@ -82,6 +82,6 @@
 | AC-4 | `unit_tests/test_race_results.py::test_a_kept_race_can_be_corrected_deleted_and_recovered_from_history` |
 | AC-5 | `unit_tests/test_race_results.py::test_the_history_keeps_at_most_two_hundred_races` |
 | AC-6 | `unit_tests/test_race_results.py::test_the_race_plan_tool_lists_finished_races_with_and_without_a_goal` |
-| AC-7 | `unit_tests/test_account_restore.py::test_backup_v7_round_trips_finished_races`、`unit_tests/test_account_restore.py::test_only_v7_archives_carry_valid_finished_races` |
+| AC-7 | `unit_tests/test_account_restore.py::test_backup_v7_round_trips_finished_races`、`unit_tests/test_account_restore.py::test_only_v7_archives_carry_valid_finished_races`、`unit_tests/frontend/race-results.test.cjs::SPEC-155 a backup preview names the finished races it adds or updates` |
 | AC-8 | `unit_tests/test_migrations.py::test_schema_sixteen_adds_finished_races_and_rolls_back_dropping_them` |
 | AC-9 | `unit_tests/frontend/race-results.test.cjs::SPEC-155 finished races list their gaps and plan completion, with the goal race waiting to be recorded`、`unit_tests/frontend/race-results.test.cjs::SPEC-155 recording sends the goal version, a correction the race version, and the race-day run fills the time`、`unit_tests/frontend/race-results.test.cjs::SPEC-155 a kept race shows its plan with the goal plan layout and can be deleted` |
