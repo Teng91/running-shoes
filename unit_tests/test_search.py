@@ -228,3 +228,17 @@ def test_web_search_handles_missing_ddgs_package(monkeypatch):
     out = json.loads(search_tool.web_search("跑鞋"))
     assert out["status"] == "dependency_missing"
     assert out["error"] == "ddgs package is not installed"
+
+
+@pytest.mark.parametrize(("domain", "expected"), [
+    ("x.com", "community_or_marketplace"),
+    ("m.facebook.com", "community_or_marketplace"),
+    ("shopee.tw", "community_or_marketplace"),
+    ("amazon.co.jp", "community_or_marketplace"),
+    ("dropbox.com", "other"),
+    ("netflix.com", "other"),
+    ("notamazon.com", "other"),
+    ("ebay-guide.com", "other"),
+])
+def test_low_priority_sources_match_whole_domain_labels(domain, expected):
+    assert search_tool._source_type(domain) == expected

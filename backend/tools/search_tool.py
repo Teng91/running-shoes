@@ -45,9 +45,10 @@ _REVIEW_DOMAINS = (
     "runningwarehouse.com",
 )
 _LOW_PRIORITY_DOMAINS = (
-    "vk.ru", "facebook.com", "instagram.com", "tiktok.com", "x.com",
-    "reddit.com", "shopee.", "amazon.", "ebay.",
+    "vk.ru", "facebook.com", "instagram.com", "tiktok.com", "x.com", "reddit.com",
 )
+# Marketplaces with a site per country (shopee.tw, amazon.co.jp): matched by their first label.
+_MARKETPLACE_LABELS = ("shopee", "amazon", "ebay")
 _PRICE_TERMS = ("price", "taiwan", "市價", "售價", "價格", "定價", "優惠", "折扣")
 
 # All failure messages (missing package, network error, no results) start with a
@@ -130,7 +131,10 @@ def _source_type(domain: str) -> str:
         return "official"
     if any(domain == item or domain.endswith("." + item) for item in _REVIEW_DOMAINS):
         return "review"
-    if any(item in domain for item in _LOW_PRIORITY_DOMAINS):
+    # Whole labels only: "x.com" must not match dropbox.com or netflix.com.
+    labels = domain.split(".")
+    if (any(domain == item or domain.endswith("." + item) for item in _LOW_PRIORITY_DOMAINS)
+            or any(label in _MARKETPLACE_LABELS for label in labels[:-1])):
         return "community_or_marketplace"
     return "other"
 

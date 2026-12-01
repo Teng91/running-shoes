@@ -2,6 +2,9 @@
 
 ## [Unreleased]
 
+### Fixed
+- AI 上網搜尋排序時，社群與購物網站改以完整網域比對：`dropbox.com`、`netflix.com` 這類網址不再因為含有 `x.com` 而被排到後面。
+
 ## [5.6.2] - 2026-12-01
 
 ### Fixed
