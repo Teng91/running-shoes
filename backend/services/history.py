@@ -6,12 +6,11 @@ from typing import Any
 from sqlalchemy.orm import Session
 
 from backend import models
-from backend.backup_contract import RACE_GOAL_FIELDS
-from backend.read_models.race_results import GOAL_FIELDS
 from backend.run_metrics import DEFAULT_ACTIVITY_TYPE
 from backend.services.errors import Conflict, Invalid, NotFound
 from backend.services.identifiers import allocate_id
 from backend.services.mileage import apply_run_mileage_deltas
+from backend.services.race_results import ensure_room
 from backend.services.run_identity import relink_recovered_run
 from backend.services.transactions import write_transaction
 from backend.settings import Settings
@@ -118,18 +117,20 @@ def _restore_race_goal(db: Session, user_id: int, event: models.AuditEvent, data
     if db.query(models.RaceGoal.id).filter_by(user_id=user_id).first() is not None:
         raise Conflict("已經有新的目標賽事，請先刪除或直接修改")
     row = models.RaceGoal(user_id=user_id, version=data["version"] + 1,
-                          **{name: data.get(name) for name in RACE_GOAL_FIELDS})
+                          **{name: data.get(name) for name in models.RACE_GOAL_COLUMNS})
     db.add(row)
     db.flush()
     return row
 
 
 def _restore_race_result(db: Session, user_id: int, event: models.AuditEvent, data: dict, config: Settings) -> Any:
-    """SPEC-155: a deleted finished race comes back, unless that race day was kept again since."""
+    """SPEC-155: a deleted finished race comes back, unless that race day was kept again since
+    or the history is full (SPEC-157)."""
     if db.query(models.RaceResult.id).filter_by(user_id=user_id, race_date=data.get("race_date")).first() is not None:
         raise Conflict("這天的比賽已經有紀錄")
+    ensure_room(db, user_id)
     row = models.RaceResult(user_id=user_id, version=data["version"] + 1, finish_seconds=data.get("finish_seconds"),
-                            **{name: data.get(name) for name in GOAL_FIELDS})
+                            **{name: data.get(name) for name in models.RACE_GOAL_COLUMNS})
     db.add(row)
     db.flush()
     return row

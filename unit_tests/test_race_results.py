@@ -227,3 +227,55 @@ def test_the_race_plan_tool_lists_finished_races_with_and_without_a_goal(db):
     db.commit()
     with_goal = json.loads(db_tools.race_training_plan(db, user.id))
     assert with_goal["plan"] is not None and with_goal["finished_races"] == without_goal["finished_races"]
+
+
+def test_a_race_is_kept_on_race_day_and_follows_edits_of_its_goal(client, db):
+    """SPEC-157 AC-1, AC-2: race day counts for keeping, and the recorded race follows the goal's edits."""
+    user, _ = owner(db, "result-race-day")
+    today = local_today()
+    goal = save_goal(client, user, today)
+    race = client.post("/api/race-results", headers=headers(user), json={"finish_seconds": 7100}).json()
+    assert race["version"] == 1
+
+    goal = save_goal(client, user, today, race_name="改名半馬", target_seconds=7000, expected_version=goal["version"])
+    listed = client.get("/api/race-results", headers=headers(user)).json()["races"]
+    assert [(row["race_name"], row["target_seconds"], row["finish_seconds"], row["version"]) for row in listed] == [
+        ("改名半馬", 7000, 7100, 2)], "the edit reaches the recorded race; its time stays"
+    goal = save_goal(client, user, today, race_name="改名半馬", target_seconds=7000, expected_version=goal["version"])
+    assert client.get("/api/race-results", headers=headers(user)).json()["races"][0]["version"] == 2, \
+        "an edit that changes nothing leaves the race's version"
+
+    other, _ = owner(db, "result-race-day-unrecorded")
+    unrecorded = save_goal(client, other, today)
+    save_goal(client, other, today + timedelta(days=60), expected_version=unrecorded["version"])
+    assert kept(db, other) == [(today.isoformat(), None)], "moving on from race day keeps the race without a time"
+    third, _ = owner(db, "result-race-day-deleted")
+    deleted = save_goal(client, third, today)
+    assert client.delete(f"/api/race-goal?expected_version={deleted['version']}", headers=headers(third)).status_code == 200
+    assert kept(db, third) == [(today.isoformat(), None)], "deleting the goal on race day keeps the race"
+
+    tomorrow, _ = owner(db, "result-not-yet")
+    upcoming = save_goal(client, tomorrow, today + timedelta(days=1))
+    save_goal(client, tomorrow, today + timedelta(days=60), expected_version=upcoming["version"])
+    assert kept(db, tomorrow) == [], "a race whose day has not come is never kept"
+
+
+def test_a_full_history_refuses_to_recover_a_deleted_race(client, db):
+    """SPEC-157 AC-3: recovering a deleted race never goes past the 200-race limit."""
+    user, _ = owner(db, "result-recover-full")
+    race_day = local_today() - timedelta(days=5)
+    save_goal(client, user, race_day)
+    race = client.post("/api/race-results", headers=headers(user), json={"finish_seconds": 7100}).json()
+    assert client.delete(f"/api/race-results/{race['id']}", headers=headers(user)).status_code == 200
+    deleted = result_events(client, user)[0]
+    first = date(2000, 1, 2)
+    db.add_all(RaceResult(user_id=user.id, version=1, **goal_on(first + timedelta(weeks=index)))
+               for index in range(RACE_RESULTS_PER_USER))
+    db.commit()
+
+    response = restore(client, user, deleted["id"])
+    assert response.status_code == 400 and "最多保留" in response.json()["detail"]
+    assert db.query(RaceResult).filter_by(user_id=user.id).count() == RACE_RESULTS_PER_USER
+    db.query(RaceResult).filter_by(user_id=user.id, race_date=first.isoformat()).delete()
+    db.commit()
+    assert restore(client, user, deleted["id"]).status_code == 200, "with room again the race comes back"

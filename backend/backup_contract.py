@@ -7,7 +7,7 @@ from typing import Annotated, Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_validator
 
-from backend import schemas
+from backend import models, schemas
 from backend.run_metrics import DEFAULT_ACTIVITY_TYPE, counts_toward_training, is_plausible_duration
 from backend.services.errors import Invalid
 from backend.services.fingerprints import payload_hash
@@ -70,8 +70,8 @@ class BackupRaceGoal(schemas.RaceGoalUpdate):
     expected_version: None = Field(default=None, exclude=True)
 
 
-# The stored race goal columns an archive carries (SPEC-126).
-RACE_GOAL_FIELDS = tuple(name for name in BackupRaceGoal.model_fields if name != "expected_version")
+# The stored race goal columns an archive carries (SPEC-126), the same list as the tables (SPEC-157).
+RACE_GOAL_FIELDS = models.RACE_GOAL_COLUMNS
 
 
 class BackupRaceResult(BackupRaceGoal):

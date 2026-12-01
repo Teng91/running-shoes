@@ -270,7 +270,7 @@ def build_plan(goal: dict, runs: list[tuple[date, float]], as_of: date,
     base = max(baseline, MIN_BASE_KM)
     long_base = max(MIN_LONG_KM, min(max(baseline_runs, default=0.0), base * LONG_RUN_MAX_SHARE))
     per_week = runs_per_week(len(baseline_runs), BASELINE_WEEKS)
-    starts =[start + timedelta(weeks=offset) for offset in range(total)]
+    starts = [start + timedelta(weeks=offset) for offset in range(total)]
     actuals = []
     for week_start in starts:
         rows = [km for day, km in runs if week_start <= day <= min(week_start + timedelta(days=6), as_of)]

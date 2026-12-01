@@ -6,11 +6,13 @@ from sqlalchemy.orm import Session
 
 from backend import models
 from backend.backup_contract import AccountBackup
+from backend.read_models.account_clock import account_today
 from backend.services.account_import_plan import ImportPlan
 from backend.services.errors import Conflict
 from backend.services.fingerprints import payload_hash
 from backend.services.identifiers import allocate_id
 from backend.services.mileage import RunDelta, apply_run_mileage_deltas
+from backend.services.race_results import keep_finished_goal
 from backend.settings import Settings
 
 
@@ -40,8 +42,9 @@ def execute_import(db: Session, uid: int, backup: AccountBackup, config: Setting
         _apply_month_changes(db, uid, plan)
     _import_months(db, uid, backup, plan, original_periods, update_existing)
     _import_goal(db, uid, backup, plan, update_existing)
-    _import_race_goal(db, uid, backup, plan, update_existing)
+    # The archive's finished races first, so a goal kept below never takes an archived race's day.
     _import_race_results(db, uid, backup, plan, update_existing)
+    _import_race_goal(db, uid, backup, plan, update_existing)
     _import_reports(db, uid, backup, plan, update_existing)
     _import_strava_history(db, uid, backup, config, plan)
     _import_audit_history(db, uid, backup, plan)
@@ -153,12 +156,18 @@ def _import_goal(db: Session, uid: int, backup: AccountBackup, plan: ImportPlan,
 
 
 def _import_race_goal(db: Session, uid: int, backup: AccountBackup, plan: ImportPlan, update_existing: bool) -> None:
-    """SPEC-126: a missing target race is added; only an update overwrites an existing one."""
+    """SPEC-126: a missing target race is added; only an update overwrites an existing one.
+
+    An update that moves the goal to another day first keeps the goal's race once its day has
+    come, as saving the goal does (SPEC-155, SPEC-157); an archived race of that day stays.
+    """
     if backup.race_goal is None:
         return
     if plan.race_goal is None:
         db.add(models.RaceGoal(user_id=uid, version=1, **backup.race_goal.model_dump()))
     elif update_existing:
+        if "race_date" in plan.changes.race_goal:
+            keep_finished_goal(db, plan.race_goal, account_today(db, uid))
         _update_fields(plan.race_goal, plan.changes.race_goal)
 
 

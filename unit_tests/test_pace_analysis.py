@@ -1,7 +1,8 @@
 """SPEC-064 / SPEC-065: pace trend read model and weekday pace."""
 
-from datetime import date
+from datetime import date, timedelta
 
+from backend.clock import local_today
 from backend.models import RaceGoal, Run, Shoe, User
 from backend.read_models.pace import pace_analysis
 from unit_tests.test_run_pace import client, headers
@@ -28,9 +29,11 @@ def _runs(db, user, shoe, *rows):
 def test_pace_analysis_is_time_weighted_user_scoped_and_ignores_the_future(db, client):
     user, shoe = _owner(db, "pace-a")
     other, other_shoe = _owner(db, "pace-b")
+    # SPEC-157: the future run is after the real today too, which the API below reads.
+    future = max(date(2026, 12, 1), local_today() + timedelta(days=30)).isoformat()
     _runs(db, user, shoe,
           ("2026-01-05", 10, 3000), ("2026-01-06", 5, 1800), ("2026-01-07", 5, None),
-          ("2026-03-10", 20, 7200), ("2026-12-01", 10, 2000))
+          ("2026-03-10", 20, 7200), (future, 10, 2000))
     _runs(db, other, other_shoe, ("2026-01-05", 10, 6000))
 
     result = pace_analysis(db, user.id, date(2026, 6, 1))
