@@ -25,9 +25,6 @@ from backend.read_models.race_readiness import (
 from backend.read_models.run_statistics import TRAINING_RUN
 from backend.run_metrics import pace_seconds_per_km
 
-# The race columns a finished race copies from its goal (as `race_goal_values` names them).
-GOAL_FIELDS = ("race_name", "race_date", "distance_km", "target_seconds", "reference_distance_km",
-               "reference_seconds", "reference_temperature_c", "plan_weeks")
 # A plan of at most 24 weeks reads four baseline weeks before it; race week ends within 6 days.
 PLAN_LOOKBACK = timedelta(weeks=30)
 RACE_WEEK_DAYS = timedelta(days=6)
@@ -36,7 +33,7 @@ RACE_DAY_SHARE = 0.99
 
 
 def _goal(row: models.RaceResult) -> dict:
-    return {"version": row.version, **{name: getattr(row, name) for name in GOAL_FIELDS}}
+    return {"version": row.version, **{name: getattr(row, name) for name in models.RACE_GOAL_COLUMNS}}
 
 
 def _window(dates: list[date], race_day: date) -> slice:

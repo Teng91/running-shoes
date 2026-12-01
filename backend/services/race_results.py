@@ -1,8 +1,9 @@
 """User-scoped finished-race writes (SPEC-155).
 
 A race is kept when its result is recorded (race day or later) and, with no time, when a goal
-whose race is over is replaced by another race or deleted, so the next goal never wipes the
-last one. One race per account and day; a full history refuses a new race instead of pruning.
+whose race day has come is replaced by another race or deleted (SPEC-157), so the next goal never
+wipes the last one. One race per account and day; a full history refuses a new race instead of
+pruning.
 """
 
 from datetime import date
@@ -12,7 +13,6 @@ from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 from sqlalchemy.orm import Session
 
 from backend import models, schemas
-from backend.read_models.race_results import GOAL_FIELDS
 from backend.run_metrics import is_plausible_duration
 from backend.services.errors import Conflict, Invalid, NotFound
 from backend.services.retention import RACE_RESULTS_PER_USER
@@ -23,11 +23,17 @@ STALE_RESULT = "比賽紀錄已被更新，請重新載入後再編輯"
 
 
 def _snapshot(goal: models.RaceGoal) -> dict:
-    return {name: getattr(goal, name) for name in GOAL_FIELDS}
+    return {name: getattr(goal, name) for name in models.RACE_GOAL_COLUMNS}
 
 
 def _count(db: Session, user_id: int) -> int:
     return int(db.query(func.count(models.RaceResult.id)).filter(models.RaceResult.user_id == user_id).scalar() or 0)
+
+
+def ensure_room(db: Session, user_id: int) -> None:
+    """Refuses one more race once the account keeps `RACE_RESULTS_PER_USER` (SPEC-155, SPEC-157)."""
+    if _count(db, user_id) >= RACE_RESULTS_PER_USER:
+        raise Invalid(HISTORY_FULL)
 
 
 def _check_finish(seconds: int, distance_km: float) -> None:
@@ -36,11 +42,15 @@ def _check_finish(seconds: int, distance_km: float) -> None:
 
 
 def keep_finished_goal(db: Session, goal: models.RaceGoal, today: date) -> None:
-    """Keeps the goal's race when it is over; runs in the caller's goal transaction.
+    """Keeps the goal's race from race day on; runs in the caller's goal or restore transaction.
 
-    A race already kept (with its time) stays as it is, and a full history keeps no more.
+    Race day counts, as it does for recording a result, so a runner who sets the next race right
+    after the finish keeps this one (SPEC-157). A race already kept (with its time) stays as it is,
+    and a full history keeps no more.
     """
-    if date.fromisoformat(goal.race_date) >= today or _count(db, goal.user_id) >= RACE_RESULTS_PER_USER:
+    # Races added in this transaction (a restore adds the archive's first) count and take their day.
+    db.flush()
+    if date.fromisoformat(goal.race_date) > today or _count(db, goal.user_id) >= RACE_RESULTS_PER_USER:
         return
     db.execute(sqlite_insert(models.RaceResult)
                .values(user_id=goal.user_id, version=1, **_snapshot(goal))
@@ -60,8 +70,7 @@ def record_result(db: Session, user_id: int, payload: schemas.RaceResultCreate, 
         _check_finish(payload.finish_seconds, goal.distance_km)
         row = db.query(models.RaceResult).filter_by(user_id=user_id, race_date=goal.race_date).one_or_none()
         if row is None:
-            if _count(db, user_id) >= RACE_RESULTS_PER_USER:
-                raise Invalid(HISTORY_FULL)
+            ensure_room(db, user_id)
             row = models.RaceResult(user_id=user_id, version=1, finish_seconds=payload.finish_seconds, **_snapshot(goal))
             db.add(row)
         else:
@@ -71,6 +80,19 @@ def record_result(db: Session, user_id: int, payload: schemas.RaceResultCreate, 
             row.version += 1
         db.flush()
         return row.id
+
+
+def follow_goal_edit(db: Session, user_id: int, goal: dict) -> None:
+    """An edit of the goal (same race day) reaches the race already recorded for that day (SPEC-157).
+
+    Runs in the goal's transaction; the time stays, and an unchanged race keeps its version.
+    """
+    row = db.query(models.RaceResult).filter_by(user_id=user_id, race_date=goal["race_date"]).one_or_none()
+    if row is None or all(getattr(row, name) == goal[name] for name in models.RACE_GOAL_COLUMNS):
+        return
+    for name in models.RACE_GOAL_COLUMNS:
+        setattr(row, name, goal[name])
+    row.version += 1
 
 
 def update_result(db: Session, user_id: int, result_id: int, payload: schemas.RaceResultUpdate) -> None:

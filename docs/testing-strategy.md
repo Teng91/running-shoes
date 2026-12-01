@@ -302,6 +302,10 @@ SPEC-032：合成資料驗證歷史筆數上限（v4.7.3 起 10,000／10,001）�
 
 [規格與具名案例](specs/116-keep-scheduled-workflows-enabled.md) 以文字解析 `offsite-backup.yml`：續命 job 不依賴備份 job、只有它有 `actions: write`、只用 `GITHUB_TOKEN` 不用 secret、失敗只發警告，且 repo 裡每個有 `schedule` 的 workflow 都在它的重新啟用清單中。
 
+## SPEC-157 比賽紀錄的審查修正
+
+[規格與具名案例](specs/157-race-results-review.md) 以 API 確認今天比賽的目標換成別天或刪除時保存這場比賽、明天的比賽不保存；同一天修改名稱與目標時間時已記錄的紀錄跟著改、時間不變，沒有變化時版本不變；200 場額滿時異動歷史復原回 400，有空位才復原。以更新模式還原另一天目標的備份時保存已到比賽日的目前目標、預覽說明這條規則，備份帶有同一天的比賽時保留備份的那筆，目標尚未到時不保存；備份格式、目標讀取與兩張資料表共用 `models.RACE_GOAL_COLUMNS`。跑步分析測試的「未來跑步」改成相對今天的日期。
+
 ## SPEC-156 共用狀態各有一個擁有者
 
 [規格與具名案例](specs/156-shared-state-ownership.md) 載入真正的 `app-lifecycle.js`、`app-inline-editors.js` 與 `app-charts.js`，確認 `appForms`、`appInlineEdits`、`appCharts` 是凍結物件，同 key 再畫會取代並銷毀舊圖、`dropCharts`／`dropAllCharts` 會移除、`chartList` 列出目前的圖，`appForms.formSnapshotMatches` 使用之後才載入的比對函式；掃描每個其他 script（去掉註解）找不到 `renderedPanels`、`drawnCharts`、`selectedYear`、`dashboardAnalyticsRequest`、`localWorkspace`、`inlineEditors`、`coreDataStore`、換鞋門檻、`new Chart(` 或 `chartInstances`。store 的月跑量 patch 只有資料，`chooseAnalysisYear()` 依原本的規則選年份。測試 helper 為新的命名空間安裝讀取 context 同名 binding 的 Proxy，沒有真正登記表時以 context 的 `Chart` 畫圖並記在它的 `chartInstances`，所以既有測試照舊。`architecture-check` 的跨 script 名稱基準是 77。

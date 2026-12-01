@@ -4,6 +4,13 @@
 每版的摘要見 [CHANGELOG.md](../CHANGELOG.md)；目前的功能與操作方式以 [README](../README.md) 為準。
 這裡保留當時的文字，後續版本可能已調整其中的行為。
 
+### 比賽紀錄的審查修正（SPEC-157，v5.6.2）
+
+- `services/race_results.keep_finished_goal` 改為比賽日不晚於今天就保存，所以比賽當天換目標或刪除目標也會留下比賽；它先 `flush`，讓同一交易已加入的比賽佔住那天。新的 `ensure_room` 讓記錄成績與異動歷史復原共用 200 場上限，`follow_goal_edit` 把同一天的目標修改寫進已記錄的比賽並遞增版本。
+- `services/account_import.py` 先匯入備份的比賽紀錄、再處理目標賽事；更新模式把目標換成別天時，先以接收帳號的今天保存已到比賽日的目前目標。
+- `models.RACE_GOAL_COLUMNS` 取代三份目標賽事欄位清單；API、schema 16 與備份 v7 不變。
+- 回滾：直接部署 v5.6.1 image；沒有資料或 schema 相依。
+
 ### 共用狀態各有一個擁有者（SPEC-156，v5.6.1）
 
 - 前端重構，畫面、API 與資料都不變。`app-charts.js` 擁有所有 Chart.js 圖表（`appCharts.drawChart(key, canvasId, config)` 取代同 key 的舊圖），外殼以 `appShell.markPanelStale()` 讓晚到的資料重畫分頁。

@@ -1305,3 +1305,52 @@ def test_only_v7_archives_carry_valid_finished_races(workspace):
                 {**payload, "race_results": [{**FINISHED, "id": 4}]}):
         with pytest.raises(Invalid):
             parse_backup(json.dumps(bad).encode())
+
+
+def test_an_update_restore_keeps_the_finished_goal_it_replaces(workspace):
+    """SPEC-157 AC-4: an update that moves the goal to another day keeps the race whose day has come,
+    an archived race of that day wins, and an upcoming goal is replaced without keeping anything."""
+    def restore(db, key):
+        payload = archive(db)
+        preview = account_restore.preview_restore(db, 2, json.dumps(payload).encode(), workspace.config, "update")
+        account_restore.apply_restore(db, 2, preview["token"], key, workspace.config)
+        db.expire_all()
+        return preview["summary"]
+
+    def kept(db):
+        return [(row.race_date, row.target_seconds, row.finish_seconds)
+                for row in db.query(models.RaceResult).filter_by(user_id=2).order_by(models.RaceResult.race_date)]
+
+    with workspace.sessions() as db:
+        db.add(models.RaceGoal(user_id=1, version=1, **RACE))
+        db.add(models.RaceGoal(user_id=2, version=1, **{**RACE, "race_date": "2025-10-05", "target_seconds": 7300}))
+        db.commit()
+        summary = restore(db, "keep-finished-goal")
+        assert "已到比賽日的目標先留在比賽紀錄" in summary["policy"]
+        assert db.query(models.RaceGoal).filter_by(user_id=2).one().race_date == RACE["race_date"]
+        assert kept(db) == [("2025-10-05", 7300, None)], "the finished goal is kept before it is replaced"
+
+        # The archive carries a race on the receiving goal's day: the archived race stays.
+        db.query(models.RaceGoal).filter_by(user_id=2).update({"race_date": "2026-03-29", "target_seconds": 7400})
+        db.add(models.RaceResult(user_id=1, version=1, **FINISHED))
+        db.commit()
+        restore(db, "keep-archived-race")
+        assert kept(db) == [("2025-10-05", 7300, None), ("2026-03-29", 7200, 7100)]
+
+        # A goal whose race has not come yet is replaced without keeping it.
+        db.query(models.RaceGoal).filter_by(user_id=2).update({"race_date": "2099-05-03"})
+        db.commit()
+        restore(db, "replace-upcoming-goal")
+        assert len(kept(db)) == 2
+
+
+def test_race_goal_columns_have_one_list():
+    """SPEC-157: the archive, the goal reader and both tables share models.RACE_GOAL_COLUMNS."""
+    from backend.backup_contract import RACE_GOAL_FIELDS, BackupRaceGoal
+
+    columns = models.RACE_GOAL_COLUMNS
+    assert RACE_GOAL_FIELDS == columns
+    assert set(BackupRaceGoal.model_fields) - {"expected_version"} == set(columns)
+    for table in (models.RaceGoal, models.RaceResult):
+        assert set(columns) <= set(table.__table__.columns.keys())
+    assert set(models.RaceGoal.__table__.columns.keys()) - set(columns) == {"id", "user_id", "version"}

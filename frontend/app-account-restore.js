@@ -69,7 +69,7 @@ async function applyAccountRestore() {
   if (!accountRestore?.state.preview || accountRestore.state.pending) return;
   const preview = accountRestore.state.preview;
   const updating = preview.summary?.mode === 'update';
-  if (updating && !confirm(`將把檔案資料匯入 ${window.location.origin} 的帳號「${captureAuthSession().name}」，並覆寫同來源紀錄、檔案內月份調整、目標及月報。額外資料保留。請確認已下載接收帳號的備份。確定繼續？`)) return;
+  if (updating && !confirm(`將把檔案資料匯入 ${window.location.origin} 的帳號「${captureAuthSession().name}」，並覆寫同來源紀錄、檔案內月份調整、目標、目標賽事、比賽紀錄及月報。額外資料保留。請確認已下載接收帳號的備份。確定繼續？`)) return;
   const operation = accountRestore.beginApply();
   if (!operation) return;
   const button = document.getElementById('restore-apply');

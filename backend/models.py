@@ -209,6 +209,12 @@ class RaceGoal(Base):
     plan_weeks: Mapped[int | None] = mapped_column(Integer, nullable=True)
 
 
+# The race columns of a goal, which a finished race copies and an archive carries; the one list
+# every reader and writer of these columns uses (SPEC-157).
+RACE_GOAL_COLUMNS = ("race_name", "race_date", "distance_km", "target_seconds", "reference_distance_km",
+                     "reference_seconds", "reference_temperature_c", "plan_weeks")
+
+
 class RaceResult(Base):
     """A finished race kept after its goal moves on, with the official time (SPEC-155).
 

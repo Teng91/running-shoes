@@ -9,7 +9,7 @@ from backend import models, schemas
 from backend.read_models.race_plan import suggested_plan_weeks
 from backend.read_models.race_readiness import race_goal_values
 from backend.services.errors import Conflict
-from backend.services.race_results import keep_finished_goal
+from backend.services.race_results import follow_goal_edit, keep_finished_goal
 from backend.services.transactions import write_transaction
 
 
@@ -24,8 +24,9 @@ def save_race_goal(db: Session, user_id: int, payload: schemas.RaceGoalUpdate, t
         current = db.query(models.RaceGoal).filter(models.RaceGoal.user_id == user_id).one_or_none()
         if expected_version is None:
             expected_version = current.version if current else 0
-        # SPEC-155: a race that is over is kept before another race replaces it.
-        if current is not None and current.version == expected_version and current.race_date != values["race_date"]:
+        previous_day = current.race_date if current is not None else None
+        # SPEC-155, SPEC-157: a race whose day has come is kept before another race replaces it.
+        if current is not None and current.version == expected_version and previous_day != values["race_date"]:
             keep_finished_goal(db, current, today)
         insert_statement = sqlite_insert(models.RaceGoal).values(user_id=user_id, version=1, **values)
         statement = insert_statement.on_conflict_do_update(
@@ -40,6 +41,9 @@ def save_race_goal(db: Session, user_id: int, payload: schemas.RaceGoalUpdate, t
         goal = race_goal_values(db, user_id)
         if goal is None:
             raise Conflict("比賽目標已被更新，請重新載入後再編輯")
+        if previous_day == goal["race_date"]:
+            # SPEC-157: the race recorded for this day follows the edited goal.
+            follow_goal_edit(db, user_id, goal)
         return goal
 
 
@@ -48,7 +52,7 @@ def delete_race_goal(db: Session, user_id: int, expected_version: int | None, to
         query = db.query(models.RaceGoal).filter(models.RaceGoal.user_id == user_id)
         if expected_version is not None:
             query = query.filter(models.RaceGoal.version == expected_version)
-        # SPEC-155: deleting the goal of a race that is over keeps the race.
+        # SPEC-155, SPEC-157: deleting the goal from race day on keeps the race.
         current = query.one_or_none()
         if current is not None:
             keep_finished_goal(db, current, today)

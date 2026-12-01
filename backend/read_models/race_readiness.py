@@ -42,17 +42,7 @@ def race_goal_values(db: Session, user_id: int) -> dict | None:
     goal = db.query(models.RaceGoal).filter(models.RaceGoal.user_id == user_id).one_or_none()
     if goal is None:
         return None
-    return {
-        "version": goal.version,
-        "race_name": goal.race_name,
-        "race_date": goal.race_date,
-        "distance_km": goal.distance_km,
-        "target_seconds": goal.target_seconds,
-        "reference_distance_km": goal.reference_distance_km,
-        "reference_seconds": goal.reference_seconds,
-        "reference_temperature_c": goal.reference_temperature_c,
-        "plan_weeks": goal.plan_weeks,
-    }
+    return {"version": goal.version, **{name: getattr(goal, name) for name in models.RACE_GOAL_COLUMNS}}
 
 
 def goal_pace(goal: dict) -> float:
