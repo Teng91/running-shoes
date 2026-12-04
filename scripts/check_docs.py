@@ -58,17 +58,19 @@ def agent_tool_count() -> int:
 
 
 def layout_matrix_count() -> int:
+    """Engines × the sizes each theme runs (SPEC-158: dark runs fewer sizes than light)."""
     source = (ROOT / "unit_tests" / "frontend_layout.cjs").read_text(encoding="utf-8")
     theme_match = re.search(r"for \(const theme of \[([^]]+)]\)", source)
-    dimension_match = re.search(
-        r"for \(const \[width, height] of \[(.*?)]\) \{", source,
-    )
-    if not theme_match or not dimension_match:
+    sizes_match = re.search(r"^const LAYOUT_SIZES = \{\n(.*?)^};", source.replace("\r\n", "\n"), re.M | re.S)
+    if not theme_match or not sizes_match or "of LAYOUT_SIZES[theme])" not in source:
         fail("could not read the frontend layout matrix")
-    themes = len(re.findall(r"['\"][^'\"]+['\"]", theme_match.group(1)))
-    dimensions = len(re.findall(r"\[\d+,\s*\d+]", dimension_match.group(1)))
+    themes = re.findall(r"['\"]([^'\"]+)['\"]", theme_match.group(1))
+    sizes = dict(re.findall(r"^\s+(\w+): \[(.*)],?$", sizes_match.group(1), re.M))
+    if set(sizes) != set(themes):
+        fail("every layout theme needs its own size list")
+    dimensions = sum(len(re.findall(r"\[\d+,\s*\d+]", sizes[theme])) for theme in themes)
     engines = len(re.findall(r"await run\([^,]+,\s*['\"][^'\"]+['\"]\)", source))
-    return themes * dimensions * engines
+    return dimensions * engines
 
 
 def require_readme_number(pattern: str, actual: int, label: str) -> None:

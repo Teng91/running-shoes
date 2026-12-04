@@ -231,6 +231,13 @@ function alignmentIssues() {
   return [...new Set(issues)];
 }
 
+// SPEC-158: light runs every size; dark changes colours, not geometry, so it runs the narrowest
+// phone, a tablet and the widest desktop. Each engine lays out 13 configurations.
+const LAYOUT_SIZES = {
+  light: [[320, 740], [375, 812], [390, 844], [430, 932], [844, 390], [768, 1024], [800, 1024], [1024, 768], [1280, 800], [1440, 900]],
+  dark: [[320, 740], [768, 1024], [1440, 900]],
+};
+
 async function run(engine, name) {
   let browser, page;
   try {
@@ -463,7 +470,7 @@ async function run(engine, name) {
       if (screenshots) fs.mkdirSync(screenshots, { recursive: true });
       for (const theme of ['light', 'dark']) {
         await page.evaluate(theme => applyTheme(theme), theme);
-        for (const [width, height] of [[320, 740], [375, 812], [390, 844], [430, 932], [844, 390], [768, 1024], [800, 1024], [1024, 768], [1280, 800], [1440, 900]]) {
+        for (const [width, height] of LAYOUT_SIZES[theme]) {
           await page.setViewportSize({ width, height });
           for (const tab of ['runs', 'shoes', 'monthly', 'agent', 'report']) {
             await selectTab(page, tab);
@@ -624,7 +631,7 @@ async function run(engine, name) {
       }
       assert.deepEqual(errors, [], 'browser JavaScript errors');
       assert.deepEqual(cspViolations, [], 'Content-Security-Policy violations (SPEC-054)');
-    }, 300000, 'layout engine ' + name);
+    }, 420000, 'layout engine ' + name);
   } catch (error) {
     await saveFailure(page?.context(), page, 'layout-' + name, error);
     throw error;

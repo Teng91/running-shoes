@@ -13,7 +13,8 @@ import pytest
 
 ROOT = Path(__file__).resolve().parents[1]
 WORKFLOW = (ROOT / ".github" / "workflows" / "verify.yml").read_text(encoding="utf-8").replace("\r\n", "\n")
-TEST_JOBS = {"verify", "frontend-layout", "frontend-e2e", "frontend-pwa", "diagnostics-roundtrip"}
+TEST_JOBS = {"verify", "frontend-layout", "frontend-e2e", "frontend-pwa"}
+BROWSER_JOBS = TEST_JOBS - {"verify"}
 
 
 def jobs() -> dict[str, str]:
@@ -34,7 +35,7 @@ def needs(block: str) -> set[str]:
 
 def test_deploy_runs_only_for_main_after_every_test_job():
     workflow_jobs = jobs()
-    assert set(workflow_jobs) == TEST_JOBS | {"deploy", "release-check", "rollback", "release"}
+    assert set(workflow_jobs) == TEST_JOBS | {"changes", "deploy", "release-check", "rollback", "release"}
     for trigger in ("push:", "pull_request:", "workflow_dispatch:"):
         assert re.search(rf"^  {trigger}$", WORKFLOW, re.M)
     deploy = workflow_jobs["deploy"]
@@ -50,11 +51,14 @@ def test_deploy_runs_only_for_main_after_every_test_job():
 
 def test_ci_tests_each_commit_once_including_docs():
     """SPEC-158 (replacing SPEC-061's branch pushes and weekly run): pull requests and manual
-    runs get the full harness, a push runs only on main, and nothing is scheduled.
-    Documentation-only changes are still tested, so docs-check always guards them."""
+    runs get the full harness, a push runs only on main, and nothing is scheduled. A pull
+    request marked ready for review runs too. Documentation-only changes still run verify,
+    so docs-check always guards them."""
     triggers = WORKFLOW.split("\non:\n", 1)[1].split("\n\n", 1)[0]
-    assert triggers == "  push:\n    branches: [main]\n  pull_request:\n  workflow_dispatch:"
+    assert triggers == ("  push:\n    branches: [main]\n  pull_request:\n"
+                        "    types: [opened, synchronize, reopened, ready_for_review]\n  workflow_dispatch:")
     assert "paths-ignore" not in WORKFLOW and "schedule" not in triggers and "cron" not in WORKFLOW
+    assert "docs_only" not in jobs()["verify"]
 
 
 def test_a_push_to_main_deploys_without_testing_again():
@@ -62,8 +66,9 @@ def test_a_push_to_main_deploys_without_testing_again():
     so main's push skips them; every later job states its condition, because GitHub would
     otherwise skip a job whose ancestors were skipped."""
     workflow_jobs = jobs()
-    for name in TEST_JOBS:
-        assert "    if: github.event_name != 'push'\n" in workflow_jobs[name], name
+    assert "    if: github.event_name != 'push' && !github.event.pull_request.draft\n" in workflow_jobs["verify"]
+    for name in BROWSER_JOBS:
+        assert "github.event_name != 'push' && !github.event.pull_request.draft" in workflow_jobs[name], name
     assert "    if: ${{ !cancelled() && needs.deploy.result == 'success' }}" in workflow_jobs["release-check"]
     assert ("    if: ${{ !cancelled() && needs.release-check.result == 'success' }}"
             in workflow_jobs["release"])
@@ -72,6 +77,37 @@ def test_a_push_to_main_deploys_without_testing_again():
     checks = next(rule["parameters"] for rule in ruleset["rules"] if rule["type"] == "required_status_checks")
     assert checks["strict_required_status_checks_policy"] is True
     assert {check["context"] for check in checks["required_status_checks"]} == TEST_JOBS
+
+
+def test_drafts_run_nothing_and_documentation_only_pull_requests_skip_the_browser_jobs():
+    """SPEC-158: a draft runs nothing until it is ready for review; a pull request touching only
+    Markdown or docs/ skips the browser jobs, which still run whenever the classification fails."""
+    workflow_jobs = jobs()
+    changes = workflow_jobs["changes"]
+    assert "    if: github.event_name == 'pull_request' && !github.event.pull_request.draft\n" in changes
+    assert re.search(r"^    permissions:\n      contents: read\n      pull-requests: read$", changes, re.M)
+    assert "secrets." not in changes and "checkout" not in changes
+    for name in BROWSER_JOBS:
+        block = workflow_jobs[name]
+        assert needs(block) == {"changes"}, name
+        assert ("    if: ${{ !cancelled() && github.event_name != 'push' && !github.event.pull_request.draft\n"
+                "      && needs.changes.outputs.docs_only != 'true' }}\n") in block, name
+    # The classification itself, against a stand-in for `gh api`.
+    script = textwrap.dedent(changes.split("        run: |\n", 1)[1])
+    assert "--jq '.[] | .filename, (.previous_filename // empty)'" in script
+    if os.name != "posix" or shutil.which("bash") is None:
+        return
+    for files, expected in ((["README.md", "docs/specs/158-x.md", "CHANGELOG.md"], "true"),
+                            (["README.md", "frontend/app.js"], "false"),
+                            ([".github/pull_request_template.md"], "false"),
+                            (["docs/moved.js", "frontend/moved.js"], "false"),
+                            ([], "false")):
+        listing = "".join(f"{name}\n" for name in files)
+        result = subprocess.run(
+            ["bash", "-c", f"gh() {{ printf '%s' {listing!r}; }}\n{script}"],
+            env={**os.environ, "GITHUB_OUTPUT": os.devnull, "GITHUB_REPOSITORY": "o/r", "PR_NUMBER": "1"},
+            capture_output=True, text=True, check=True)
+        assert result.stdout.strip() == f"Changes only documentation: {expected}", files
 
 
 def test_only_the_deploy_and_rollback_jobs_receive_the_fly_token():
