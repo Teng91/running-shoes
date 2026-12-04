@@ -46,7 +46,7 @@ flowchart BT
 | AI 統計工具 | tool adapter tests + agent evals（SPEC-057） | 工具重算數字、洩漏其他帳號資料、輸出逐日大陣列或意圖未取得對應工具 |
 | 固定跑步日誌首頁 | Node startup/lifecycle + Chromium/WebKit SPEC-015 + PWA offline navigation | 舊 activeTab 還原、重開後 agent-mode 殘留、ARIA／手機標籤不同步，或誤清登入與主題 |
 | 響應式版面 | Playwright matrix | 特定引擎、尺寸、主題出現重疊／溢出 |
-| 元件對齊契約 | 40 組 Chromium/WebKit 排版設定（SPEC-016）+ Node presentation tests | 日期／數字／選單不同高、混用按鈕密度、模型列錯位、圖表起點或數字表頭邊界不齊；覆蓋六個分頁、三個認證表單、全部彈窗、編輯／停用／錯誤／行內輸入 |
+| 元件對齊契約 | 26 組 Chromium/WebKit 排版設定（SPEC-016；SPEC-158 起暗色只測 3 種尺寸）+ Node presentation tests | 日期／數字／選單不同高、混用按鈕密度、模型列錯位、圖表起點或數字表頭邊界不齊；覆蓋六個分頁、三個認證表單、全部彈窗、編輯／停用／錯誤／行內輸入 |
 | 瀏覽器核心流程 | Playwright E2E + 暫存 SQLite | UI、HTTP 與 persistence 整合回歸 |
 | 購鞋欄位歸屬 | Node rendering + Playwright matrix / E2E（SPEC-011） | 跑鞋／支出表頭錯位、尺寸遺失、編輯或退役後購鞋資訊不同步 |
 | 編輯快照與衝突 | Node modal tests + 真實 API browser conflict（SPEC-012） | 重新載入後改錯 ID、用新版本提交舊表單，或舊回應關閉新視窗 |
@@ -152,7 +152,7 @@ Playwright 使用 `npm ci` 鎖版，CI browser job 使用相符的官方 noble c
 新 spec 每個 AC 的 `file::test` 必須由 AST 或 Node literal title 找到；改名／刪除、只引用檔案或越界路徑都有負例，歷史 spec 仍可使用檔案路徑。
 
 `diagnostics-generate` 在不連伺服器的合成 Chromium context 產生刻意 assertion failure，使用與 browser gates 相同的 capture helper 保存 PNG／Playwright trace ZIP／錯誤文字及 SHA-256 manifest。
-CI browser job 上傳專用 artifact，`diagnostics-roundtrip` job 下載至 `.artifacts/browser/roundtrip/` 再執行 `diagnostics-verify`；檢查檔案身分、路徑、checksum、PNG magic、ZIP integrity、trace 和錯誤中的合成標記。
+CI browser job 上傳專用 artifact，刪除本機副本後在同一個 job（SPEC-158 前是獨立的 `diagnostics-roundtrip` job）下載至 `.artifacts/browser/roundtrip/` 再執行 `diagnostics-verify`；檢查檔案身分、路徑、checksum、PNG magic、ZIP integrity、trace 和錯誤中的合成標記。
 這個演練不需要帳號、正式網站或 secrets；真正的 browser regression 失敗仍另傳原本 diagnostics，且仍讓 pipeline 失敗。
 
 ## 8. SPEC-024 草稿轉移、資源合併與逾時收尾
@@ -174,7 +174,7 @@ Layout 每引擎 300 秒、PWA 每引擎 120 秒，E2E 真實 CRUD 90 秒／各 
 Trace 啟動 10 秒；失敗 capture 的 screenshot／trace 各 5 秒，context／browser close 各 5 秒。
 外層 layout／E2E／PWA／release browser watchdog 分別 660／420／300／240 秒；超時本身屬失敗，不可視為通過。
 完全卡死時可能只有 watchdog/error 文字；CI 失敗／取消使用 `always()` 嘗試上傳已有產物，不保證取消的 runner 還能生成 trace。
-三個 browser jobs 不互相依賴，僅 `diagnostics-roundtrip` 依賴 `frontend-pwa`。
+三個 browser jobs 不互相依賴，只依賴判斷文件 PR 的 `changes` job（SPEC-158）。
 
 ## 9. SPEC-025 匯入交錯、逐資源交付與 SQL 上界
 
@@ -211,7 +211,7 @@ Trace 啟動 10 秒；失敗 capture 的 screenshot／trace 各 5 秒，context�
 | 操作回執、跨連線競態、legacy 相容 | `unit_tests/test_operations.py` |
 | 真實離線重開、帳號切換、合併 UI、誤刪復原 | `unit_tests/frontend_workspace.cjs`；`frontend-e2e` 中 Chromium／WebKit 均執行，使用暫存 FastAPI 與合成帳號，真實 IndexedDB／service worker |
 
-`frontend-layout` 自動遍歷全部七個彈窗，資料與同步另填入長訊息／blocked 配對控制項，仍跑 40 組引擎／主題／尺寸設定。`verify-all` 包含完整 PWA 升級／離線 shell 驗證；測試不得連正式站、使用真帳號或寫入工作區 shoes.db。發布仍須另外正式備份、隔離還原、匿名 release-check，通過本機測試不等同已部署。
+`frontend-layout` 自動遍歷全部七個彈窗，資料與同步另填入長訊息／blocked 配對控制項，仍跑全部引擎／主題／尺寸設定。`verify-all` 包含完整 PWA 升級／離線 shell 驗證；測試不得連正式站、使用真帳號或寫入工作區 shoes.db。發布仍須另外正式備份、隔離還原、匿名 release-check，通過本機測試不等同已部署。
 
 SPEC-029 更新模式的具名測試見 [資料搬移規格](specs/029-account-data-transfer.md)：覆蓋來源 ID／Strava 辨識、跨鞋款／月份更新、額外資料及跑步 tombstone 保留、配額、模式 hash、舊預覽、交易回滾、月報生成撤銷與 user isolation。雙引擎工作區 E2E 由 UI 實際下載 JSON、匯入至另一合成帳號，修改來源後再以 update 匯入，驗證資料及里程；Node 測試另確認模式／視窗所有權、取消更新與下載失敗回饋。
 
@@ -296,11 +296,15 @@ SPEC-032：合成資料驗證歷史筆數上限（v4.7.3 起 10,000／10,001）�
 
 ## SPEC-061 每次推送都跑 CI 與 main 保護
 
-[規格與具名案例](specs/061-ci-on-every-push-and-protected-main.md) 以文字解析 workflow：觸發條件是不限分支的 push、pull request、每週排程與手動執行，沒有 `paths-ignore`；部署條件仍只有 main 的 push／手動執行；main 以外的 ref 由較新的執行取消舊的，main 不取消。ruleset 由 `.github/rulesets/main.json` 描述，Python 測試確認它要求 PR、必要檢查與 workflow 的 5 個測試 job 完全一致、禁止刪除與 force push，且沒有繞過名單。
+[規格與具名案例](specs/061-ci-on-every-push-and-protected-main.md) 以文字解析 workflow：沒有 `paths-ignore`，只改文件也照跑（觸發條件在 SPEC-158 改為 main 的 push、pull request 與手動執行）；部署條件仍只有 main 的 push／手動執行；main 以外的 ref 由較新的執行取消舊的，main 不取消。ruleset 由 `.github/rulesets/main.json` 描述，Python 測試確認它要求 PR、必要檢查與 workflow 的 5 個測試 job 完全一致、禁止刪除與 force push，且沒有繞過名單。
 
 ## SPEC-116 排程 workflow 每天續命
 
-[規格與具名案例](specs/116-keep-scheduled-workflows-enabled.md) 以文字解析 `offsite-backup.yml`：續命 job 不依賴備份 job、只有它有 `actions: write`、只用 `GITHUB_TOKEN` 不用 secret、失敗只發警告，且 repo 裡每個有 `schedule` 的 workflow 都在它的重新啟用清單中。
+[規格與具名案例](specs/116-keep-scheduled-workflows-enabled.md) 以文字解析 `offsite-backup.yml`：續命 job 不依賴備份 job、只有它有 `actions: write`、只用 `GITHUB_TOKEN` 不用 secret、失敗只發警告，且 repo 裡每個有 `schedule` 的 workflow 都在它的重新啟用清單中。SPEC-158 移除續命 job 後，同一 AC 改由確認私人 repo 不再需要它的測試覆蓋。
+
+## SPEC-158 私人 repo 的 CI 每個 commit 只測一次
+
+[規格與具名案例](specs/158-private-repo-ci-minutes.md) 以文字解析 `verify.yml`：觸發條件只有 main 的 push、pull request（含 ready for review）與手動執行，沒有排程；沒有測試 job 因為是 push 而跳過（私人 repo 的 ruleset 不生效，main 部署前要自己測過），`deploy` 需要 4 個測試 job 全部通過，`deploy`、`release-check` 與 `release` 明確寫出條件（GitHub 預設會跳過祖先被跳過的 job）。另一個測試確認有排程的 workflow 只剩異地備份、它只有 `backup` 一個 job，且沒有 workflow 授予 `actions: write` 或呼叫重新啟用 API。draft PR 不跑任何 job、按 ready for review 才跑；`changes` job 以替身 `gh` 對 PR 與 push 各執行一次實際的分類腳本，確認只改 Markdown／`docs/` 才判定為文件變更（`.github` 裡的 Markdown、改名前是程式碼的檔案與空清單都不算，push 的比較超過 300 個檔案也不算），瀏覽器 job 只依賴它，且它失敗時仍執行。diagnostics 往返併入 `frontend-pwa`：上傳後先刪除本機副本再下載驗證。`docs-check` 依每個主題自己的尺寸清單計算版面組數（26）。實際的跳過與部署由合併後 main 上的 GitHub Actions 驗證。
 
 ## SPEC-157 比賽紀錄的審查修正
 

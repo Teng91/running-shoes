@@ -1,7 +1,7 @@
 # SPEC-078: a daily encrypted copy of the production database outside Fly.
 #
-# The repository is public, so its artifacts and logs are visible to any signed-in
-# GitHub user. SPEC-148: only an age archive encrypted to the BACKUP_AGE_RECIPIENT public
+# The design dates from when the repository was public (artifacts and logs visible to
+# any signed-in GitHub user) and stays now that it is private. SPEC-148: only an age archive encrypted to the BACKUP_AGE_RECIPIENT public
 # key (a repository variable) is uploaded. The runner never holds a key that decrypts it,
 # so neither a leaked secret nor an edited workflow can open an artifact. The job refuses
 # to run without the key, and logs never print account data.
@@ -101,26 +101,3 @@ jobs:
           if-no-files-found: error
           retention-days: 30
           compression-level: 0
-
-  # SPEC-116: GitHub silently disables every scheduled workflow of a public repository
-  # after 60 days without a commit, and scheduled runs do not count as activity. This
-  # job re-enables both scheduled workflows each day without creating a commit. It is
-  # separate so that only it holds actions: write (the backup job keeps contents: read)
-  # and a failed re-enable only warns, never failing or blocking the backup.
-  keep-schedules-enabled:
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
-    permissions:
-      actions: write
-    steps:
-      - name: Re-enable the scheduled workflows
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          for workflow in offsite-backup.yml verify.yml; do
-            if gh api -X PUT "repos/$GITHUB_REPOSITORY/actions/workflows/$workflow/enable" > /dev/null; then
-              echo "Re-enabled the schedule of $workflow"
-            else
-              echo "::warning::Could not re-enable the schedule of $workflow"
-            fi
-          done

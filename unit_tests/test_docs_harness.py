@@ -15,7 +15,8 @@ def test_docs_harness_reads_agent_tool_count():
 
 
 def test_docs_harness_reads_layout_matrix_count():
-    assert check_docs.layout_matrix_count() == 40
+    # SPEC-158: two engines × (10 light sizes + 3 dark sizes).
+    assert check_docs.layout_matrix_count() == 26
 
 
 def test_docs_harness_rejects_stale_release_asset_count(monkeypatch, capsys):

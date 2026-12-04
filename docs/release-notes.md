@@ -4,6 +4,14 @@
 每版的摘要見 [CHANGELOG.md](../CHANGELOG.md)；目前的功能與操作方式以 [README](../README.md) 為準。
 這裡保留當時的文字，後續版本可能已調整其中的行為。
 
+### 私人 repo 的 CI 分鐘數（SPEC-158，下一版）
+
+- `verify.yml` 只由 `main` 的 push、pull request 與手動執行觸發，拿掉每週排程。GitHub 免費方案的私人 repo 不能用 ruleset（`main` 沒有強制保護），所以 push 到 `main` 照舊跑全部測試，`deploy` 需要 4 個測試 job 全部通過；`deploy`、`release-check` 與 `release` 明確寫出條件，因為 GitHub 預設會跳過祖先被跳過的 job（手動執行時 `changes` 被跳過）。部署前快照、release-check 與自動回滾不變。
+- 移除 `offsite-backup.yml` 的 `keep-schedules-enabled` job（SPEC-116）：GitHub 只停用公開 repo 的閒置排程，私人 repo 不需要；沒有 workflow 再授予 `actions: write`。
+- draft PR 不跑任何 job（`pull_request` 加上 `ready_for_review`）；新的 `changes` job 讀 PR 的檔案清單或 push 的比較，只改 Markdown 或 `docs/` 時三個瀏覽器 job 跳過（這樣的 push 不部署），`changes` 失敗時照跑。
+- 版面矩陣暗色只測 320、768、1440 寬（40 → 26 組），每個引擎的時限 300 → 420 秒；`diagnostics-roundtrip` 併入 `frontend-pwa`（先刪本機副本再下載驗證）。
+- 回滾：revert workflow 變更；沒有資料、schema 或映像相依。
+
 ### 比賽紀錄的審查修正（SPEC-157，v5.6.2）
 
 - `services/race_results.keep_finished_goal` 改為比賽日不晚於今天就保存，所以比賽當天換目標或刪除目標也會留下比賽；它先 `flush`，讓同一交易已加入的比賽佔住那天。新的 `ensure_room` 讓記錄成績與異動歷史復原共用 200 場上限，`follow_goal_edit` 把同一天的目標修改寫進已記錄的比賽並遞增版本。

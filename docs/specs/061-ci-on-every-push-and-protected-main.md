@@ -2,7 +2,7 @@
 
 - 狀態：Implemented
 - Owner：Running Shoes maintainers
-- 關聯 issue／ADR：[SPEC-048](048-push-to-main-deploy-and-release.md)
+- 關聯 issue／ADR：[SPEC-048](048-push-to-main-deploy-and-release.md)；repo 改回私人後，分支 push 與每週排程由 [SPEC-158](158-private-repo-ci-minutes.md) 取消
 
 ## Problem
 
@@ -59,6 +59,6 @@
 
 | Acceptance criterion | Named test / command |
 | --- | --- |
-| AC-1 | `unit_tests/test_deploy_workflow.py::test_ci_tests_every_push_pull_request_and_weekly_schedule_including_docs`、`unit_tests/test_deploy_workflow.py::test_deploy_runs_only_for_main_after_every_test_job` |
+| AC-1 | `unit_tests/test_deploy_workflow.py::test_ci_tests_each_commit_once_including_docs`（SPEC-158 起分支 push 與每週排程不再執行）、`unit_tests/test_deploy_workflow.py::test_deploy_runs_only_for_main_after_every_test_job` |
 | AC-2 | `unit_tests/test_deploy_workflow.py::test_production_runs_are_serialized_without_cancelling` |
 | AC-3 | `unit_tests/test_deploy_workflow.py::test_main_ruleset_requires_a_green_pull_request_without_bypass` |

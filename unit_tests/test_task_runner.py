@@ -102,15 +102,17 @@ def test_browser_ci_pins_runtime_and_preserves_failure_diagnostics():
 
 def test_diagnostics_roundtrip_requires_capture_upload_download_and_content_verification():
     source = (Path(__file__).resolve().parents[1] / '.github/workflows/verify.yml').read_text(encoding="utf-8")
-    capture = source.split('  frontend-layout:', 1)[1].split('  diagnostics-roundtrip:', 1)[0]
-    download = source.split('  diagnostics-roundtrip:', 1)[1]
-    assert 'python scripts/task.py diagnostics-generate' in capture
-    assert 'name: browser-diagnostics-roundtrip' in capture
-    assert 'if-no-files-found: error' in capture
-    assert 'needs: frontend-pwa' in download
-    assert re.search(r'actions/download-artifact@[0-9a-f]{40} # v8[.]', download)
-    assert 'name: browser-diagnostics-roundtrip' in download
-    assert 'python scripts/task.py diagnostics-verify' in download
+    # SPEC-158: one job captures, uploads, deletes its local copy, downloads and verifies.
+    pwa = source.split('  frontend-pwa:', 1)[1].split('\n  # With rollback', 1)[0]
+    assert '  diagnostics-roundtrip:' not in source
+    capture = pwa.index('python scripts/task.py diagnostics-generate')
+    upload = pwa.index('name: browser-diagnostics-roundtrip')
+    delete = pwa.index('run: rm -rf .artifacts/browser/roundtrip')
+    download = re.search(r'actions/download-artifact@[0-9a-f]{40} # v8[.]', pwa)
+    assert download and capture < upload < delete < download.start()
+    assert pwa.count('name: browser-diagnostics-roundtrip') == 2
+    assert 'if-no-files-found: error' in pwa[upload:delete]
+    assert download.start() < pwa.index('python scripts/task.py diagnostics-verify')
 
 
 def test_downloaded_diagnostics_validate_checksums_trace_contents_and_safe_paths(tmp_path):
@@ -146,7 +148,8 @@ def test_browser_jobs_are_independent_and_keep_timeout_diagnostics():
     source = (root / '.github/workflows/verify.yml').read_text(encoding="utf-8")
     for gate in ('frontend-layout', 'frontend-e2e', 'frontend-pwa'):
         body = re.search(r'^  ' + gate + r':\n(.*?)(?=^  [a-z]|\Z)', source, re.M | re.S)[1]
-        assert 'needs:' not in body
+        # Independent of each other: the only need is the docs-only classification (SPEC-158).
+        assert re.findall(r'^    needs: (.+)$', body, re.M) == ['changes']
         assert 'uses: ./.github/actions/browser-setup' in body
         assert f'python scripts/task.py {gate} && exit 0' in body
         assert 'if: always() && (failure() || cancelled())' in body

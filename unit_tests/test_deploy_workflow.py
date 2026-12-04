@@ -3,6 +3,7 @@
 import json
 import os
 import re
+import shlex
 import shutil
 import subprocess
 import sys
@@ -13,7 +14,8 @@ import pytest
 
 ROOT = Path(__file__).resolve().parents[1]
 WORKFLOW = (ROOT / ".github" / "workflows" / "verify.yml").read_text(encoding="utf-8").replace("\r\n", "\n")
-TEST_JOBS = {"verify", "frontend-layout", "frontend-e2e", "frontend-pwa", "diagnostics-roundtrip"}
+TEST_JOBS = {"verify", "frontend-layout", "frontend-e2e", "frontend-pwa"}
+BROWSER_JOBS = TEST_JOBS - {"verify"}
 
 
 def jobs() -> dict[str, str]:
@@ -34,27 +36,82 @@ def needs(block: str) -> set[str]:
 
 def test_deploy_runs_only_for_main_after_every_test_job():
     workflow_jobs = jobs()
-    assert set(workflow_jobs) == TEST_JOBS | {"deploy", "release-check", "rollback", "release"}
-    for trigger in ("push:", "pull_request:", "schedule:", "workflow_dispatch:"):
+    assert set(workflow_jobs) == TEST_JOBS | {"changes", "deploy", "release-check", "rollback", "release"}
+    for trigger in ("push:", "pull_request:", "workflow_dispatch:"):
         assert re.search(rf"^  {trigger}$", WORKFLOW, re.M)
     deploy = workflow_jobs["deploy"]
-    assert ("    if: github.ref == 'refs/heads/main' && (github.event_name == 'push' "
-            "|| github.event_name == 'workflow_dispatch')") in deploy
+    assert ("    if: >-\n"
+            "      ${{ !cancelled() && github.ref == 'refs/heads/main'\n"
+            "      && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')\n"
+            "      && !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled')\n"
+            "      && !contains(needs.*.result, 'skipped') }}\n") in deploy
     assert needs(deploy) == TEST_JOBS
     assert needs(workflow_jobs["release-check"]) == {"deploy"}
     assert needs(workflow_jobs["release"]) == {"release-check"}
     assert needs(workflow_jobs["rollback"]) == {"deploy", "release-check"}
 
 
-def test_ci_tests_every_push_pull_request_and_weekly_schedule_including_docs():
-    """SPEC-061: every branch push, PR merge result and a weekly run get the full harness;
-    documentation-only changes are no longer skipped, so docs-check always guards them."""
+def test_ci_tests_each_commit_once_including_docs():
+    """SPEC-158 (replacing SPEC-061's branch pushes and weekly run): pull requests and manual
+    runs get the full harness, a push runs only on main, and nothing is scheduled. A pull
+    request marked ready for review runs too. Documentation-only changes still run verify,
+    so docs-check always guards them."""
     triggers = WORKFLOW.split("\non:\n", 1)[1].split("\n\n", 1)[0]
-    assert triggers == ('  push:\n  pull_request:\n  schedule:\n    - cron: "0 1 * * 1"\n'
-                        "  workflow_dispatch:")
-    assert "paths-ignore" not in WORKFLOW and "branches:" not in triggers
-    # A scheduled or branch run never deploys: only push/dispatch on main does.
-    assert "github.event_name == 'schedule'" not in jobs()["deploy"]
+    assert triggers == ("  push:\n    branches: [main]\n  pull_request:\n"
+                        "    types: [opened, synchronize, reopened, ready_for_review]\n  workflow_dispatch:")
+    assert "paths-ignore" not in WORKFLOW and "schedule" not in triggers and "cron" not in WORKFLOW
+    assert "docs_only" not in jobs()["verify"]
+
+
+def test_a_push_to_main_tests_again_before_deploying():
+    """SPEC-158: GitHub Free cannot enforce the ruleset on a private repository, so a merge may
+    be untested or behind main; main's push runs every test job (none is skipped on push) and
+    deploy needs all of them to pass. Every later job states its condition, because the skipped
+    `changes` job would otherwise skip it."""
+    workflow_jobs = jobs()
+    assert "github.event_name != 'push'" not in WORKFLOW
+    assert "    if: ${{ !github.event.pull_request.draft }}\n" in workflow_jobs["verify"]
+    assert "    if: ${{ !cancelled() && needs.deploy.result == 'success' }}" in workflow_jobs["release-check"]
+    assert ("    if: ${{ !cancelled() && needs.release-check.result == 'success' }}"
+            in workflow_jobs["release"])
+
+
+def test_drafts_run_nothing_and_documentation_only_pull_requests_skip_the_browser_jobs():
+    """SPEC-158: a draft runs nothing until it is ready for review; a pull request or push to main
+    touching only Markdown or docs/ skips the browser jobs (such a push deploys nothing), and they
+    still run whenever the classification fails."""
+    workflow_jobs = jobs()
+    changes = workflow_jobs["changes"]
+    assert ("    if: github.event_name == 'push' || (github.event_name == 'pull_request'"
+            " && !github.event.pull_request.draft)\n") in changes
+    assert 'gh api "repos/$GITHUB_REPOSITORY/compare/$BEFORE...$GITHUB_SHA"' in changes
+    assert "if (.files | length) < 300 then" in changes, "a truncated comparison is never documentation"
+    assert "BEFORE: ${{ github.event.before }}" in changes
+    assert re.search(r"^    permissions:\n      contents: read\n      pull-requests: read$", changes, re.M)
+    assert "secrets." not in changes and "checkout" not in changes
+    for name in BROWSER_JOBS:
+        block = workflow_jobs[name]
+        assert needs(block) == {"changes"}, name
+        assert ("    if: ${{ !cancelled() && !github.event.pull_request.draft"
+                " && needs.changes.outputs.docs_only != 'true' }}\n") in block, name
+    # The classification itself, against a stand-in for `gh api`.
+    script = textwrap.dedent(changes.split("        run: |\n", 1)[1])
+    assert "--jq '.[] | .filename, (.previous_filename // empty)'" in script
+    if os.name != "posix" or shutil.which("bash") is None:
+        return
+    for files, expected in ((["README.md", "docs/specs/158-x.md", "CHANGELOG.md"], "true"),
+                            (["README.md", "frontend/app.js"], "false"),
+                            ([".github/pull_request_template.md"], "false"),
+                            (["docs/moved.js", "frontend/moved.js"], "false"),
+                            ([], "false")):
+        listing = shlex.quote("".join(f"{name}\n" for name in files))
+        for event in ("pull_request", "push"):
+            result = subprocess.run(
+                ["bash", "-c", f"gh() {{ printf '%s' {listing}; }}\n{script}"],
+                env={**os.environ, "GITHUB_OUTPUT": os.devnull, "GITHUB_REPOSITORY": "o/r", "PR_NUMBER": "1",
+                     "GITHUB_EVENT_NAME": event, "BEFORE": "a" * 40, "GITHUB_SHA": "b" * 40},
+                capture_output=True, text=True, check=True)
+            assert result.stdout.strip() == f"Changes only documentation: {expected}", (event, files)
 
 
 def test_only_the_deploy_and_rollback_jobs_receive_the_fly_token():
@@ -265,8 +322,8 @@ def test_fly_token_jobs_run_in_the_production_environment():
     job never runs with production's secrets.
     """
     offsite = "\n".join(line for line in OFFSITE.splitlines() if not line.lstrip().startswith("#"))
-    backup, keepalive = offsite.split("\n  backup:\n", 1)[1].split("\n  keep-schedules-enabled:\n", 1)
-    blocks = {**jobs(), "offsite-backup": backup, "keep-schedules-enabled": keepalive}
+    backup = offsite.split("\n  backup:\n", 1)[1]
+    blocks = {**jobs(), "offsite-backup": backup}
     holders = {name for name, block in blocks.items() if "secrets.FLY_API_TOKEN" in block}
     assert holders == {"deploy", "rollback", "offsite-backup"}
     production = re.compile(r"^    environment:(?: production|\n      name: production\n      url: \S+)$", re.M)
@@ -275,23 +332,17 @@ def test_fly_token_jobs_run_in_the_production_environment():
         assert ("environment:" in block) == (name in holders), name
 
 
-def test_offsite_backup_keeps_every_scheduled_workflow_enabled():
-    """SPEC-116: GitHub disables schedules after 60 days without a commit; re-enable them daily."""
+def test_the_private_repository_runs_only_the_daily_backup_on_a_schedule():
+    """SPEC-158 (ending SPEC-116's daily re-enable): GitHub disables the schedules of a public
+    repository after 60 days without a commit, not of a private one, so no job keeps them
+    alive and no workflow grants actions: write; the backup is the only scheduled workflow."""
+    workflows = {path.name: path.read_text(encoding="utf-8") for path in (ROOT / ".github" / "workflows").glob("*.yml")}
+    scheduled = {name for name, text in workflows.items() if re.search(r"^  schedule:$", text, re.M)}
+    assert scheduled == {"offsite-backup.yml"}
     code = "\n".join(line for line in OFFSITE.splitlines() if not line.lstrip().startswith("#"))
-    backup, keepalive = code.split("\n  keep-schedules-enabled:\n", 1)
-    assert "actions: write" not in backup, "the job that touches production keeps read-only permissions"
-    assert re.search(r"^    permissions:\n      actions: write$", keepalive, re.M)
-    assert "needs:" not in keepalive, "the re-enable runs even when the backup fails"
-    assert "GH_TOKEN: ${{ github.token }}" in keepalive and "secrets." not in keepalive
-    assert 'gh api -X PUT "repos/$GITHUB_REPOSITORY/actions/workflows/$workflow/enable"' in keepalive
-    assert "::warning::" in keepalive and "exit 1" not in keepalive, "a failed re-enable only warns"
-    enabled = set(re.search(r"for workflow in ([^;]+);", keepalive).group(1).split())
-    scheduled = {
-        path.name
-        for path in (ROOT / ".github" / "workflows").glob("*.yml")
-        if re.search(r"^  schedule:$", path.read_text(encoding="utf-8"), re.M)
-    }
-    assert scheduled == enabled == {"offsite-backup.yml", "verify.yml"}
+    assert re.findall(r"^  ([a-z][a-z0-9-]*):$", code.split("\njobs:\n", 1)[1], re.M) == ["backup"]
+    for name, text in workflows.items():
+        assert "actions: write" not in text and "/enable" not in text, name
 
 
 def test_every_action_from_another_repository_is_pinned_to_a_commit():
