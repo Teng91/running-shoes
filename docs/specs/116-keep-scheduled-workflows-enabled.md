@@ -2,7 +2,7 @@
 
 - 狀態：Implemented
 - Owner：Running Shoes maintainers
-- 關聯 issue／ADR：[SPEC-078](078-daily-encrypted-offsite-backup.md)、[SPEC-061](061-ci-on-every-push-and-protected-main.md)
+- 關聯 issue／ADR：[SPEC-078](078-daily-encrypted-offsite-backup.md)、[SPEC-061](061-ci-on-every-push-and-protected-main.md)；repo 改回私人後由 [SPEC-158](158-private-repo-ci-minutes.md) 移除
 
 ## Problem
 
@@ -48,5 +48,5 @@
 
 | Acceptance criterion | Named test / command |
 | --- | --- |
-| AC-1 | `unit_tests/test_deploy_workflow.py::test_offsite_backup_keeps_every_scheduled_workflow_enabled` |
-| AC-2 | `unit_tests/test_deploy_workflow.py::test_offsite_backup_keeps_every_scheduled_workflow_enabled` |
+| AC-1 | `unit_tests/test_deploy_workflow.py::test_the_private_repository_runs_only_the_daily_backup_on_a_schedule`（SPEC-158 移除續命 job，改為確認不再需要它） |
+| AC-2 | `unit_tests/test_deploy_workflow.py::test_the_private_repository_runs_only_the_daily_backup_on_a_schedule` |

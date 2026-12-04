@@ -3,7 +3,7 @@
 ## [Unreleased]
 
 ### Changed
-- **CI 每個 commit 只測一次**（SPEC-158）：repo 改回私人後，Actions 分鐘數計入每月額度。分支 push 不再跑 CI，只有 pull request 跑完整測試；合併到 `main` 後不重跑 PR 已通過的 5 個測試 job，直接快照、部署、上線檢查與發版；拿掉每週一的排程。一個 PR 從約 57 分鐘降到約 40 分鐘。
+- **CI 每個 commit 只測一次**（SPEC-158）：repo 改回私人後，Actions 分鐘數計入每月額度。分支 push 不再跑 CI，只有 pull request 跑完整測試；合併到 `main` 後不重跑 PR 已通過的 5 個測試 job，直接快照、部署、上線檢查與發版；拿掉每週一的排程，以及異地備份每天重新啟用排程的 job（只有公開 repo 需要）。一個 PR 從約 57 分鐘降到約 40 分鐘，每月另省約 100 分鐘。
 
 ### Fixed
 - AI 上網搜尋排序時，社群與購物網站改以完整網域比對：`dropbox.com`、`netflix.com` 這類網址不再因為含有 `x.com` 而被排到後面。

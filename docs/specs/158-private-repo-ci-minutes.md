@@ -20,7 +20,7 @@
 ## Non-goals
 
 - 不改測試內容、瀏覽器重跑、部署、回滾或發版步驟，也不合併 job（必要檢查的名稱不變）。
-- 不改異地備份的排程與 `keep-schedules-enabled`（私人 repo 不會因 60 天沒 commit 停用排程，之後可另行移除）。
+- 不改異地備份的排程、加密與保留天數。
 - 不改 ruleset。
 
 ## Proposed design
@@ -30,9 +30,9 @@
 - `deploy` 的條件：`!cancelled()`、ref 為 `main`，且事件是 push，或是手動執行並且沒有任何測試 job 失敗、取消或跳過。
 - GitHub 預設會跳過「祖先 job 有被跳過」的 job，即使它直接依賴的 job 成功；因此 `release-check` 與 `release` 明確寫出 `!cancelled()` 與上一個 job 成功的條件。`rollback` 原本就有自己的條件。
 - 為什麼合併後不必重測：ruleset 要求 PR 的 5 個測試 job 通過，且分支必須跟上最新 `main`（strict）；合併後的 `main` 就是 PR 已測過的合併結果。`main` 也不能直接 push。
-- `offsite-backup.yml` 的重新啟用清單只剩 `offsite-backup.yml`。
+- 移除 `offsite-backup.yml` 的 `keep-schedules-enabled` job（SPEC-116）：GitHub 只會停用「公開」repo 60 天沒有 commit 的排程，私人 repo 不需要每天重新啟用；它每天多算 1 分鐘，也是唯一有 `actions: write` 的 job。
 
-每個 PR 從約 57 分鐘降到約 40 分鐘（PR 17 分鐘＋部署約 5 分鐘＋分支跟上 `main` 時的重測），每月少掉排程的約 70 分鐘。
+每個 PR 從約 57 分鐘降到約 40 分鐘（PR 17 分鐘＋部署約 5 分鐘＋分支跟上 `main` 時的重測），每月少掉每週排程的約 70 分鐘與續命 job 的約 30 分鐘。
 
 ## Security and data isolation
 
@@ -49,7 +49,7 @@
 
 - [x] AC-1：Given `verify.yml`，When 讀取觸發條件，Then 只有 `main` 的 push、pull request 與手動執行，沒有排程與 `paths-ignore`。
 - [x] AC-2：Given push 到 `main`，When workflow 執行，Then 5 個測試 job 被跳過，`deploy`、`release-check` 與 `release` 仍依序執行；手動執行時任何測試 job 沒通過就不部署；ruleset 仍要求 5 個測試 job 且分支必須跟上 `main`。
-- [x] AC-3：Given repo 中有排程的 workflow，When 續命 job 重新啟用排程，Then 清單與實際有排程的 workflow 一致，只剩 `offsite-backup.yml`。
+- [x] AC-3：Given `.github/workflows`，When 找出有排程的 workflow 與權限，Then 只有 `offsite-backup.yml` 有排程、它只有 `backup` 一個 job，且沒有 workflow 授予 `actions: write` 或呼叫重新啟用 API。
 
 ## Test traceability
 
@@ -57,4 +57,4 @@
 | --- | --- |
 | AC-1 | `unit_tests/test_deploy_workflow.py::test_ci_tests_each_commit_once_including_docs` |
 | AC-2 | `unit_tests/test_deploy_workflow.py::test_a_push_to_main_deploys_without_testing_again`、`unit_tests/test_deploy_workflow.py::test_deploy_runs_only_for_main_after_every_test_job` |
-| AC-3 | `unit_tests/test_deploy_workflow.py::test_offsite_backup_keeps_every_scheduled_workflow_enabled` |
+| AC-3 | `unit_tests/test_deploy_workflow.py::test_the_private_repository_runs_only_the_daily_backup_on_a_schedule` |

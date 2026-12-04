@@ -1328,7 +1328,7 @@ Machine 若已停止，先用 `fly machine start <id> -a running-shoes` 啟動�
 
 換金鑰：產生新的一組、更新 `BACKUP_AGE_RECIPIENT`；舊私鑰保留到用它加密的最後一份 artifact 到期（30 天）為止。
 
-排程續命（SPEC-116）：公開 repo 連續 60 天沒有 commit 時，GitHub 會悄悄停用所有排程 workflow。同一個 workflow 的 `keep-schedules-enabled` job 每天以 `GITHUB_TOKEN` 重新啟用 `offsite-backup.yml`（SPEC-158 起唯一有排程的 workflow；repo 是私人時 GitHub 不會這樣停用），不產生 commit；只有這個 job 有 `actions: write`，失敗只發警告，不影響備份。GitHub 沒有文件保證這會重設 60 天計時；若仍收到排程停用的通知信，改用 repo 以外的 cron 呼叫 `workflow_dispatch`。
+排程續命：repo 公開時，`keep-schedules-enabled` job 每天重新啟用排程，避免 GitHub 在 60 天沒有 commit 時停用（SPEC-116）。私人 repo 不會被這樣停用，所以 SPEC-158 移除了這個 job。
 
 還原：從 Actions 執行頁下載 artifact（zip 解開後是 `.tar.gz.age`），把私鑰從密碼管理器暫存到 Git 以外的私人位置，然後：
 

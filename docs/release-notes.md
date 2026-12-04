@@ -8,7 +8,7 @@
 
 - `verify.yml` 只由 `main` 的 push、pull request 與手動執行觸發，拿掉每週排程。5 個測試 job 在 push 時跳過；`deploy` 以 `!cancelled()` 越過被跳過的測試 job，手動執行仍要求全部測試通過；`release-check` 與 `release` 明確要求上一個 job 成功，因為 GitHub 預設會跳過祖先被跳過的 job。
 - 合併後不重測的前提是 ruleset 的 strict 必要檢查：PR 必須跟上最新 `main` 且 5 個測試 job 通過。部署前快照、release-check 與自動回滾不變。
-- `offsite-backup.yml` 的續命清單只剩它自己。
+- 移除 `offsite-backup.yml` 的 `keep-schedules-enabled` job（SPEC-116）：GitHub 只停用公開 repo 的閒置排程，私人 repo 不需要；沒有 workflow 再授予 `actions: write`。
 - 回滾：revert workflow 變更；沒有資料、schema 或映像相依。
 
 ### 比賽紀錄的審查修正（SPEC-157，v5.6.2）
