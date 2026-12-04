@@ -3,6 +3,7 @@
 import json
 import os
 import re
+import shlex
 import shutil
 import subprocess
 import sys
@@ -40,9 +41,10 @@ def test_deploy_runs_only_for_main_after_every_test_job():
         assert re.search(rf"^  {trigger}$", WORKFLOW, re.M)
     deploy = workflow_jobs["deploy"]
     assert ("    if: >-\n"
-            "      ${{ !cancelled() && github.ref == 'refs/heads/main' && (github.event_name == 'push'\n"
-            "      || (github.event_name == 'workflow_dispatch' && !contains(needs.*.result, 'failure')\n"
-            "      && !contains(needs.*.result, 'cancelled') && !contains(needs.*.result, 'skipped'))) }}\n") in deploy
+            "      ${{ !cancelled() && github.ref == 'refs/heads/main'\n"
+            "      && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')\n"
+            "      && !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled')\n"
+            "      && !contains(needs.*.result, 'skipped') }}\n") in deploy
     assert needs(deploy) == TEST_JOBS
     assert needs(workflow_jobs["release-check"]) == {"deploy"}
     assert needs(workflow_jobs["release"]) == {"release-check"}
@@ -61,37 +63,37 @@ def test_ci_tests_each_commit_once_including_docs():
     assert "docs_only" not in jobs()["verify"]
 
 
-def test_a_push_to_main_deploys_without_testing_again():
-    """SPEC-158: the ruleset merges only an up-to-date pull request whose test jobs passed,
-    so main's push skips them; every later job states its condition, because GitHub would
-    otherwise skip a job whose ancestors were skipped."""
+def test_a_push_to_main_tests_again_before_deploying():
+    """SPEC-158: GitHub Free cannot enforce the ruleset on a private repository, so a merge may
+    be untested or behind main; main's push runs every test job (none is skipped on push) and
+    deploy needs all of them to pass. Every later job states its condition, because the skipped
+    `changes` job would otherwise skip it."""
     workflow_jobs = jobs()
-    assert "    if: github.event_name != 'push' && !github.event.pull_request.draft\n" in workflow_jobs["verify"]
-    for name in BROWSER_JOBS:
-        assert "github.event_name != 'push' && !github.event.pull_request.draft" in workflow_jobs[name], name
+    assert "github.event_name != 'push'" not in WORKFLOW
+    assert "    if: ${{ !github.event.pull_request.draft }}\n" in workflow_jobs["verify"]
     assert "    if: ${{ !cancelled() && needs.deploy.result == 'success' }}" in workflow_jobs["release-check"]
     assert ("    if: ${{ !cancelled() && needs.release-check.result == 'success' }}"
             in workflow_jobs["release"])
-    # The safety this relies on: a merge needs the test jobs green on a branch up to date with main.
-    ruleset = json.loads((ROOT / ".github" / "rulesets" / "main.json").read_text(encoding="utf-8"))
-    checks = next(rule["parameters"] for rule in ruleset["rules"] if rule["type"] == "required_status_checks")
-    assert checks["strict_required_status_checks_policy"] is True
-    assert {check["context"] for check in checks["required_status_checks"]} == TEST_JOBS
 
 
 def test_drafts_run_nothing_and_documentation_only_pull_requests_skip_the_browser_jobs():
-    """SPEC-158: a draft runs nothing until it is ready for review; a pull request touching only
-    Markdown or docs/ skips the browser jobs, which still run whenever the classification fails."""
+    """SPEC-158: a draft runs nothing until it is ready for review; a pull request or push to main
+    touching only Markdown or docs/ skips the browser jobs (such a push deploys nothing), and they
+    still run whenever the classification fails."""
     workflow_jobs = jobs()
     changes = workflow_jobs["changes"]
-    assert "    if: github.event_name == 'pull_request' && !github.event.pull_request.draft\n" in changes
+    assert ("    if: github.event_name == 'push' || (github.event_name == 'pull_request'"
+            " && !github.event.pull_request.draft)\n") in changes
+    assert 'gh api "repos/$GITHUB_REPOSITORY/compare/$BEFORE...$GITHUB_SHA"' in changes
+    assert "if (.files | length) < 300 then" in changes, "a truncated comparison is never documentation"
+    assert "BEFORE: ${{ github.event.before }}" in changes
     assert re.search(r"^    permissions:\n      contents: read\n      pull-requests: read$", changes, re.M)
     assert "secrets." not in changes and "checkout" not in changes
     for name in BROWSER_JOBS:
         block = workflow_jobs[name]
         assert needs(block) == {"changes"}, name
-        assert ("    if: ${{ !cancelled() && github.event_name != 'push' && !github.event.pull_request.draft\n"
-                "      && needs.changes.outputs.docs_only != 'true' }}\n") in block, name
+        assert ("    if: ${{ !cancelled() && !github.event.pull_request.draft"
+                " && needs.changes.outputs.docs_only != 'true' }}\n") in block, name
     # The classification itself, against a stand-in for `gh api`.
     script = textwrap.dedent(changes.split("        run: |\n", 1)[1])
     assert "--jq '.[] | .filename, (.previous_filename // empty)'" in script
@@ -102,12 +104,14 @@ def test_drafts_run_nothing_and_documentation_only_pull_requests_skip_the_browse
                             ([".github/pull_request_template.md"], "false"),
                             (["docs/moved.js", "frontend/moved.js"], "false"),
                             ([], "false")):
-        listing = "".join(f"{name}\n" for name in files)
-        result = subprocess.run(
-            ["bash", "-c", f"gh() {{ printf '%s' {listing!r}; }}\n{script}"],
-            env={**os.environ, "GITHUB_OUTPUT": os.devnull, "GITHUB_REPOSITORY": "o/r", "PR_NUMBER": "1"},
-            capture_output=True, text=True, check=True)
-        assert result.stdout.strip() == f"Changes only documentation: {expected}", files
+        listing = shlex.quote("".join(f"{name}\n" for name in files))
+        for event in ("pull_request", "push"):
+            result = subprocess.run(
+                ["bash", "-c", f"gh() {{ printf '%s' {listing}; }}\n{script}"],
+                env={**os.environ, "GITHUB_OUTPUT": os.devnull, "GITHUB_REPOSITORY": "o/r", "PR_NUMBER": "1",
+                     "GITHUB_EVENT_NAME": event, "BEFORE": "a" * 40, "GITHUB_SHA": "b" * 40},
+                capture_output=True, text=True, check=True)
+            assert result.stdout.strip() == f"Changes only documentation: {expected}", (event, files)
 
 
 def test_only_the_deploy_and_rollback_jobs_receive_the_fly_token():

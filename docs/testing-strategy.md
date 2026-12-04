@@ -304,7 +304,7 @@ SPEC-032：合成資料驗證歷史筆數上限（v4.7.3 起 10,000／10,001）�
 
 ## SPEC-158 私人 repo 的 CI 每個 commit 只測一次
 
-[規格與具名案例](specs/158-private-repo-ci-minutes.md) 以文字解析 `verify.yml`：觸發條件只有 main 的 push、pull request 與手動執行，沒有排程；5 個測試 job 在 push 時跳過，`deploy` 在 main 的 push 越過被跳過的測試 job、手動執行時任何測試 job 沒通過就不部署，`release-check` 與 `release` 明確要求上一個 job 成功（GitHub 預設會跳過祖先被跳過的 job）；同時確認 ruleset 仍要求 5 個測試 job 且分支必須跟上 main，這是合併後不必重測的前提。另一個測試確認有排程的 workflow 只剩異地備份、它只有 `backup` 一個 job，且沒有 workflow 授予 `actions: write` 或呼叫重新啟用 API。draft PR 不跑任何 job、按 ready for review 才跑；`changes` job 以替身 `gh` 執行實際的分類腳本，確認只改 Markdown／`docs/` 才判定為文件 PR（`.github` 裡的 Markdown、改名前是程式碼的檔案與空清單都不算），瀏覽器 job 只依賴它，且它失敗時仍執行。diagnostics 往返併入 `frontend-pwa`：上傳後先刪除本機副本再下載驗證。`docs-check` 依每個主題自己的尺寸清單計算版面組數（26）。實際的跳過與部署由合併後 main 上的 GitHub Actions 驗證。
+[規格與具名案例](specs/158-private-repo-ci-minutes.md) 以文字解析 `verify.yml`：觸發條件只有 main 的 push、pull request（含 ready for review）與手動執行，沒有排程；沒有測試 job 因為是 push 而跳過（私人 repo 的 ruleset 不生效，main 部署前要自己測過），`deploy` 需要 4 個測試 job 全部通過，`deploy`、`release-check` 與 `release` 明確寫出條件（GitHub 預設會跳過祖先被跳過的 job）。另一個測試確認有排程的 workflow 只剩異地備份、它只有 `backup` 一個 job，且沒有 workflow 授予 `actions: write` 或呼叫重新啟用 API。draft PR 不跑任何 job、按 ready for review 才跑；`changes` job 以替身 `gh` 對 PR 與 push 各執行一次實際的分類腳本，確認只改 Markdown／`docs/` 才判定為文件變更（`.github` 裡的 Markdown、改名前是程式碼的檔案與空清單都不算，push 的比較超過 300 個檔案也不算），瀏覽器 job 只依賴它，且它失敗時仍執行。diagnostics 往返併入 `frontend-pwa`：上傳後先刪除本機副本再下載驗證。`docs-check` 依每個主題自己的尺寸清單計算版面組數（26）。實際的跳過與部署由合併後 main 上的 GitHub Actions 驗證。
 
 ## SPEC-157 比賽紀錄的審查修正
 

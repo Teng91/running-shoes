@@ -3,7 +3,7 @@
 ## [Unreleased]
 
 ### Changed
-- **CI 每個 commit 只測一次**（SPEC-158）：repo 改回私人後，Actions 分鐘數計入每月額度。分支 push 不再跑 CI，只有 pull request 跑完整測試；合併到 `main` 後不重跑 PR 已通過的 5 個測試 job，直接快照、部署、上線檢查與發版；拿掉每週一的排程，以及異地備份每天重新啟用排程的 job（只有公開 repo 需要）。draft PR 不跑 CI，按「Ready for review」才跑；只改 Markdown 或 `docs/` 的 PR 不跑瀏覽器測試。版面矩陣暗色只測 3 種尺寸（40 → 26 組）並放寬每個瀏覽器的時限，`diagnostics-roundtrip` 併進 `frontend-pwa`（必要檢查 5 → 4 個）。一次 PR 的 CI 從 20 分鐘降到約 16 分鐘（只改文件約 5 分鐘），每月另省約 100 分鐘。
+- **私人 repo 的 CI 少跑一點**（SPEC-158）：repo 改回私人後，Actions 分鐘數計入每月額度。分支 push 不再跑 CI，pull request 與合併後的 `main` 各測一次（GitHub 免費方案的私人 repo 不能用 ruleset，所以 `main` 照舊先測再部署）；拿掉每週一的排程，以及異地備份每天重新啟用排程的 job（只有公開 repo 需要）。draft PR 不跑 CI，按「Ready for review」才跑；只改 Markdown 或 `docs/` 的 PR 與 push 不跑瀏覽器測試（這樣的 push 不部署）。版面矩陣暗色只測 3 種尺寸（40 → 26 組）並放寬每個瀏覽器的時限，`diagnostics-roundtrip` 併進 `frontend-pwa`（測試 job 5 → 4 個）。一次測試從 20 分鐘降到約 16 分鐘（只改文件約 5 分鐘），一個 PR 從約 57 分鐘降到約 37 分鐘，每月另省約 100 分鐘。
 
 ### Fixed
 - AI 上網搜尋排序時，社群與購物網站改以完整網域比對：`dropbox.com`、`netflix.com` 這類網址不再因為含有 `x.com` 而被排到後面。

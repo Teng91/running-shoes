@@ -158,7 +158,7 @@ flowchart LR
 
 ### 5. 部署：從 merge 到上線
 
-1. PR 的 4 個測試 job 全部通過才能合併到 `main`。
+1. PR 的 4 個測試 job 全部通過再合併到 `main`；合併後在 `main` 上再測一次，通過才部署。
 2. 合併後喚醒正式機器，在 volume 上先做資料庫快照，再部署新映像。
 3. `release-check` 匿名、唯讀地確認 schema、API contract、61 個資產的雜湊與 MIME、未登入一律被拒、手機啟動與離線 shell；失敗時若這次部署沒有改 schema，CI 自動重新部署上一版映像，有 migration 時改用文件化的回滾腳本（SPEC-144）。
 4. `package.json` 版號是新的就自動打 tag、用 CHANGELOG 發 GitHub Release；開著的 App 在安全時機自動換成新版。
@@ -213,14 +213,15 @@ flowchart LR
 ```text
 pull request  ─▶ verify（Ruff、mypy、架構邊界、secret 掃描、依賴弱點、pytest、前端回歸、文件一致性）
 （draft 不跑）  ├▶ frontend-layout ─┐
-               ├▶ frontend-e2e    ─┼─ 4 個 job 全綠、分支跟上 main 才能合併
+               ├▶ frontend-e2e    ─┼─ 4 個 job 全綠再合併
                └▶ frontend-pwa（含 diagnostics 往返）
                   只改 Markdown／docs/ 時三個瀏覽器 job 跳過
-merge 到 main ─▶ （不重測）喚醒機器 → volume 上快照資料庫 → 部署 → release-check → 打 tag、發 Release
+merge 到 main ─▶ 4 個測試 job 再跑一次 → 喚醒機器 → volume 上快照資料庫 → 部署 → release-check → 打 tag、發 Release
+               （只改文件時只跑 verify，不部署）
                （release-check 失敗且 schema 沒變 ─▶ 自動回到上一版映像）
 ```
 
-- repo 是私人的，每個 job 的分鐘數都計入 GitHub Actions 每月額度，所以每個 commit 只測一次（SPEC-158）：分支 push 與 draft PR 不跑，只改文件的 PR 不跑瀏覽器測試，合併後也不重跑 PR 已通過的測試。
+- repo 是私人的，每個 job 的分鐘數都計入 GitHub Actions 每月額度，所以盡量少跑（SPEC-158）：分支 push 與 draft PR 不跑，只改文件的 PR 與 push 不跑瀏覽器測試，沒有排程。
 
 - 只有部署、回滾與異地備份 job 引用 `FLY_API_TOKEN`，它們在只允許 `main` 的 `production` environment 中執行；測試 job 沒有任何 secret，fork 的 PR 也拿不到。token 目前是 repository secret（見維運手冊「一次性設定」）。
 - 瀏覽器 job 失敗會重跑一次；重跑後通過時仍留下警告、run summary 的一行說明與第一次的診斷 artifact，不穩定的測試不會被藏起來（SPEC-144）。
@@ -1140,9 +1141,9 @@ unset MIGRATION_PASSWORD_VALUE
 
 ### 日常開發流程、自動部署與發版（SPEC-048）
 
-之後不必在本機執行 `fly deploy`：**PR 合併進 `main` 就會自動部署**。`main` 受 GitHub ruleset 保護（SPEC-061）：只能透過 PR 合併，PR 的 4 個測試 job 全部通過、分支也跟上最新 `main` 才能按 merge，不能直接 push 或 force push，管理員也一樣。`.github/workflows/verify.yml` 依序執行，前一步沒過，後面就不跑：
+之後不必在本機執行 `fly deploy`：**PR 合併進 `main` 就會自動部署**。repo 是私人的，GitHub 免費方案不能用 ruleset 或 branch protection，所以 `main` 沒有強制保護：請只透過 PR 合併，等 PR 的 4 個測試 job 全部通過再按 merge（`.github/rulesets/main.json` 是 repo 公開時用的設定，現在不生效）。因為沒有強制保護，合併後會在 `main` 上再測一次，通過才部署。`.github/workflows/verify.yml` 依序執行，前一步沒過，後面就不跑：
 
-1. **測試**（在 PR 上執行，合併後不重跑）：`verify`（後端、前端、文件與安全檢查）、版面矩陣、CRUD E2E、PWA 與 diagnostics 往返（同一個 job）。三個 browser job 與部署後檢查遇到失敗會自動重跑一次，因為 CI 的 WebKit 偶爾回報內部錯誤；重跑通過仍會留下黃色警告，真正的錯誤兩次都會失敗。
+1. **測試**（PR 與合併後的 `main` 各跑一次）：`verify`（後端、前端、文件與安全檢查）、版面矩陣、CRUD E2E、PWA 與 diagnostics 往返（同一個 job）。三個 browser job 與部署後檢查遇到失敗會自動重跑一次，因為 CI 的 WebKit 偶爾回報內部錯誤；重跑通過仍會留下黃色警告，真正的錯誤兩次都會失敗。
 2. **部署前快照**：在 Fly 主機上用 `scripts/database_backup.py create` 建立並驗證一份資料庫快照（`/data/backups/predeploy`，保留最新 10 份）。快照失敗就不部署。快照留在 Fly 的 volume 上，不會下載到 GitHub。
 3. **部署**：`flyctl deploy --remote-only --ha=false`（SQLite 只能跑一台機器）。
 4. **部署後檢查**：匿名、唯讀的 `release-check`，比對正式站與這個 commit 的資產、API 與離線 shell。
@@ -1153,9 +1154,9 @@ unset MIGRATION_PASSWORD_VALUE
 其他行為：
 
 - 只有 pull request 跑完整測試，測的是「分支合併進目前 `main`」後的結果，不部署；推到分支但還沒開 PR 時不跑；draft PR 也不跑，按「Ready for review」才跑，改到一半先開 draft 不花分鐘數。同一個 PR 有更新的 push 時，舊的那次會被取消。
-- 合併到 `main` 後不再重跑 4 個測試 job，直接從部署前快照開始：ruleset 只讓測試通過、且已跟上最新 `main` 的 PR 合併，所以 `main` 就是 PR 測過的結果（SPEC-158）。
+- 合併到 `main` 後再跑一次 4 個測試 job，全部通過才從部署前快照開始：沒有強制保護，`main` 可能是沒測過或落後的組合（SPEC-158）。只改文件的 push 只跑 `verify`，不部署。
 - 只改 Markdown（任何資料夾以外的 `*.md`）或 `docs/` 的 PR 仍跑 `verify`（`docs-check` 會檢查 README、規格與連結），三個瀏覽器 job 跳過；判斷由 `changes` job 讀 PR 的檔案清單（含改名前的路徑），它失敗時瀏覽器 job 照跑。
-- repo 是私人的，每個 job 至少算 1 分鐘，計入每月的 Actions 額度；一個 PR 約 16 分鐘（只改文件約 5 分鐘），合併後的部署約 5 分鐘。
+- repo 是私人的，每個 job 至少算 1 分鐘，計入每月的 Actions 額度；一次測試約 16 分鐘（只改文件約 5 分鐘），合併後再測一次加上部署約 21 分鐘，一個 PR 合計約 37 分鐘。
 - 沒有排程執行；依賴弱點掃描在每個 PR 的 `verify` 裡執行，Dependabot 另外會開升級 PR。
 - commit 訊息含 `[skip ci]` 時整個 workflow 都不跑；PR 會因為缺少必要檢查而無法合併。
 - main 的執行一次跑一個，正在部署的不會被取消；排隊時 GitHub 只保留最新的一個，中間那次會被跳過，最後部署的一定是最新的 main。

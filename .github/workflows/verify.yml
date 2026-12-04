@@ -6,9 +6,10 @@ name: Verify and deploy
 #   without a pull request run nothing, and a draft pull request runs nothing until it
 #   is marked ready for review. A pull request that changes only Markdown or docs/ runs
 #   verify (docs-check guards README, specs and links) but skips the browser jobs.
-# - push to main: deploys without testing again. The main ruleset only merges a pull
-#   request whose four test jobs passed on a branch up to date with main, so main's
-#   tree is the merge result those jobs already tested.
+# - push to main: runs the test jobs again and deploys only when all four pass. A private
+#   repository on GitHub Free cannot enforce a ruleset, so a merge may be untested or
+#   behind main; main is never deployed on the pull request's result. A documentation-only
+#   push runs verify alone and deploys nothing.
 # - workflow_dispatch: tests the chosen ref; on main it then deploys.
 # Deploying is: database snapshot → fly deploy → anonymous release check → tag and
 # GitHub Release when package.json carries a new version. A commit message containing
@@ -31,10 +32,11 @@ concurrency:
   cancel-in-progress: ${{ !(github.event_name != 'pull_request' && github.ref == 'refs/heads/main') }}
 
 jobs:
-  # SPEC-158: a pull request that changes only Markdown or docs/ (renames included) skips
-  # the browser jobs. Not a required check: if it fails, the browser jobs still run.
+  # SPEC-158: a pull request or push to main that changes only Markdown or docs/ (renames
+  # included) skips the browser jobs, and such a push then does not deploy. If this job
+  # fails, the browser jobs still run.
   changes:
-    if: github.event_name == 'pull_request' && !github.event.pull_request.draft
+    if: github.event_name == 'push' || (github.event_name == 'pull_request' && !github.event.pull_request.draft)
     runs-on: ubuntu-latest
     timeout-minutes: 3
     permissions:
@@ -48,9 +50,16 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           PR_NUMBER: ${{ github.event.pull_request.number }}
+          BEFORE: ${{ github.event.before }}
         run: |
-          files=$(gh api --paginate "repos/$GITHUB_REPOSITORY/pulls/$PR_NUMBER/files" \
-            --jq '.[] | .filename, (.previous_filename // empty)')
+          if [ "$GITHUB_EVENT_NAME" = pull_request ]; then
+            files=$(gh api --paginate "repos/$GITHUB_REPOSITORY/pulls/$PR_NUMBER/files" \
+              --jq '.[] | .filename, (.previous_filename // empty)')
+          else
+            # A comparison lists at most 300 files; a longer one never counts as documentation.
+            files=$(gh api "repos/$GITHUB_REPOSITORY/compare/$BEFORE...$GITHUB_SHA" \
+              --jq 'if (.files | length) < 300 then .files[] | .filename, (.previous_filename // empty) else "(too many files)" end')
+          fi
           if [ -n "$files" ] && ! printf '%s\n' "$files" | grep -Evq '^(docs/.+|[^/]+\.md)$'; then
             docs_only=true
           else
@@ -60,7 +69,7 @@ jobs:
           echo "Changes only documentation: $docs_only"
 
   verify:
-    if: github.event_name != 'push' && !github.event.pull_request.draft
+    if: ${{ !github.event.pull_request.draft }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
 
@@ -80,8 +89,7 @@ jobs:
 
   frontend-layout:
     needs: changes
-    if: ${{ !cancelled() && github.event_name != 'push' && !github.event.pull_request.draft
-      && needs.changes.outputs.docs_only != 'true' }}
+    if: ${{ !cancelled() && !github.event.pull_request.draft && needs.changes.outputs.docs_only != 'true' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     container:
@@ -123,8 +131,7 @@ jobs:
 
   frontend-e2e:
     needs: changes
-    if: ${{ !cancelled() && github.event_name != 'push' && !github.event.pull_request.draft
-      && needs.changes.outputs.docs_only != 'true' }}
+    if: ${{ !cancelled() && !github.event.pull_request.draft && needs.changes.outputs.docs_only != 'true' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     container:
@@ -163,8 +170,7 @@ jobs:
 
   frontend-pwa:
     needs: changes
-    if: ${{ !cancelled() && github.event_name != 'push' && !github.event.pull_request.draft
-      && needs.changes.outputs.docs_only != 'true' }}
+    if: ${{ !cancelled() && !github.event.pull_request.draft && needs.changes.outputs.docs_only != 'true' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 12
     container:
@@ -226,13 +232,15 @@ jobs:
   # project packages: they only drive flyctl against the app named in fly.toml.
   # SPEC-148: they run in the production environment, which only main may use. The token
   # is still a repository secret; as an environment secret a branch could not read it.
-  # SPEC-158: a push to main skips the test jobs (the merged pull request passed them), so
-  # deploy runs past skipped needs; a manual run on main deploys only if every test passed.
+  # SPEC-158: every test job must have passed, so a documentation-only push (browser jobs
+  # skipped) does not deploy. A skipped `changes` job (manual runs) would skip deploy under
+  # the implicit success(), so the condition is explicit.
   deploy:
     if: >-
-      ${{ !cancelled() && github.ref == 'refs/heads/main' && (github.event_name == 'push'
-      || (github.event_name == 'workflow_dispatch' && !contains(needs.*.result, 'failure')
-      && !contains(needs.*.result, 'cancelled') && !contains(needs.*.result, 'skipped'))) }}
+      ${{ !cancelled() && github.ref == 'refs/heads/main'
+      && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
+      && !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled')
+      && !contains(needs.*.result, 'skipped') }}
     needs: [verify, frontend-layout, frontend-e2e, frontend-pwa]
     runs-on: ubuntu-latest
     environment:
@@ -292,7 +300,7 @@ jobs:
   # Anonymous, read-only checks of the live site against this commit; no secrets.
   release-check:
     needs: deploy
-    # Explicit: the skipped test jobs of a push to main would otherwise skip it too.
+    # Explicit: the skipped `changes` job of a push to main would otherwise skip it too.
     if: ${{ !cancelled() && needs.deploy.result == 'success' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 10
