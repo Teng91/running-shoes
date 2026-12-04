@@ -110,8 +110,14 @@ def test_diagnostics_roundtrip_requires_capture_upload_download_and_content_veri
     delete = pwa.index('run: rm -rf .artifacts/browser/roundtrip')
     download = re.search(r'actions/download-artifact@[0-9a-f]{40} # v8[.]', pwa)
     assert download and capture < upload < delete < download.start()
-    assert pwa.count('name: browser-diagnostics-roundtrip') == 2
+    assert pwa.count('name: browser-diagnostics-roundtrip') == 3, 'one upload, a download and its retry'
     assert 'if-no-files-found: error' in pwa[upload:delete]
+    # A fresh artifact may not be downloadable yet: the first download may fail, the retry may not.
+    first, retry = pwa.split('      - name: Download synthetic diagnostics again\n', 1)
+    assert 'id: download\n        continue-on-error: true\n' in first.split('      - name: Download synthetic diagnostics\n', 1)[1]
+    assert "if: steps.download.outcome == 'failure'\n        run: sleep 20" in first
+    assert "if: steps.download.outcome == 'failure'" in retry and 'continue-on-error' not in retry
+    assert re.search(r'actions/download-artifact@[0-9a-f]{40} # v8[.]', retry)
     assert download.start() < pwa.index('python scripts/task.py diagnostics-verify')
 
 

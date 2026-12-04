@@ -35,7 +35,7 @@
 - 新的 `changes` job（push 與非 draft 的 PR 執行，權限 `contents: read`、`pull-requests: read`，不 checkout）以 `gh api` 讀檔案清單：PR 讀 `pulls/{n}/files`，push 讀 `compare/{before}...{sha}`（比較超過 300 個檔案時會截斷，一律不算文件）。連改名前的路徑一起，全部符合 `^(docs/.+|[^/]+\.md)$` 才輸出 `docs_only=true`。三個瀏覽器 job `needs: changes`，條件是 `!cancelled()` 且 `docs_only != 'true'`：`changes` 失敗或被跳過（手動執行）時瀏覽器 job 照跑，所以分類出錯只會多測、不會少測。
 - `deploy` 的條件：`!cancelled()`、ref 為 `main`、事件是 push 或手動執行，而且 4 個測試 job 沒有失敗、取消或跳過。文件 push 的瀏覽器 job 被跳過，所以不部署；它不改正式映像的內容。
 - GitHub 預設會跳過「祖先 job 有被跳過」的 job，即使它直接依賴的 job 成功；手動執行時 `changes` 被跳過，因此 `deploy`、`release-check` 與 `release` 都明確寫出條件。`rollback` 原本就有自己的條件。
-- `frontend-pwa` 上傳合成診斷後先刪除本機副本，再以 `actions/download-artifact` 下載並執行 `diagnostics-verify`，驗證的仍是 GitHub 存下再交回的內容；`diagnostics-roundtrip` job 移除。
+- `frontend-pwa` 上傳合成診斷後先刪除本機副本，再以 `actions/download-artifact` 下載並執行 `diagnostics-verify`，驗證的仍是 GitHub 存下再交回的內容；`diagnostics-roundtrip` job 移除。剛上傳的 artifact 可能還下載不到（合併後 main 的第一次執行回報 `No artifacts found for ID`），所以第一次下載失敗時等 20 秒再下載一次，第二次必須成功。
 - `unit_tests/frontend_layout.cjs` 以 `LAYOUT_SIZES` 列出每個主題的尺寸：亮色 10 種，暗色 320×740、768×1024、1440×900（暗色只改顏色）。每個引擎的時限從 300 秒調為 420 秒；`check_docs.layout_matrix_count` 依每個主題的清單計算（26）。
 - 移除 `offsite-backup.yml` 的 `keep-schedules-enabled` job（SPEC-116）：GitHub 只會停用「公開」repo 60 天沒有 commit 的排程；它每天多算 1 分鐘，也是唯一有 `actions: write` 的 job。
 
