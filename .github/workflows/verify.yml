@@ -211,7 +211,20 @@ jobs:
       # deleted first, so only what GitHub stored and returned is verified.
       - name: Delete the local copy of the synthetic diagnostics
         run: rm -rf .artifacts/browser/roundtrip
+      # Right after the upload GitHub may still answer "No artifacts found for ID" (main's
+      # first run did); one retry after a pause, and the second download must succeed.
       - name: Download synthetic diagnostics
+        id: download
+        continue-on-error: true
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: browser-diagnostics-roundtrip
+          path: .artifacts/browser/roundtrip/
+      - name: Wait before downloading the synthetic diagnostics again
+        if: steps.download.outcome == 'failure'
+        run: sleep 20
+      - name: Download synthetic diagnostics again
+        if: steps.download.outcome == 'failure'
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: browser-diagnostics-roundtrip
