@@ -104,7 +104,8 @@ jobs:
 
   # SPEC-116: GitHub silently disables every scheduled workflow of a public repository
   # after 60 days without a commit, and scheduled runs do not count as activity. This
-  # job re-enables both scheduled workflows each day without creating a commit. It is
+  # job re-enables every scheduled workflow (only this one since SPEC-158) each day
+  # without creating a commit. It is
   # separate so that only it holds actions: write (the backup job keeps contents: read)
   # and a failed re-enable only warns, never failing or blocking the backup.
   keep-schedules-enabled:
@@ -117,7 +118,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          for workflow in offsite-backup.yml verify.yml; do
+          for workflow in offsite-backup.yml; do
             if gh api -X PUT "repos/$GITHUB_REPOSITORY/actions/workflows/$workflow/enable" > /dev/null; then
               echo "Re-enabled the schedule of $workflow"
             else

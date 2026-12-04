@@ -296,11 +296,15 @@ SPEC-032：合成資料驗證歷史筆數上限（v4.7.3 起 10,000／10,001）�
 
 ## SPEC-061 每次推送都跑 CI 與 main 保護
 
-[規格與具名案例](specs/061-ci-on-every-push-and-protected-main.md) 以文字解析 workflow：觸發條件是不限分支的 push、pull request、每週排程與手動執行，沒有 `paths-ignore`；部署條件仍只有 main 的 push／手動執行；main 以外的 ref 由較新的執行取消舊的，main 不取消。ruleset 由 `.github/rulesets/main.json` 描述，Python 測試確認它要求 PR、必要檢查與 workflow 的 5 個測試 job 完全一致、禁止刪除與 force push，且沒有繞過名單。
+[規格與具名案例](specs/061-ci-on-every-push-and-protected-main.md) 以文字解析 workflow：沒有 `paths-ignore`，只改文件也照跑（觸發條件在 SPEC-158 改為 main 的 push、pull request 與手動執行）；部署條件仍只有 main 的 push／手動執行；main 以外的 ref 由較新的執行取消舊的，main 不取消。ruleset 由 `.github/rulesets/main.json` 描述，Python 測試確認它要求 PR、必要檢查與 workflow 的 5 個測試 job 完全一致、禁止刪除與 force push，且沒有繞過名單。
 
 ## SPEC-116 排程 workflow 每天續命
 
 [規格與具名案例](specs/116-keep-scheduled-workflows-enabled.md) 以文字解析 `offsite-backup.yml`：續命 job 不依賴備份 job、只有它有 `actions: write`、只用 `GITHUB_TOKEN` 不用 secret、失敗只發警告，且 repo 裡每個有 `schedule` 的 workflow 都在它的重新啟用清單中。
+
+## SPEC-158 私人 repo 的 CI 每個 commit 只測一次
+
+[規格與具名案例](specs/158-private-repo-ci-minutes.md) 以文字解析 `verify.yml`：觸發條件只有 main 的 push、pull request 與手動執行，沒有排程；5 個測試 job 在 push 時跳過，`deploy` 在 main 的 push 越過被跳過的測試 job、手動執行時任何測試 job 沒通過就不部署，`release-check` 與 `release` 明確要求上一個 job 成功（GitHub 預設會跳過祖先被跳過的 job）；同時確認 ruleset 仍要求 5 個測試 job 且分支必須跟上 main，這是合併後不必重測的前提。續命測試確認有排程的 workflow 只剩異地備份。實際的跳過與部署由合併後 main 上的 GitHub Actions 驗證。
 
 ## SPEC-157 比賽紀錄的審查修正
 

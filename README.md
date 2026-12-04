@@ -56,8 +56,8 @@ Python 3.13 · FastAPI · SQLAlchemy · SQLite · 原生 JavaScript（不需要�
 | 項目 | 數量 |
 | --- | --- |
 | 正式版本 | 2026-06 開始，目前 v5.6；每個版本都有 tag 與 GitHub Release |
-| 自動化測試 | Python 915 項、前端 Node 回歸 296 項、40 組版面設定（WebKit／Chromium × 亮暗 × 10 種尺寸）、真實 CRUD E2E 與 PWA 升級／離線測試 |
-| 功能規格 | 156 份 SPEC，每份含 Goals、帳號隔離、migration／rollback 與 AC 追蹤 |
+| 自動化測試 | Python 916 項、前端 Node 回歸 296 項、40 組版面設定（WebKit／Chromium × 亮暗 × 10 種尺寸）、真實 CRUD E2E 與 PWA 升級／離線測試 |
+| 功能規格 | 157 份 SPEC，每份含 Goals、帳號隔離、migration／rollback 與 AC 追蹤 |
 | API | 74 個端點，與 `unit_tests/api_contract.json` 及下方 API 表自動比對 |
 | 資料庫 | SQLite schema 16，每一版都有守衛的回滾腳本 |
 | 部署 | Fly.io 1 台 256MB 機器＋加密 volume，閒置自動休眠 |
@@ -87,7 +87,7 @@ Python 3.13 · FastAPI · SQLAlchemy · SQLite · 原生 JavaScript（不需要�
 | 圖表 | Chart.js（固定版本、包含在離線 shell） | 所有圖表讀同一組主題 token，亮暗模式自動對應 |
 | AI | OpenRouter，原生 function calling、SSE 串流 | 只用當日熱門、免費且支援 tools 的模型；後端驗證模型清單 |
 | 部署 | Docker＋Fly.io（新加坡、256MB、volume） | 最小規格即可運作，閒置休眠降低成本 |
-| CI/CD | GitHub Actions＋Playwright（Chromium／WebKit） | 每次 push 跑完整測試；`main` 合併後快照、部署、上線檢查、發版 |
+| CI/CD | GitHub Actions＋Playwright（Chromium／WebKit） | 每個 PR 跑完整測試；`main` 合併後快照、部署、上線檢查、發版 |
 
 ---
 
@@ -200,7 +200,7 @@ flowchart LR
 
 ## 品質：測試與規格
 
-- **Python 915 項**：API、交易與並行、migration 與回滾、備份往返、帳號隔離、Agent 規劃與工具（外部 LLM 與搜尋一律 mock），一律使用暫存或記憶體資料庫，不碰正式 `shoes.db`。
+- **Python 916 項**：API、交易與並行、migration 與回滾、備份往返、帳號隔離、Agent 規劃與工具（外部 LLM 與搜尋一律 mock），一律使用暫存或記憶體資料庫，不碰正式 `shoes.db`。
 - **前端 Node 回歸 296 項**：以 `vm` 載入實際前端程式，驗證狀態、競態、草稿、串流與圖表資料。
 - **瀏覽器**：Playwright 在 WebKit 與 Chromium 跑 40 組版面設定（含幾何對齊與無溢出）、真實 FastAPI＋暫存 SQLite 的 CRUD E2E、Service Worker 升級與離線；失敗時保存截圖與 trace。
 - **修 bug 先寫重現測試**：例如 v4.17.0 的 CI 抓到新圖表檔案重複宣告全域常數，修正時同時加上掃描所有 script 的測試。
@@ -211,15 +211,16 @@ flowchart LR
 ## CI/CD 與維運
 
 ```text
-push 任何分支 ─▶ verify（Ruff、mypy、架構邊界、secret 掃描、依賴弱點、pytest、前端回歸、文件一致性）
+pull request  ─▶ verify（Ruff、mypy、架構邊界、secret 掃描、依賴弱點、pytest、前端回歸、文件一致性）
                ├▶ frontend-layout ─┐
-               ├▶ frontend-e2e    ─┼─ 5 個 job 全綠才能合併到 main
+               ├▶ frontend-e2e    ─┼─ 5 個 job 全綠、分支跟上 main 才能合併
                ├▶ frontend-pwa    ─┤
                └▶ diagnostics-roundtrip
-merge 到 main ─▶ 喚醒機器 → volume 上快照資料庫 → 部署 → release-check → 打 tag、發 Release
+merge 到 main ─▶ （不重測）喚醒機器 → volume 上快照資料庫 → 部署 → release-check → 打 tag、發 Release
                （release-check 失敗且 schema 沒變 ─▶ 自動回到上一版映像）
-每週一        ─▶ 在 main 排程跑一次，抓新公布的 CVE
 ```
+
+- repo 是私人的，每個 job 的分鐘數都計入 GitHub Actions 每月額度，所以每個 commit 只測一次（SPEC-158）：分支 push 不跑，合併後也不重跑 PR 已通過的測試。
 
 - 只有部署、回滾與異地備份 job 引用 `FLY_API_TOKEN`，它們在只允許 `main` 的 `production` environment 中執行；測試 job 沒有任何 secret，fork 的 PR 也拿不到。token 目前是 repository secret（見維運手冊「一次性設定」）。
 - 瀏覽器 job 失敗會重跑一次；重跑後通過時仍留下警告、run summary 的一行說明與第一次的診斷 artifact，不穩定的測試不會被藏起來（SPEC-144）。
@@ -305,7 +306,7 @@ running-shoes/
 │   ├── pull_request_template.md # PR 需連結 spec／ADR 與驗證結果
 │   └── workflows/
 │       ├── offsite-backup.yml # 每天下載正式資料庫、還原演練、加密後存成 30 天的 artifact
-│       └── verify.yml    # Push／PR 完整 harness 驗證；push 到 main 再自動快照、部署、檢查與發版
+│       └── verify.yml    # PR 完整 harness 驗證；合併到 main 後自動快照、部署、檢查與發版
 ├── .claude/
 │   └── settings.json     # Claude Code 完成回覆前執行確定性驗證的 Stop hook
 ├── backend/              # FastAPI 後端
@@ -992,7 +993,7 @@ Playwright／Chromium／WebKit 齊全時，也會執行版面測試。
 避免每次停止都重跑。Hook 不會呼叫其他模型、外部 API，或傳送提示、diff、原始碼與測試輸出。
 GitHub Actions 仍會在 push／pull request 執行 `verify`，並以三個可獨立重跑的 browser jobs 執行完整版面矩陣、真實 CRUD E2E 與 PWA 升級／離線測試；push 到 main 時再依序快照、部署、檢查並發版（見「日常開發流程、自動部署與發版」）；Dependabot 每月以單一 PR 合併 GitHub Actions 更新；Python 只接收安全性更新 PR，例行升級依下方 `uv pip compile --universal` 步驟手動重編鎖定檔（Dependabot 產生的鎖定檔會遺失 Windows 條件）。
 
-本次驗證基線為 Python **915 passed**、前端回歸測試 **296 passed**；測試數量會隨功能與修正持續增加，實際結果以 `python3 scripts/task.py verify` 與 CI 當次輸出為準。
+本次驗證基線為 Python **916 passed**、前端回歸測試 **296 passed**；測試數量會隨功能與修正持續增加，實際結果以 `python3 scripts/task.py verify` 與 CI 當次輸出為準。
 版面檢查涵蓋 WebKit／Chromium、亮／暗模式與 10 組直橫向尺寸，共 40 組設定，檢查四個功能分頁與月報、三個認證表單、圖表、全部彈窗、行內編輯、停用／錯誤及空資料狀態。
 
 主要表單、工具列與彈窗操作統一為 44px 控制項；桌面表格內的緊湊操作為 36px，手機至少 44px。
@@ -1141,7 +1142,7 @@ unset MIGRATION_PASSWORD_VALUE
 
 之後不必在本機執行 `fly deploy`：**PR 合併進 `main` 就會自動部署**。`main` 受 GitHub ruleset 保護（SPEC-061）：只能透過 PR 合併，PR 的 5 個測試 job 全部通過、分支也跟上最新 `main` 才能按 merge，不能直接 push 或 force push，管理員也一樣。`.github/workflows/verify.yml` 依序執行，前一步沒過，後面就不跑：
 
-1. **測試**：`verify`（後端、前端、文件與安全檢查）、版面矩陣、CRUD E2E、PWA 與 diagnostics。三個 browser job 與部署後檢查遇到失敗會自動重跑一次，因為 CI 的 WebKit 偶爾回報內部錯誤；重跑通過仍會留下黃色警告，真正的錯誤兩次都會失敗。
+1. **測試**（在 PR 上執行，合併後不重跑）：`verify`（後端、前端、文件與安全檢查）、版面矩陣、CRUD E2E、PWA 與 diagnostics。三個 browser job 與部署後檢查遇到失敗會自動重跑一次，因為 CI 的 WebKit 偶爾回報內部錯誤；重跑通過仍會留下黃色警告，真正的錯誤兩次都會失敗。
 2. **部署前快照**：在 Fly 主機上用 `scripts/database_backup.py create` 建立並驗證一份資料庫快照（`/data/backups/predeploy`，保留最新 10 份）。快照失敗就不部署。快照留在 Fly 的 volume 上，不會下載到 GitHub。
 3. **部署**：`flyctl deploy --remote-only --ha=false`（SQLite 只能跑一台機器）。
 4. **部署後檢查**：匿名、唯讀的 `release-check`，比對正式站與這個 commit 的資產、API 與離線 shell。
@@ -1151,9 +1152,10 @@ unset MIGRATION_PASSWORD_VALUE
 
 其他行為：
 
-- 任何分支的 push 都跑完整測試，推上去就看得到結果；pull request 另外測試「分支合併進目前 `main`」後的結果。兩者都不部署。同一個分支或 PR 有更新的 push 時，舊的那次會被取消。
-- 只改 Markdown 或 `docs/` 也照跑，`docs-check` 會檢查 README、規格與連結。repo 是公開的，GitHub 標準 runner 不計分鐘數。
-- 每週一 09:00（台灣時間）在 `main` 排程跑一次，讓依賴弱點掃描抓到新公布的 CVE；排程不部署。
+- 只有 pull request 跑完整測試，測的是「分支合併進目前 `main`」後的結果，不部署；推到分支但還沒開 PR 時不跑，想先看結果就開 draft PR。同一個 PR 有更新的 push 時，舊的那次會被取消。
+- 合併到 `main` 後不再重跑 5 個測試 job，直接從部署前快照開始：ruleset 只讓測試通過、且已跟上最新 `main` 的 PR 合併，所以 `main` 就是 PR 測過的結果（SPEC-158）。
+- 只改 Markdown 或 `docs/` 也照跑，`docs-check` 會檢查 README、規格與連結。repo 是私人的，每個 job 至少算 1 分鐘，計入每月的 Actions 額度；一個 PR 約 17 分鐘，合併後的部署約 5 分鐘。
+- 沒有排程執行；依賴弱點掃描在每個 PR 的 `verify` 裡執行，Dependabot 另外會開升級 PR。
 - commit 訊息含 `[skip ci]` 時整個 workflow 都不跑；PR 會因為缺少必要檢查而無法合併。
 - main 的執行一次跑一個，正在部署的不會被取消；排隊時 GitHub 只保留最新的一個，中間那次會被跳過，最後部署的一定是最新的 main。
 - 想手動重新部署：GitHub → Actions → Verify and deploy → Run workflow（選 `main`）。偶發失敗時用 **Re-run failed jobs**，後面被跳過的部署與發版會跟著重跑。
@@ -1310,7 +1312,7 @@ Machine 若已停止，先用 `fly machine start <id> -a running-shoes` 啟動�
 2. 把 `.db`、`.sha256`、`manifest.json` 打包並確認三個檔案都在，再用 [age](https://age-encryption.org) 以公鑰 `BACKUP_AGE_RECIPIENT` 加密；明文不論成功或失敗都會刪除，輸出不是 age 格式就不上傳（SPEC-148）。
 3. 只上傳 `.tar.gz.age` 為 artifact，保留 30 天。
 
-repo 是公開的，任何登入 GitHub 的人都看得到 artifact 和 log，所以只上傳加密檔，log 只印檔名與大小。CI 只有公鑰，整個 workflow 沒有能解密備份的東西：就算 CI 的 secret 外洩，公開的備份也解不開。私鑰只在你手上。公開 repo 的 Actions 與 artifact 不收費。
+這套設計是在 repo 公開時訂的（任何登入 GitHub 的人都看得到 artifact 和 log），repo 改回私人後照舊：只上傳加密檔，log 只印檔名與大小。CI 只有公鑰，整個 workflow 沒有能解密備份的東西：就算 CI 的 secret 外洩，備份也解不開。私鑰只在你手上。私人 repo 的 Actions 分鐘數與 artifact 儲存空間計入 GitHub 的免費額度，每天的備份約 2 分鐘。
 
 設定（只需一次）：
 
@@ -1326,7 +1328,7 @@ repo 是公開的，任何登入 GitHub 的人都看得到 artifact 和 log，�
 
 換金鑰：產生新的一組、更新 `BACKUP_AGE_RECIPIENT`；舊私鑰保留到用它加密的最後一份 artifact 到期（30 天）為止。
 
-排程續命（SPEC-116）：公開 repo 連續 60 天沒有 commit 時，GitHub 會悄悄停用所有排程 workflow。同一個 workflow 的 `keep-schedules-enabled` job 每天以 `GITHUB_TOKEN` 重新啟用 `offsite-backup.yml` 與 `verify.yml`，不產生 commit；只有這個 job 有 `actions: write`，失敗只發警告，不影響備份。GitHub 沒有文件保證這會重設 60 天計時；若仍收到排程停用的通知信，改用 repo 以外的 cron 呼叫 `workflow_dispatch`。
+排程續命（SPEC-116）：公開 repo 連續 60 天沒有 commit 時，GitHub 會悄悄停用所有排程 workflow。同一個 workflow 的 `keep-schedules-enabled` job 每天以 `GITHUB_TOKEN` 重新啟用 `offsite-backup.yml`（SPEC-158 起唯一有排程的 workflow；repo 是私人時 GitHub 不會這樣停用），不產生 commit；只有這個 job 有 `actions: write`，失敗只發警告，不影響備份。GitHub 沒有文件保證這會重設 60 天計時；若仍收到排程停用的通知信，改用 repo 以外的 cron 呼叫 `workflow_dispatch`。
 
 還原：從 Actions 執行頁下載 artifact（zip 解開後是 `.tar.gz.age`），把私鑰從密碼管理器暫存到 Git 以外的私人位置，然後：
 

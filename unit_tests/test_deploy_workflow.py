@@ -35,26 +35,43 @@ def needs(block: str) -> set[str]:
 def test_deploy_runs_only_for_main_after_every_test_job():
     workflow_jobs = jobs()
     assert set(workflow_jobs) == TEST_JOBS | {"deploy", "release-check", "rollback", "release"}
-    for trigger in ("push:", "pull_request:", "schedule:", "workflow_dispatch:"):
+    for trigger in ("push:", "pull_request:", "workflow_dispatch:"):
         assert re.search(rf"^  {trigger}$", WORKFLOW, re.M)
     deploy = workflow_jobs["deploy"]
-    assert ("    if: github.ref == 'refs/heads/main' && (github.event_name == 'push' "
-            "|| github.event_name == 'workflow_dispatch')") in deploy
+    assert ("    if: >-\n"
+            "      ${{ !cancelled() && github.ref == 'refs/heads/main' && (github.event_name == 'push'\n"
+            "      || (github.event_name == 'workflow_dispatch' && !contains(needs.*.result, 'failure')\n"
+            "      && !contains(needs.*.result, 'cancelled') && !contains(needs.*.result, 'skipped'))) }}\n") in deploy
     assert needs(deploy) == TEST_JOBS
     assert needs(workflow_jobs["release-check"]) == {"deploy"}
     assert needs(workflow_jobs["release"]) == {"release-check"}
     assert needs(workflow_jobs["rollback"]) == {"deploy", "release-check"}
 
 
-def test_ci_tests_every_push_pull_request_and_weekly_schedule_including_docs():
-    """SPEC-061: every branch push, PR merge result and a weekly run get the full harness;
-    documentation-only changes are no longer skipped, so docs-check always guards them."""
+def test_ci_tests_each_commit_once_including_docs():
+    """SPEC-158 (replacing SPEC-061's branch pushes and weekly run): pull requests and manual
+    runs get the full harness, a push runs only on main, and nothing is scheduled.
+    Documentation-only changes are still tested, so docs-check always guards them."""
     triggers = WORKFLOW.split("\non:\n", 1)[1].split("\n\n", 1)[0]
-    assert triggers == ('  push:\n  pull_request:\n  schedule:\n    - cron: "0 1 * * 1"\n'
-                        "  workflow_dispatch:")
-    assert "paths-ignore" not in WORKFLOW and "branches:" not in triggers
-    # A scheduled or branch run never deploys: only push/dispatch on main does.
-    assert "github.event_name == 'schedule'" not in jobs()["deploy"]
+    assert triggers == "  push:\n    branches: [main]\n  pull_request:\n  workflow_dispatch:"
+    assert "paths-ignore" not in WORKFLOW and "schedule" not in triggers and "cron" not in WORKFLOW
+
+
+def test_a_push_to_main_deploys_without_testing_again():
+    """SPEC-158: the ruleset merges only an up-to-date pull request whose test jobs passed,
+    so main's push skips them; every later job states its condition, because GitHub would
+    otherwise skip a job whose ancestors were skipped."""
+    workflow_jobs = jobs()
+    for name in TEST_JOBS:
+        assert "    if: github.event_name != 'push'\n" in workflow_jobs[name], name
+    assert "    if: ${{ !cancelled() && needs.deploy.result == 'success' }}" in workflow_jobs["release-check"]
+    assert ("    if: ${{ !cancelled() && needs.release-check.result == 'success' }}"
+            in workflow_jobs["release"])
+    # The safety this relies on: a merge needs the test jobs green on a branch up to date with main.
+    ruleset = json.loads((ROOT / ".github" / "rulesets" / "main.json").read_text(encoding="utf-8"))
+    checks = next(rule["parameters"] for rule in ruleset["rules"] if rule["type"] == "required_status_checks")
+    assert checks["strict_required_status_checks_policy"] is True
+    assert {check["context"] for check in checks["required_status_checks"]} == TEST_JOBS
 
 
 def test_only_the_deploy_and_rollback_jobs_receive_the_fly_token():
@@ -291,7 +308,7 @@ def test_offsite_backup_keeps_every_scheduled_workflow_enabled():
         for path in (ROOT / ".github" / "workflows").glob("*.yml")
         if re.search(r"^  schedule:$", path.read_text(encoding="utf-8"), re.M)
     }
-    assert scheduled == enabled == {"offsite-backup.yml", "verify.yml"}
+    assert scheduled == enabled == {"offsite-backup.yml"}
 
 
 def test_every_action_from_another_repository_is_pinned_to_a_commit():

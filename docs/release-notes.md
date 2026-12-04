@@ -4,6 +4,13 @@
 每版的摘要見 [CHANGELOG.md](../CHANGELOG.md)；目前的功能與操作方式以 [README](../README.md) 為準。
 這裡保留當時的文字，後續版本可能已調整其中的行為。
 
+### 私人 repo 的 CI 每個 commit 只測一次（SPEC-158，下一版）
+
+- `verify.yml` 只由 `main` 的 push、pull request 與手動執行觸發，拿掉每週排程。5 個測試 job 在 push 時跳過；`deploy` 以 `!cancelled()` 越過被跳過的測試 job，手動執行仍要求全部測試通過；`release-check` 與 `release` 明確要求上一個 job 成功，因為 GitHub 預設會跳過祖先被跳過的 job。
+- 合併後不重測的前提是 ruleset 的 strict 必要檢查：PR 必須跟上最新 `main` 且 5 個測試 job 通過。部署前快照、release-check 與自動回滾不變。
+- `offsite-backup.yml` 的續命清單只剩它自己。
+- 回滾：revert workflow 變更；沒有資料、schema 或映像相依。
+
 ### 比賽紀錄的審查修正（SPEC-157，v5.6.2）
 
 - `services/race_results.keep_finished_goal` 改為比賽日不晚於今天就保存，所以比賽當天換目標或刪除目標也會留下比賽；它先 `flush`，讓同一交易已加入的比賽佔住那天。新的 `ensure_room` 讓記錄成績與異動歷史復原共用 200 場上限，`follow_goal_edit` 把同一天的目標修改寫進已記錄的比賽並遞增版本。

@@ -1,19 +1,21 @@
 name: Verify and deploy
 
-# Every push to any branch, every pull request and a weekly schedule run the full
-# harness, including documentation-only changes (docs-check guards README, specs and
-# links). The repository is public, so standard runners cost no minutes (SPEC-061).
-# - push: each pushed commit gets a result before any pull request exists.
-# - pull_request: tests the merge of the branch into the current main, and fork PRs.
-# - schedule: the weekly run's dependency audit catches newly published CVEs.
-# Only a push to main (or a manual run on main) continues: database snapshot →
-# fly deploy → anonymous release check → tag and GitHub Release when package.json
-# carries a new version. A commit message containing [skip ci] skips the workflow.
+# The repository is private, so every job minute counts against the monthly Actions
+# allowance; each commit is tested once (SPEC-158). Documentation-only changes still
+# run the full harness (docs-check guards README, specs and links).
+# - pull_request: tests the merge of the branch into the current main. Branch pushes
+#   without a pull request run nothing.
+# - push to main: deploys without testing again. The main ruleset only merges a pull
+#   request whose five test jobs passed on a branch up to date with main, so main's
+#   tree is the merge result those jobs already tested.
+# - workflow_dispatch: tests the chosen ref; on main it then deploys.
+# Deploying is: database snapshot → fly deploy → anonymous release check → tag and
+# GitHub Release when package.json carries a new version. A commit message containing
+# [skip ci] skips the workflow.
 on:
   push:
+    branches: [main]
   pull_request:
-  schedule:
-    - cron: "0 1 * * 1"
   workflow_dispatch:
 
 permissions:
@@ -28,6 +30,7 @@ concurrency:
 
 jobs:
   verify:
+    if: github.event_name != 'push'
     runs-on: ubuntu-latest
     timeout-minutes: 10
 
@@ -46,6 +49,7 @@ jobs:
         run: python scripts/task.py verify
 
   frontend-layout:
+    if: github.event_name != 'push'
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     container:
@@ -86,6 +90,7 @@ jobs:
           retention-days: 7
 
   frontend-e2e:
+    if: github.event_name != 'push'
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     container:
@@ -123,6 +128,7 @@ jobs:
           retention-days: 7
 
   frontend-pwa:
+    if: github.event_name != 'push'
     runs-on: ubuntu-24.04
     timeout-minutes: 12
     container:
@@ -171,6 +177,7 @@ jobs:
 
   diagnostics-roundtrip:
     needs: frontend-pwa
+    if: github.event_name != 'push'
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
@@ -190,8 +197,13 @@ jobs:
   # project packages: they only drive flyctl against the app named in fly.toml.
   # SPEC-148: they run in the production environment, which only main may use. The token
   # is still a repository secret; as an environment secret a branch could not read it.
+  # SPEC-158: a push to main skips the test jobs (the merged pull request passed them), so
+  # deploy runs past skipped needs; a manual run on main deploys only if every test passed.
   deploy:
-    if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
+    if: >-
+      ${{ !cancelled() && github.ref == 'refs/heads/main' && (github.event_name == 'push'
+      || (github.event_name == 'workflow_dispatch' && !contains(needs.*.result, 'failure')
+      && !contains(needs.*.result, 'cancelled') && !contains(needs.*.result, 'skipped'))) }}
     needs: [verify, frontend-layout, frontend-e2e, frontend-pwa, diagnostics-roundtrip]
     runs-on: ubuntu-latest
     environment:
@@ -251,6 +263,8 @@ jobs:
   # Anonymous, read-only checks of the live site against this commit; no secrets.
   release-check:
     needs: deploy
+    # Explicit: the skipped test jobs of a push to main would otherwise skip it too.
+    if: ${{ !cancelled() && needs.deploy.result == 'success' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     container:
@@ -311,6 +325,7 @@ jobs:
   # live site passed its release check. A push without a version bump only deploys.
   release:
     needs: release-check
+    if: ${{ !cancelled() && needs.release-check.result == 'success' }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
