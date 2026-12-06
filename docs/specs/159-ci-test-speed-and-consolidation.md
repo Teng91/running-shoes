@@ -16,8 +16,8 @@
 ## Goals
 
 - 測試期間改用低成本 bcrypt rounds（4 rounds）並快取 fixture 雜湊值，正式程式碼不變，且保留驗證正式預設 rounds（12）的測試；`verify` 加上 `.mypy_cache` 快取。
-- `frontend_layout.cjs` 與 `frontend_e2e.cjs` 平行執行 WebKit 與 Chromium 引擎。
 - 三個瀏覽器測試與合成診斷往返合併為單一 `frontend-browser` job；`browser-setup` 只安裝執行期 `requirements.txt`（`release-check` 設 `install-python-deps: "false"` 跳過 pip）並快取 pip 與 npm 下載。合成診斷改在長測試前上傳、結束後下載，避免 20 秒等待重試。
+  （註：實測 2 核 runner 同時啟動 Chromium 與 WebKit 會因多程序搶 CPU 導致 `frontend-layout` 反而變慢且 `frontend-e2e` 逾時重試，因此維持單引擎依序執行。）
 - 檔案變更分類併入 `verify`（移除獨立 `changes` job），細分 `browser_scope`（`none` / `e2e_only` / `all`）與 `deploy_needed`（非正式映像檔改動不部署），任何錯誤或截斷皆 fail-closed 回退全測與部署。
 - `push` 到 `main` 時以精確 Git `tree.sha` 驗證近期成功的 `pull_request` run 是否已通過所有必要步驟，完全吻合才跳過重複測試直接部署；草稿 PR、未通過、落後 `main`、直接 push 與手動執行仍執行完整測試。
 - `deploy` 合併喚醒與讀取 schema（避免重複 `/health/ready` 請求）並檢查 `package.json` 版號是否已有 tag；沒有新版號時跳過 `release` job。
@@ -31,8 +31,7 @@
 ## Proposed design
 
 - `unit_tests/conftest.py` 以 `autouse` fixture `fast_bcrypt_in_tests` 在一般測試把 `bcrypt.gensalt` 預設 rounds 設為 4，並清除 `backend.services.accounts._unknown_user_hash` 快取；`unit_tests/test_auth.py::test_password_hash_and_verify` 標記 `@pytest.mark.default_bcrypt_rounds` 驗證正式預設值仍為 `$2b$12$`。
-- `unit_tests/frontend_layout.cjs` 以 `Promise.all([run(webkit, 'webkit'), run(chromium, 'chromium')])` 平行執行；`unit_tests/frontend_e2e.cjs` 在 Chromium 真實 CRUD 後以 `Promise.all` 同時跑 Chromium 與 WebKit 的 8 組測試套件。
-- `.github/actions/browser-setup/action.yml` 新增 `install-python-deps` 輸入（預設 `"true"`），啟用 `setup-node` 的 `cache: npm` 與 `actions/cache` 快取 `~/.cache/pip`（不開啟會觸發容器內 host-shebang pip 的 `setup-python` `cache: pip`），並改裝 `requirements.txt`。`release-check` 傳入 `install-python-deps: "false"`。
+- `.github/actions/browser-setup/action.yml` 新增 `install-python-deps` 輸入（預設 `"true"`），啟用 `setup-node` 的 `cache: npm` 與 `actions/cache` 快取 `${{ runner.temp }}/pip-cache`（以 `PIP_CACHE_DIR` 指向同路徑，不開啟會觸發容器內 host-shebang pip 的 `setup-python` `cache: pip`），並改裝 `requirements.txt`。`release-check` 傳入 `install-python-deps: "false"`。
 - `.github/workflows/verify.yml`：
   - `verify`（`contents: read`、`pull-requests: read`、`actions: read`，無 secret）先分類變更檔案再於 `main` push 執行 `tree_check`；未命中時才 checkout 與跑完整 `scripts/task.py verify`（含 `.mypy_cache` 快取）。
   - `frontend-browser`（`needs: verify`）共用單一 Playwright 容器：若 `browser_scope != 'e2e_only'` 先執行 `diagnostics-generate`、上傳並刪除本機副本，再依序執行 `frontend-layout`、`frontend-e2e`、`frontend-pwa`（各自保留單次重跑與第一次診斷上傳），最後下載並執行 `diagnostics-verify`。`browser_scope == 'e2e_only'` 時只跑 `frontend-e2e`。

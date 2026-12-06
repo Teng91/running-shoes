@@ -637,4 +637,4 @@ async function run(engine, name) {
     throw error;
   } finally { await closeBrowser(null, browser); }
 }
-(async () => { await Promise.all([run(webkit, 'webkit'), run(chromium, 'chromium')]); })().catch(error => { console.error(error); process.exitCode = 1; });
+(async () => { await run(webkit, 'webkit'); await run(chromium, 'chromium'); })().catch(error => { console.error(error); process.exitCode = 1; });

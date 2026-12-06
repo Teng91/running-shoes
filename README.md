@@ -218,7 +218,7 @@ merge 到 main ─▶ 精確 tree SHA 已在 PR 全綠時跳過重複測試 → 
                （release-check 失敗且 schema 沒變 ─▶ 自動回到上一版映像）
 ```
 
-- repo 是私人的，每個 job 的分鐘數都計入 GitHub Actions 每月額度，所以盡量少跑（SPEC-158、SPEC-159）：分支 push 與 draft PR 不跑、變更分類併入 `verify`、三個瀏覽器套件合併成單一容器並平行跑雙引擎、`main` 驗證精確 tree SHA 免重測、無新版號跳過 `release`，沒有排程。
+- repo 是私人的，每個 job 的分鐘數都計入 GitHub Actions 每月額度，所以盡量少跑（SPEC-158、SPEC-159）：分支 push 與 draft PR 不跑、變更分類併入 `verify`、三個瀏覽器套件合併成單一容器、`main` 驗證精確 tree SHA 免重測、無新版號跳過 `release`，沒有排程。
 
 - 只有部署、回滾與異地備份 job 引用 `FLY_API_TOKEN`，它們在只允許 `main` 的 `production` environment 中執行；測試 job 沒有任何 secret，fork 的 PR 也拿不到。token 目前是 repository secret（見維運手冊「一次性設定」）。
 - 瀏覽器 job 失敗會重跑一次；重跑後通過時仍留下警告、run summary 的一行說明與第一次的診斷 artifact，不穩定的測試不會被藏起來（SPEC-144）。

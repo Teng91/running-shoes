@@ -21,12 +21,14 @@ runs:
       if: inputs.install-python-deps == 'true'
       uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
-        path: ~/.cache/pip
+        path: ${{ runner.temp }}/pip-cache
         key: browser-pip-${{ runner.os }}-${{ hashFiles('requirements.txt') }}
         restore-keys: browser-pip-${{ runner.os }}-
     - name: Install Python runtime dependencies
       if: inputs.install-python-deps == 'true'
       shell: bash
+      env:
+        PIP_CACHE_DIR: ${{ runner.temp }}/pip-cache
       run: python -m pip install --require-hashes -r requirements.txt
     - name: Install Playwright
       shell: bash

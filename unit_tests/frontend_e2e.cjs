@@ -234,10 +234,8 @@ async function run() {
     }
     const safari = await webkit.launch({ headless: true, timeout: 30000 });
     try {
-      await Promise.all([
-        runEngineSuites(browser, 'browser', 'Chromium recoverable workspace'),
-        runEngineSuites(safari, 'safari', 'WebKit recoverable workspace'),
-      ]);
+      await runEngineSuites(browser, 'browser', 'Chromium recoverable workspace');
+      await runEngineSuites(safari, 'safari', 'WebKit recoverable workspace');
     } finally {
       await closeBrowser(null, safari);
     }
