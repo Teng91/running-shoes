@@ -6,16 +6,39 @@ os.environ.setdefault("REGISTRATION_MODE", "open")
 from collections.abc import Iterator
 from contextlib import contextmanager
 
+import bcrypt
 import pytest
 from sqlalchemy import create_engine, event
 from sqlalchemy.engine import Engine
 from sqlalchemy.orm import sessionmaker
 from sqlalchemy.pool import StaticPool
 
-from backend.credentials import get_password_hash
 from backend.database import Base
 from backend.models import MonthlyMileage, Shoe, User
+from backend.services import accounts as account_services
 from unit_tests.token_helpers import token_for
+
+_REAL_BCRYPT_GENSALT = bcrypt.gensalt
+_TEST_BCRYPT_ROUNDS = 4
+_TEST_PASSWORD_HASH = bcrypt.hashpw(
+    b"pass1234", _REAL_BCRYPT_GENSALT(rounds=_TEST_BCRYPT_ROUNDS)
+).decode("utf-8")
+
+
+@pytest.fixture(autouse=True)
+def fast_bcrypt_in_tests(monkeypatch, request):
+    """Use minimum bcrypt rounds in tests unless a test exercises the default work factor."""
+    account_services._unknown_user_hash.cache_clear()
+    if request.node.get_closest_marker("default_bcrypt_rounds") is None:
+        monkeypatch.setattr(
+            bcrypt,
+            "gensalt",
+            lambda rounds=_TEST_BCRYPT_ROUNDS, prefix=b"2b": _REAL_BCRYPT_GENSALT(
+                rounds=rounds, prefix=prefix
+            ),
+        )
+    yield
+    account_services._unknown_user_hash.cache_clear()
 
 
 @contextmanager
@@ -77,7 +100,7 @@ def isolate_app_database(db, monkeypatch):
 
 @pytest.fixture
 def user_with_token(db):
-    user = User(username="testuser", hashed_password=get_password_hash("pass1234"))
+    user = User(username="testuser", hashed_password=_TEST_PASSWORD_HASH)
     db.add(user)
     db.commit()
     db.refresh(user)
@@ -95,7 +118,7 @@ def seeded_db(db):
       - 每月跑量最後一筆為 2026-06
     回傳 (db, user_id)。
     """
-    user = User(username="seeduser", hashed_password=get_password_hash("pass1234"))
+    user = User(username="seeduser", hashed_password=_TEST_PASSWORD_HASH)
     db.add(user)
     db.commit()
     db.refresh(user)

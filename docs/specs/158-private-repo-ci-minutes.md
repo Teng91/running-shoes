@@ -2,7 +2,7 @@
 
 - 狀態：Implemented
 - Owner：Running Shoes maintainers
-- 關聯 issue／ADR：[SPEC-061](061-ci-on-every-push-and-protected-main.md)（取代其中的分支 push 與每週排程；它的 ruleset 在私人 repo 不生效）、[SPEC-048](048-push-to-main-deploy-and-release.md)（自動部署）、[SPEC-116](116-keep-scheduled-workflows-enabled.md)（排程續命）
+- 關聯 issue／ADR：[SPEC-061](061-ci-on-every-push-and-protected-main.md)（取代其中的分支 push 與每週排程；它的 ruleset 在私人 repo 不生效）、[SPEC-048](048-push-to-main-deploy-and-release.md)（自動部署）、[SPEC-116](116-keep-scheduled-workflows-enabled.md)（排程續命）；後續由 [SPEC-159](159-ci-test-speed-and-consolidation.md) 進一步合併瀏覽器 job、加速測試並以 tree SHA 省略重複測試
 
 ## Problem
 
@@ -68,8 +68,8 @@
 | Acceptance criterion | Named test / command |
 | --- | --- |
 | AC-1 | `unit_tests/test_deploy_workflow.py::test_ci_tests_each_commit_once_including_docs` |
-| AC-2 | `unit_tests/test_deploy_workflow.py::test_a_push_to_main_tests_again_before_deploying`、`unit_tests/test_deploy_workflow.py::test_deploy_runs_only_for_main_after_every_test_job` |
+| AC-2 | `unit_tests/test_deploy_workflow.py::test_main_push_checks_tree_verification_and_release_gate`（SPEC-159 改為比對精確 tree SHA 才跳過重複測試）、`unit_tests/test_deploy_workflow.py::test_deploy_runs_only_for_main_after_every_test_job` |
 | AC-3 | `unit_tests/test_deploy_workflow.py::test_the_private_repository_runs_only_the_daily_backup_on_a_schedule` |
-| AC-4 | `unit_tests/test_deploy_workflow.py::test_drafts_run_nothing_and_documentation_only_pull_requests_skip_the_browser_jobs`、`unit_tests/test_task_runner.py::test_browser_jobs_are_independent_and_keep_timeout_diagnostics` |
+| AC-4 | `unit_tests/test_deploy_workflow.py::test_drafts_run_nothing_and_change_classification_scopes_browser_and_deploy`（SPEC-159 併入 `verify` 並細分範圍）、`unit_tests/test_task_runner.py::test_browser_jobs_are_independent_and_keep_timeout_diagnostics` |
 | AC-5 | `unit_tests/test_task_runner.py::test_diagnostics_roundtrip_requires_capture_upload_download_and_content_verification` |
 | AC-6 | `unit_tests/test_docs_harness.py::test_docs_harness_reads_layout_matrix_count` |

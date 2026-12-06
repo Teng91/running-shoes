@@ -222,24 +222,22 @@ async function run() {
       assert.ok(fs.existsSync(databasePath), 'FastAPI used the isolated temporary database');
       console.log('PASS Chromium: registration, login, shoe CRUD, run CRUD, and persistence');
     }, 90000, 'Chromium real CRUD');
-    await withDeadline(() => checkSessionIsolation(browser, baseUrl), 60000, 'browser checkSessionIsolation');
-    await withDeadline(() => checkFrontendSafety(browser, baseUrl), 60000, 'browser checkFrontendSafety');
-    await withDeadline(() => checkConsistency(browser, baseUrl), 60000, 'browser checkConsistency');
-    await withDeadline(() => checkReliability(browser, baseUrl), 60000, 'browser checkReliability');
-    await withDeadline(() => checkDrafts(browser, baseUrl), 60000, 'browser checkDrafts');
-    await withDeadline(() => checkStravaOwnership(browser, baseUrl), 60000, 'browser checkStravaOwnership');
-    await withDeadline(() => checkResourceEditing(browser, baseUrl), 60000, 'browser checkResourceEditing');
-    await withDeadline(() => checkWorkspace(browser, baseUrl), 120000, 'Chromium recoverable workspace');
+    async function runEngineSuites(targetBrowser, prefix, workspaceLabel) {
+      await withDeadline(() => checkSessionIsolation(targetBrowser, baseUrl), 60000, `${prefix} checkSessionIsolation`);
+      await withDeadline(() => checkFrontendSafety(targetBrowser, baseUrl), 60000, `${prefix} checkFrontendSafety`);
+      await withDeadline(() => checkConsistency(targetBrowser, baseUrl), 60000, `${prefix} checkConsistency`);
+      await withDeadline(() => checkReliability(targetBrowser, baseUrl), 60000, `${prefix} checkReliability`);
+      await withDeadline(() => checkDrafts(targetBrowser, baseUrl), 60000, `${prefix} checkDrafts`);
+      await withDeadline(() => checkStravaOwnership(targetBrowser, baseUrl), 60000, `${prefix} checkStravaOwnership`);
+      await withDeadline(() => checkResourceEditing(targetBrowser, baseUrl), 60000, `${prefix} checkResourceEditing`);
+      await withDeadline(() => checkWorkspace(targetBrowser, baseUrl), 120000, workspaceLabel);
+    }
     const safari = await webkit.launch({ headless: true, timeout: 30000 });
     try {
-      await withDeadline(() => checkSessionIsolation(safari, baseUrl), 60000, 'safari checkSessionIsolation');
-      await withDeadline(() => checkFrontendSafety(safari, baseUrl), 60000, 'safari checkFrontendSafety');
-      await withDeadline(() => checkConsistency(safari, baseUrl), 60000, 'safari checkConsistency');
-      await withDeadline(() => checkReliability(safari, baseUrl), 60000, 'safari checkReliability');
-      await withDeadline(() => checkDrafts(safari, baseUrl), 60000, 'safari checkDrafts');
-      await withDeadline(() => checkStravaOwnership(safari, baseUrl), 60000, 'safari checkStravaOwnership');
-      await withDeadline(() => checkResourceEditing(safari, baseUrl), 60000, 'safari checkResourceEditing');
-      await withDeadline(() => checkWorkspace(safari, baseUrl), 120000, 'WebKit recoverable workspace');
+      await Promise.all([
+        runEngineSuites(browser, 'browser', 'Chromium recoverable workspace'),
+        runEngineSuites(safari, 'safari', 'WebKit recoverable workspace'),
+      ]);
     } finally {
       await closeBrowser(null, safari);
     }

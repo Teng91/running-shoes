@@ -85,40 +85,45 @@ def test_browser_ci_pins_runtime_and_preserves_failure_diagnostics():
     version = package["devDependencies"]["playwright"]
     assert lock["packages"]["node_modules/playwright"]["version"] == version
     workflow = (root / ".github/workflows/verify.yml").read_text(encoding="utf-8")
+    browser_job = re.search(r'^  frontend-browser:\n(.*?)(?=^  [a-z]|\Z)', workflow, re.M | re.S)[1]
+    assert f"image: mcr.microsoft.com/playwright:v{version}-noble" in browser_job
+    # The runner tool-cache Python is mounted into the container; a newer host Ubuntu
+    # builds it against libraries the noble image lacks (pip then has no ssl module).
+    assert "runs-on: ubuntu-24.04" in browser_job
+    assert "options: --ipc=host" in browser_job
+    assert "--with-deps" not in browser_job
+    assert "include-hidden-files: true" in browser_job
     for gate in ("frontend-layout", "frontend-e2e", "frontend-pwa"):
-        browser_job = re.search(r'^  ' + gate + r':\n(.*?)(?=^  [a-z]|\Z)', workflow, re.M | re.S)[1]
-        assert f"image: mcr.microsoft.com/playwright:v{version}-noble" in browser_job
-        # The runner tool-cache Python is mounted into the container; a newer host Ubuntu
-        # builds it against libraries the noble image lacks (pip then has no ssl module).
-        assert "runs-on: ubuntu-24.04" in browser_job
-        assert "options: --ipc=host" in browser_job
-        assert "--with-deps" not in browser_job
         assert f"python scripts/task.py {gate}" in browser_job
-        assert "include-hidden-files: true" in browser_job
     setup = (root / '.github/actions/browser-setup/action.yml').read_text(encoding="utf-8")
     assert 'cache: pip' not in setup
-    assert 'python -m pip install --require-hashes' in setup
+    assert 'python -m pip install --require-hashes -r requirements.txt' in setup
+    assert 'install-python-deps:' in setup
+    release_check = re.search(r'^  release-check:\n(.*?)(?=^  [a-z]|\Z)', workflow, re.M | re.S)[1]
+    assert 'install-python-deps: "false"' in release_check
 
 
 def test_diagnostics_roundtrip_requires_capture_upload_download_and_content_verification():
     source = (Path(__file__).resolve().parents[1] / '.github/workflows/verify.yml').read_text(encoding="utf-8")
-    # SPEC-158: one job captures, uploads, deletes its local copy, downloads and verifies.
-    pwa = source.split('  frontend-pwa:', 1)[1].split('\n  # With rollback', 1)[0]
+    # SPEC-159: frontend-browser uploads diagnostics before the long suites, deletes the local
+    # copy immediately, and downloads/verifies after the suites so artifact storage has settled.
+    browser = source.split('  frontend-browser:', 1)[1].split('\n  # With rollback', 1)[0]
     assert '  diagnostics-roundtrip:' not in source
-    capture = pwa.index('python scripts/task.py diagnostics-generate')
-    upload = pwa.index('name: browser-diagnostics-roundtrip')
-    delete = pwa.index('run: rm -rf .artifacts/browser/roundtrip')
-    download = re.search(r'actions/download-artifact@[0-9a-f]{40} # v8[.]', pwa)
-    assert download and capture < upload < delete < download.start()
-    assert pwa.count('name: browser-diagnostics-roundtrip') == 3, 'one upload, a download and its retry'
-    assert 'if-no-files-found: error' in pwa[upload:delete]
-    # A fresh artifact may not be downloadable yet: the first download may fail, the retry may not.
-    first, retry = pwa.split('      - name: Download synthetic diagnostics again\n', 1)
-    assert 'id: download\n        continue-on-error: true\n' in first.split('      - name: Download synthetic diagnostics\n', 1)[1]
-    assert "if: steps.download.outcome == 'failure'\n        run: sleep 20" in first
-    assert "if: steps.download.outcome == 'failure'" in retry and 'continue-on-error' not in retry
+    capture = browser.index('python scripts/task.py diagnostics-generate')
+    upload = browser.index('name: browser-diagnostics-roundtrip')
+    delete = browser.index('run: rm -rf .artifacts/browser/roundtrip')
+    layout = browser.index('python scripts/task.py frontend-layout')
+    download = re.search(r'actions/download-artifact@[0-9a-f]{40} # v8[.]', browser)
+    assert download and capture < upload < delete < layout < download.start()
+    assert browser.count('name: browser-diagnostics-roundtrip') == 3, 'one upload, a download and its retry'
+    assert 'if-no-files-found: error' in browser[upload:delete]
+    first, retry = browser.split('      - name: Download synthetic diagnostics again\n', 1)
+    assert 'id: download\n' in first.split('      - name: Download synthetic diagnostics\n', 1)[1]
+    assert 'continue-on-error: true\n' in first.split('      - name: Download synthetic diagnostics\n', 1)[1]
+    assert "steps.download.outcome == 'failure'\n        run: sleep 20" in first
+    assert "steps.download.outcome == 'failure'" in retry and 'continue-on-error' not in retry
     assert re.search(r'actions/download-artifact@[0-9a-f]{40} # v8[.]', retry)
-    assert download.start() < pwa.index('python scripts/task.py diagnostics-verify')
+    assert download.start() < browser.index('python scripts/task.py diagnostics-verify')
 
 
 def test_downloaded_diagnostics_validate_checksums_trace_contents_and_safe_paths(tmp_path):
@@ -152,14 +157,13 @@ def test_downloaded_diagnostics_validate_checksums_trace_contents_and_safe_paths
 def test_browser_jobs_are_independent_and_keep_timeout_diagnostics():
     root = Path(__file__).resolve().parents[1]
     source = (root / '.github/workflows/verify.yml').read_text(encoding="utf-8")
+    body = re.search(r'^  frontend-browser:\n(.*?)(?=^  [a-z]|\Z)', source, re.M | re.S)[1]
+    assert re.findall(r'^    needs: (.+)$', body, re.M) == ['verify']
+    assert 'uses: ./.github/actions/browser-setup' in body
     for gate in ('frontend-layout', 'frontend-e2e', 'frontend-pwa'):
-        body = re.search(r'^  ' + gate + r':\n(.*?)(?=^  [a-z]|\Z)', source, re.M | re.S)[1]
-        # Independent of each other: the only need is the docs-only classification (SPEC-158).
-        assert re.findall(r'^    needs: (.+)$', body, re.M) == ['changes']
-        assert 'uses: ./.github/actions/browser-setup' in body
         assert f'python scripts/task.py {gate} && exit 0' in body
-        assert 'if: always() && (failure() || cancelled())' in body
-        assert f'name: {gate}-failure-diagnostics' in body
+    assert 'if: always() && (failure() || cancelled())' in body
+    assert 'name: frontend-browser-failure-diagnostics' in body
     commands = []
     from unittest.mock import patch
     with patch.object(task, 'layout_dependencies_available', return_value=True), patch.object(task, 'run_checked', commands.append):

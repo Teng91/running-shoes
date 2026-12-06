@@ -56,8 +56,8 @@ Python 3.13 · FastAPI · SQLAlchemy · SQLite · 原生 JavaScript（不需要�
 | 項目 | 數量 |
 | --- | --- |
 | 正式版本 | 2026-06 開始，目前 v5.6；每個版本都有 tag 與 GitHub Release |
-| 自動化測試 | Python 917 項、前端 Node 回歸 296 項、26 組版面設定（WebKit／Chromium × 亮色 10 種、暗色 3 種尺寸）、真實 CRUD E2E 與 PWA 升級／離線測試 |
-| 功能規格 | 157 份 SPEC，每份含 Goals、帳號隔離、migration／rollback 與 AC 追蹤 |
+| 自動化測試 | Python 918 項、前端 Node 回歸 296 項、26 組版面設定（WebKit／Chromium × 亮色 10 種、暗色 3 種尺寸）、真實 CRUD E2E 與 PWA 升級／離線測試 |
+| 功能規格 | 158 份 SPEC，每份含 Goals、帳號隔離、migration／rollback 與 AC 追蹤 |
 | API | 74 個端點，與 `unit_tests/api_contract.json` 及下方 API 表自動比對 |
 | 資料庫 | SQLite schema 16，每一版都有守衛的回滾腳本 |
 | 部署 | Fly.io 1 台 256MB 機器＋加密 volume，閒置自動休眠 |
@@ -200,7 +200,7 @@ flowchart LR
 
 ## 品質：測試與規格
 
-- **Python 917 項**：API、交易與並行、migration 與回滾、備份往返、帳號隔離、Agent 規劃與工具（外部 LLM 與搜尋一律 mock），一律使用暫存或記憶體資料庫，不碰正式 `shoes.db`。
+- **Python 918 項**：API、交易與並行、migration 與回滾、備份往返、帳號隔離、Agent 規劃與工具（外部 LLM 與搜尋一律 mock），一律使用暫存或記憶體資料庫，不碰正式 `shoes.db`。
 - **前端 Node 回歸 296 項**：以 `vm` 載入實際前端程式，驗證狀態、競態、草稿、串流與圖表資料。
 - **瀏覽器**：Playwright 在 WebKit 與 Chromium 跑 26 組版面設定（含幾何對齊與無溢出）、真實 FastAPI＋暫存 SQLite 的 CRUD E2E、Service Worker 升級與離線；失敗時保存截圖與 trace。
 - **修 bug 先寫重現測試**：例如 v4.17.0 的 CI 抓到新圖表檔案重複宣告全域常數，修正時同時加上掃描所有 script 的測試。
@@ -211,17 +211,14 @@ flowchart LR
 ## CI/CD 與維運
 
 ```text
-pull request  ─▶ verify（Ruff、mypy、架構邊界、secret 掃描、依賴弱點、pytest、前端回歸、文件一致性）
-（draft 不跑）  ├▶ frontend-layout ─┐
-               ├▶ frontend-e2e    ─┼─ 4 個 job 全綠再合併
-               └▶ frontend-pwa（含 diagnostics 往返）
-                  只改 Markdown／docs/ 時三個瀏覽器 job 跳過
-merge 到 main ─▶ 4 個測試 job 再跑一次 → 喚醒機器 → volume 上快照資料庫 → 部署 → release-check → 打 tag、發 Release
-               （只改文件時只跑 verify，不部署）
+pull request  ─▶ verify（變更分類、Ruff、mypy、架構邊界、secret 掃描、依賴弱點、pytest、前端回歸、文件一致性）
+（draft 不跑）  └▶ frontend-browser（合併版面、E2E、PWA 與 diagnostics 往返；後端限定改動只跑 E2E，純文件／Python 測試跳過）
+merge 到 main ─▶ 精確 tree SHA 已在 PR 全綠時跳過重複測試 → 喚醒機器並快照資料庫 → 部署 → release-check → 新版號才跑 release
+               （未測過、落後 main 或手動執行仍完整重測；非正式映像改動不部署）
                （release-check 失敗且 schema 沒變 ─▶ 自動回到上一版映像）
 ```
 
-- repo 是私人的，每個 job 的分鐘數都計入 GitHub Actions 每月額度，所以盡量少跑（SPEC-158）：分支 push 與 draft PR 不跑，只改文件的 PR 與 push 不跑瀏覽器測試，沒有排程。
+- repo 是私人的，每個 job 的分鐘數都計入 GitHub Actions 每月額度，所以盡量少跑（SPEC-158、SPEC-159）：分支 push 與 draft PR 不跑、變更分類併入 `verify`、三個瀏覽器套件合併成單一容器並平行跑雙引擎、`main` 驗證精確 tree SHA 免重測、無新版號跳過 `release`，沒有排程。
 
 - 只有部署、回滾與異地備份 job 引用 `FLY_API_TOKEN`，它們在只允許 `main` 的 `production` environment 中執行；測試 job 沒有任何 secret，fork 的 PR 也拿不到。token 目前是 repository secret（見維運手冊「一次性設定」）。
 - 瀏覽器 job 失敗會重跑一次；重跑後通過時仍留下警告、run summary 的一行說明與第一次的診斷 artifact，不穩定的測試不會被藏起來（SPEC-144）。
@@ -968,14 +965,14 @@ Playwright 版本由 `package.json`／`package-lock.json` 鎖定，使用 `npm c
 本機由該版 Playwright 安裝匹配的 Chromium／WebKit；CI 使用同版本官方 noble container，已包含瀏覽器與系統依賴，避免每次下載 apt 套件。映像版本必須和 lockfile 同步（[官方容器說明](https://playwright.dev/docs/docker)）。瀏覽器失敗時在 `.artifacts/browser/` 保存截圖、trace 與錯誤輸出，
 CI 明確允許上傳這個隱藏目錄並保留 7 天，範圍只限 browser diagnostics；可用 `npx playwright show-trace /path/to/trace.zip` 開啟。Artifacts 可能包含測試畫面，只記錄合成帳號或匿名 smoke，不對真實登入工作階段錄製。
 
-Layout／CRUD／PWA 在 CI 分成 `frontend-layout`、`frontend-e2e`、`frontend-pwa`，共用鎖版初始化，不互相依賴。
+Layout／CRUD／PWA 在 CI 合併於單一 `frontend-browser` job，共用鎖版容器與依賴快取，並各自保留重跑與診斷（SPEC-159）。
 引擎／操作階段使用明確 deadline；trace 啟動最多 10 秒，失敗時先保存原始錯誤文字，再讓 screenshot／trace 各最多 5 秒，context／browser close 也分別限時 5 秒。
 外層 `browser_runner.py` 為 layout／E2E／PWA 設定 660／420／300 秒程序期限；超時先寫 watchdog 診斷，再終止該 runner 的子程序，回傳 124。
 CI 失敗／取消時嘗試上傳已有產物；引擎完全卡死時可能只有錯誤文字，不能保證產生 trace。這些期限不改變產品的 API timeout 或重試策略。
 
 診斷演練使用 `python3 scripts/task.py diagnostics-generate` 產生刻意失敗的合成 browser screenshot／trace／error，並驗證 checksum 與內容；
 `python3 scripts/task.py diagnostics-verify` 可在只有 Python 標準函式庫的環境驗證 `.artifacts/browser/roundtrip/`。
-CI 的 `frontend-pwa` job 上傳獨立 `browser-diagnostics-roundtrip` artifact，刪掉本機副本後在同一個 job 下載並驗證 PNG、trace ZIP 與合成錯誤標記（SPEC-158），缺檔／損毀會讓 pipeline 失敗。
+CI 的 `frontend-browser` job 在長測試前上傳獨立 `browser-diagnostics-roundtrip` artifact，立即刪掉本機副本，待套件結束後在同一個 job 下載並驗證 PNG、trace ZIP 與合成錯誤標記（SPEC-159），缺檔／損毀會讓 pipeline 失敗。
 
 `frontend-e2e` 會對真實 FastAPI 與暫存 SQLite 執行同一個 `release-check`：檢查 readiness／schema、
 完整 API contract、manifest 對應的 61 個 shell／worker 資產雜湊與 MIME、四個統計 API 的匿名拒絕存取，
@@ -994,7 +991,7 @@ Playwright／Chromium／WebKit 齊全時，也會執行版面測試。
 避免每次停止都重跑。Hook 不會呼叫其他模型、外部 API，或傳送提示、diff、原始碼與測試輸出。
 GitHub Actions 會在 pull request 執行 `verify`，並以三個可獨立重跑的 browser jobs 執行完整版面矩陣、真實 CRUD E2E 與 PWA 升級／離線測試；push 到 main 時再依序快照、部署、檢查並發版（見「日常開發流程、自動部署與發版」）；Dependabot 每月以單一 PR 合併 GitHub Actions 更新；Python 只接收安全性更新 PR，例行升級依下方 `uv pip compile --universal` 步驟手動重編鎖定檔（Dependabot 產生的鎖定檔會遺失 Windows 條件）。
 
-本次驗證基線為 Python **917 passed**、前端回歸測試 **296 passed**；測試數量會隨功能與修正持續增加，實際結果以 `python3 scripts/task.py verify` 與 CI 當次輸出為準。
+本次驗證基線為 Python **918 passed**、前端回歸測試 **296 passed**；測試數量會隨功能與修正持續增加，實際結果以 `python3 scripts/task.py verify` 與 CI 當次輸出為準。
 版面檢查涵蓋 WebKit／Chromium、亮色模式的 10 組直橫向尺寸與暗色模式的 3 組（320、768、1440 寬；暗色只換顏色、不改版面），共 26 組設定，檢查四個功能分頁與月報、三個認證表單、圖表、全部彈窗、行內編輯、停用／錯誤及空資料狀態。
 
 主要表單、工具列與彈窗操作統一為 44px 控制項；桌面表格內的緊湊操作為 36px，手機至少 44px。
@@ -1141,22 +1138,22 @@ unset MIGRATION_PASSWORD_VALUE
 
 ### 日常開發流程、自動部署與發版（SPEC-048）
 
-之後不必在本機執行 `fly deploy`：**PR 合併進 `main` 就會自動部署**。repo 是私人的，GitHub 免費方案不能用 ruleset 或 branch protection，所以 `main` 沒有強制保護：請只透過 PR 合併，等 PR 的 4 個測試 job 全部通過再按 merge（`.github/rulesets/main.json` 是 repo 公開時用的設定，現在不生效）。因為沒有強制保護，合併後會在 `main` 上再測一次，通過才部署。`.github/workflows/verify.yml` 依序執行，前一步沒過，後面就不跑：
+之後不必在本機執行 `fly deploy`：**PR 合併進 `main` 就會自動部署**。repo 是私人的，GitHub 免費方案不能用 ruleset 或 branch protection，所以 `main` 沒有強制保護：請只透過 PR 合併，等 PR 的 `verify` 與 `frontend-browser` 全部通過再按 merge（`.github/rulesets/main.json` 是 repo 公開時用的設定，現在不生效）。合併後 `main` 會檢查精確 Git tree SHA 是否已在 PR 通過所有必要步驟，通過才省略重複測試直接部署；未測過或落後 `main` 仍會完整重測。`.github/workflows/verify.yml` 依序執行，前一步沒過，後面就不跑：
 
-1. **測試**（PR 與合併後的 `main` 各跑一次）：`verify`（後端、前端、文件與安全檢查）、版面矩陣、CRUD E2E、PWA 與 diagnostics 往返（同一個 job）。三個 browser job 與部署後檢查遇到失敗會自動重跑一次，因為 CI 的 WebKit 偶爾回報內部錯誤；重跑通過仍會留下黃色警告，真正的錯誤兩次都會失敗。
+1. **測試**：`verify`（變更分類、後端、前端、文件與安全檢查）通過後跑 `frontend-browser`（合併版面矩陣、CRUD E2E、PWA 與 diagnostics 往返）。三個瀏覽器套件與部署後檢查遇到失敗會自動重跑一次，因為 CI 的 WebKit 偶爾回報內部錯誤；重跑通過仍會留下黃色警告，真正的錯誤兩次都會失敗。
 2. **部署前快照**：在 Fly 主機上用 `scripts/database_backup.py create` 建立並驗證一份資料庫快照（`/data/backups/predeploy`，保留最新 10 份）。快照失敗就不部署。快照留在 Fly 的 volume 上，不會下載到 GitHub。
-3. **部署**：`flyctl deploy --remote-only --ha=false`（SQLite 只能跑一台機器）。
-4. **部署後檢查**：匿名、唯讀的 `release-check`，比對正式站與這個 commit 的資產、API 與離線 shell。
-5. **發版**：讀 `package.json` 的 version（必須與 `frontend/assets.json` 相同）。還沒有 `v<版號>` 這個 tag 時，才打 tag 並以 `CHANGELOG.md` 對應版本的段落發 GitHub Release；版號沒改的 push 只部署、不發版。
+3. **部署**：`flyctl deploy --remote-only --ha=false`（SQLite 只能跑一台機器），同時檢查 `package.json` 版號是否已有 tag。
+4. **部署後檢查**：匿名、唯讀的 `release-check`（跳過 pip 安裝），比對正式站與這個 commit 的資產、API 與離線 shell。
+5. **發版**：只有 `package.json`（須與 `frontend/assets.json` 相同）帶有尚未打 tag 的新版號時，才啟動 `release` job 打 tag 並以 `CHANGELOG.md` 對應段落發 GitHub Release；版號沒改的 push 直接跳過該 job。
 
 部署後，開著 App 的裝置會在回到前景、取得焦點或 30 分鐘內偵測到新版，並在安全時自動換上（SPEC-059）；使用中的畫面會顯示「有新版本」提示，想馬上換可以按「立即更新」。
 
 其他行為：
 
 - 只有 pull request 跑完整測試，測的是「分支合併進目前 `main`」後的結果，不部署；推到分支但還沒開 PR 時不跑；draft PR 也不跑，按「Ready for review」才跑，改到一半先開 draft 不花分鐘數。同一個 PR 有更新的 push 時，舊的那次會被取消。
-- 合併到 `main` 後再跑一次 4 個測試 job，全部通過才從部署前快照開始：沒有強制保護，`main` 可能是沒測過或落後的組合（SPEC-158）。只改文件的 push 只跑 `verify`，不部署。
-- 只改 Markdown（任何資料夾以外的 `*.md`）或 `docs/` 的 PR 仍跑 `verify`（`docs-check` 會檢查 README、規格與連結），三個瀏覽器 job 跳過；判斷由 `changes` job 讀 PR 的檔案清單（含改名前的路徑），它失敗時瀏覽器 job 照跑。
-- repo 是私人的，每個 job 至少算 1 分鐘，計入每月的 Actions 額度；一次測試約 16 分鐘（只改文件約 5 分鐘），合併後再測一次加上部署約 21 分鐘，一個 PR 合計約 37 分鐘。
+- 合併到 `main` 後先比對精確 Git `tree.sha` 是否已在近期成功的 PR run 通過所有必要步驟（SPEC-159）：吻合才略過重複測試直接部署；直接 push、草稿 PR、落後 `main` 或手動執行仍會完整重測。非正式映像檔案改動不部署。
+- `verify` 內建檔案變更分類（不另開 job）：純 Markdown／`docs/`／Python 測試跳過 `frontend-browser`；純後端改動只跑 `frontend-e2e`；其他改動或分類異常時跑完整瀏覽器測試。
+- repo 是私人的，每個 job 至少算 1 分鐘，計入每月的 Actions 額度；完整 PR 測試約 8–9 分鐘（純後端約 5 分鐘、純文件約 2 分鐘），已綠燈 PR 合併後 `main` 部署約 3–5 分鐘，一個 PR 合計約 12–14 分鐘。
 - 沒有排程執行；依賴弱點掃描在每個 PR 的 `verify` 裡執行，Dependabot 另外會開升級 PR。
 - commit 訊息含 `[skip ci]` 時整個 workflow 都不跑；PR 會因為缺少必要檢查而無法合併。
 - main 的執行一次跑一個，正在部署的不會被取消；排隊時 GitHub 只保留最新的一個，中間那次會被跳過，最後部署的一定是最新的 main。

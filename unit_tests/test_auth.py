@@ -7,9 +7,11 @@ from backend.settings import default_secret_key
 from unit_tests.token_helpers import create_access_token
 
 
+@pytest.mark.default_bcrypt_rounds
 def test_password_hash_and_verify():
     hashed = get_password_hash("mypassword")
     assert hashed != "mypassword"
+    assert hashed.startswith("$2b$12$")
     assert verify_password("mypassword", hashed)
     assert not verify_password("wrongpassword", hashed)
 

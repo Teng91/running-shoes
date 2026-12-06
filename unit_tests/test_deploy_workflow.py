@@ -14,8 +14,8 @@ import pytest
 
 ROOT = Path(__file__).resolve().parents[1]
 WORKFLOW = (ROOT / ".github" / "workflows" / "verify.yml").read_text(encoding="utf-8").replace("\r\n", "\n")
-TEST_JOBS = {"verify", "frontend-layout", "frontend-e2e", "frontend-pwa"}
-BROWSER_JOBS = TEST_JOBS - {"verify"}
+TEST_JOBS = {"verify", "frontend-browser"}
+BROWSER_SUITES = ("frontend-layout", "frontend-e2e", "frontend-pwa")
 
 
 def jobs() -> dict[str, str]:
@@ -36,82 +36,156 @@ def needs(block: str) -> set[str]:
 
 def test_deploy_runs_only_for_main_after_every_test_job():
     workflow_jobs = jobs()
-    assert set(workflow_jobs) == TEST_JOBS | {"changes", "deploy", "release-check", "rollback", "release"}
+    assert set(workflow_jobs) == TEST_JOBS | {"deploy", "release-check", "rollback", "release"}
     for trigger in ("push:", "pull_request:", "workflow_dispatch:"):
         assert re.search(rf"^  {trigger}$", WORKFLOW, re.M)
     deploy = workflow_jobs["deploy"]
     assert ("    if: >-\n"
             "      ${{ !cancelled() && github.ref == 'refs/heads/main'\n"
             "      && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')\n"
-            "      && !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled')\n"
-            "      && !contains(needs.*.result, 'skipped') }}\n") in deploy
+            "      && needs.verify.result == 'success'\n"
+            "      && needs.verify.outputs.deploy_needed == 'true'\n"
+            "      && (needs.frontend-browser.result == 'success'\n"
+            "      || (needs.frontend-browser.result == 'skipped'\n"
+            "      && (needs.verify.outputs.tree_verified == 'true'"
+            " || needs.verify.outputs.browser_scope == 'none'))) }}\n") in deploy
     assert needs(deploy) == TEST_JOBS
     assert needs(workflow_jobs["release-check"]) == {"deploy"}
-    assert needs(workflow_jobs["release"]) == {"release-check"}
+    assert needs(workflow_jobs["release"]) == {"deploy", "release-check"}
     assert needs(workflow_jobs["rollback"]) == {"deploy", "release-check"}
 
 
 def test_ci_tests_each_commit_once_including_docs():
-    """SPEC-158 (replacing SPEC-061's branch pushes and weekly run): pull requests and manual
-    runs get the full harness, a push runs only on main, and nothing is scheduled. A pull
-    request marked ready for review runs too. Documentation-only changes still run verify,
-    so docs-check always guards them."""
+    """SPEC-158/159: pull requests and manual runs get the harness, a push runs only on main,
+    and nothing is scheduled. A pull request marked ready for review runs too. Non-browser
+    changes still run verify, so docs-check and unit tests always guard them."""
     triggers = WORKFLOW.split("\non:\n", 1)[1].split("\n\n", 1)[0]
     assert triggers == ("  push:\n    branches: [main]\n  pull_request:\n"
                         "    types: [opened, synchronize, reopened, ready_for_review]\n  workflow_dispatch:")
     assert "paths-ignore" not in WORKFLOW and "schedule" not in triggers and "cron" not in WORKFLOW
-    assert "docs_only" not in jobs()["verify"]
+    assert "  changes:\n" not in WORKFLOW
 
 
-def test_a_push_to_main_tests_again_before_deploying():
-    """SPEC-158: GitHub Free cannot enforce the ruleset on a private repository, so a merge may
-    be untested or behind main; main's push runs every test job (none is skipped on push) and
-    deploy needs all of them to pass. Every later job states its condition, because the skipped
-    `changes` job would otherwise skip it."""
+def test_main_push_checks_tree_verification_and_release_gate():
+    """SPEC-159: main skips duplicate tests only when this exact tree SHA already passed the
+    required checks in a pull_request run; release runs only when deploy sees a new version."""
     workflow_jobs = jobs()
     assert "github.event_name != 'push'" not in WORKFLOW
     assert "    if: ${{ !github.event.pull_request.draft }}\n" in workflow_jobs["verify"]
     assert "    if: ${{ !cancelled() && needs.deploy.result == 'success' }}" in workflow_jobs["release-check"]
-    assert ("    if: ${{ !cancelled() && needs.release-check.result == 'success' }}"
-            in workflow_jobs["release"])
+    assert ("    if: ${{ !cancelled() && needs.release-check.result == 'success'"
+            " && needs.deploy.outputs.needs_release == 'true' }}") in workflow_jobs["release"]
 
 
-def test_drafts_run_nothing_and_documentation_only_pull_requests_skip_the_browser_jobs():
-    """SPEC-158: a draft runs nothing until it is ready for review; a pull request or push to main
-    touching only Markdown or docs/ skips the browser jobs (such a push deploys nothing), and they
-    still run whenever the classification fails."""
+def _verify_step_script(step_name: str) -> str:
+    verify_job = jobs()["verify"]
+    after = verify_job.split(f"      - name: {step_name}\n", 1)[1]
+    body = after.split("        run: |\n", 1)[1].split("\n      - ", 1)[0]
+    return textwrap.dedent(body)
+
+
+def _run_classify(files: list[str], event: str) -> str:
+    script = _verify_step_script("Classify changed files")
+    listing = shlex.quote("".join(f"{name}\n" for name in files))
+    result = subprocess.run(
+        ["bash", "-c", f"gh() {{ printf '%s' {listing}; }}\n{script}"],
+        env={**os.environ, "GITHUB_OUTPUT": os.devnull, "GITHUB_REPOSITORY": "o/r", "PR_NUMBER": "1",
+             "GITHUB_EVENT_NAME": event, "BEFORE": "a" * 40, "GITHUB_SHA": "b" * 40},
+        capture_output=True, text=True, check=True)
+    return result.stdout.strip()
+
+
+def test_drafts_run_nothing_and_change_classification_scopes_browser_and_deploy():
+    """SPEC-159: classification lives inside verify (no extra job), scopes browser runs
+    (none/e2e_only/all) and skips deploys for non-production changes, failing closed."""
     workflow_jobs = jobs()
-    changes = workflow_jobs["changes"]
-    assert ("    if: github.event_name == 'push' || (github.event_name == 'pull_request'"
-            " && !github.event.pull_request.draft)\n") in changes
-    assert 'gh api "repos/$GITHUB_REPOSITORY/compare/$BEFORE...$GITHUB_SHA"' in changes
-    assert "if (.files | length) < 300 then" in changes, "a truncated comparison is never documentation"
-    assert "BEFORE: ${{ github.event.before }}" in changes
-    assert re.search(r"^    permissions:\n      contents: read\n      pull-requests: read$", changes, re.M)
-    assert "secrets." not in changes and "checkout" not in changes
-    for name in BROWSER_JOBS:
-        block = workflow_jobs[name]
-        assert needs(block) == {"changes"}, name
-        assert ("    if: ${{ !cancelled() && !github.event.pull_request.draft"
-                " && needs.changes.outputs.docs_only != 'true' }}\n") in block, name
-    # The classification itself, against a stand-in for `gh api`.
-    script = textwrap.dedent(changes.split("        run: |\n", 1)[1])
-    assert "--jq '.[] | .filename, (.previous_filename // empty)'" in script
+    verify_job = workflow_jobs["verify"]
+    browser = workflow_jobs["frontend-browser"]
+    assert re.search(
+        r"^    permissions:\n      contents: read\n      pull-requests: read\n      actions: read$",
+        verify_job, re.M)
+    assert 'gh api "repos/$GITHUB_REPOSITORY/compare/$BEFORE...$GITHUB_SHA"' in verify_job
+    assert "if (.files | length) < 300 then" in verify_job, "a truncated comparison never skips"
+    assert needs(browser) == {"verify"}
+    assert "needs.verify.outputs.browser_scope != 'none'" in browser
+    assert "needs.verify.outputs.tree_verified != 'true'" in browser
     if os.name != "posix" or shutil.which("bash") is None:
         return
-    for files, expected in ((["README.md", "docs/specs/158-x.md", "CHANGELOG.md"], "true"),
-                            (["README.md", "frontend/app.js"], "false"),
-                            ([".github/pull_request_template.md"], "false"),
-                            (["docs/moved.js", "frontend/moved.js"], "false"),
-                            ([], "false")):
-        listing = shlex.quote("".join(f"{name}\n" for name in files))
+    cases = (
+        (["README.md", "docs/specs/159-x.md", "CHANGELOG.md"], "none", "false"),
+        (["unit_tests/test_api.py", "unit_tests/conftest.py"], "none", "false"),
+        (["unit_tests/frontend_layout.cjs"], "all", "false"),
+        (["unit_tests/api_contract.json"], "all", "true"),
+        (["backend/routers/runs.py", "unit_tests/test_api.py"], "e2e_only", "true"),
+        (["README.md", "frontend/app.js"], "all", "true"),
+        ([".github/pull_request_template.md"], "all", "true"),
+        (["docs/moved.js", "frontend/moved.js"], "all", "true"),
+        ([], "all", "true"),
+    )
+    for files, scope, deploy_needed in cases:
         for event in ("pull_request", "push"):
-            result = subprocess.run(
-                ["bash", "-c", f"gh() {{ printf '%s' {listing}; }}\n{script}"],
-                env={**os.environ, "GITHUB_OUTPUT": os.devnull, "GITHUB_REPOSITORY": "o/r", "PR_NUMBER": "1",
-                     "GITHUB_EVENT_NAME": event, "BEFORE": "a" * 40, "GITHUB_SHA": "b" * 40},
-                capture_output=True, text=True, check=True)
-            assert result.stdout.strip() == f"Changes only documentation: {expected}", (event, files)
+            expected = f"Classification: browser_scope={scope}, deploy_needed={deploy_needed}"
+            assert _run_classify(files, event) == expected, (event, files)
+    assert "browser_scope=all, deploy_needed=true" in _run_classify(["README.md"], "workflow_dispatch")
+
+
+def _run_tree_check(tmp_path: Path, *, scope: str, pr_tree: str, jobs_payload: dict,
+                    event: str = "push", ref: str = "refs/heads/main") -> str:
+    script = _verify_step_script("Check if this exact tree already passed CI")
+    output_file = tmp_path / "github_output.txt"
+    output_file.write_text("", encoding="utf-8")
+    payload_file = tmp_path / "jobs.json"
+    payload_file.write_text(json.dumps(jobs_payload), encoding="utf-8")
+    fake_gh = textwrap.dedent(f"""
+        gh() {{
+          case "$2" in
+            repos/o/r/git/commits/mainsha) printf 'tree-main\\n' ;;
+            repos/o/r/git/commits/prsha) printf '{pr_tree}\\n' ;;
+            repos/o/r/actions/workflows/verify.yml/runs*) printf '99 prsha\\n' ;;
+            repos/o/r/actions/runs/99/jobs) cat {shlex.quote(str(payload_file))} ;;
+            *) return 1 ;;
+          esac
+        }}
+    """)
+    subprocess.run(
+        ["bash", "-c", f"{fake_gh}\n{script}"],
+        env={**os.environ, "GITHUB_OUTPUT": str(output_file), "GITHUB_REPOSITORY": "o/r",
+             "GITHUB_EVENT_NAME": event, "GITHUB_REF": ref, "GITHUB_SHA": "mainsha",
+             "BROWSER_SCOPE": scope},
+        capture_output=True, text=True, check=True)
+    return output_file.read_text(encoding="utf-8").strip()
+
+
+@pytest.mark.skipif(os.name != "posix" or shutil.which("bash") is None or shutil.which("jq") is None,
+                    reason="runs the workflow's tree-SHA bash step")
+def test_tree_sha_check_only_skips_when_exact_tree_passed_required_steps(tmp_path):
+    """SPEC-159: main reuses a PR result only when the Git tree SHA matches and every required
+    step for the current browser scope succeeded (drafts and stale merges never skip)."""
+    full_jobs = {"jobs": [
+        {"name": "verify", "conclusion": "success",
+         "steps": [{"name": "Run repository harness", "conclusion": "success"}]},
+        {"name": "frontend-browser", "conclusion": "success", "steps": [
+            {"name": "Run layout matrix", "conclusion": "success"},
+            {"name": "Run browser CRUD flow", "conclusion": "success"},
+            {"name": "Run PWA upgrade and offline flow", "conclusion": "success"},
+            {"name": "Verify downloaded trace, screenshot and error contents", "conclusion": "success"},
+        ]},
+    ]}
+    e2e_only_jobs = {"jobs": [
+        {"name": "verify", "conclusion": "success",
+         "steps": [{"name": "Run repository harness", "conclusion": "success"}]},
+        {"name": "frontend-browser", "conclusion": "success",
+         "steps": [{"name": "Run browser CRUD flow", "conclusion": "success"}]},
+    ]}
+    draft_jobs = {"jobs": [{"name": "verify", "conclusion": "skipped", "steps": []}]}
+
+    assert _run_tree_check(tmp_path, scope="all", pr_tree="tree-main", jobs_payload=full_jobs) == "verified=true"
+    assert _run_tree_check(tmp_path, scope="e2e_only", pr_tree="tree-main", jobs_payload=e2e_only_jobs) == "verified=true"
+    assert _run_tree_check(tmp_path, scope="all", pr_tree="tree-main", jobs_payload=e2e_only_jobs) == "verified=false"
+    assert _run_tree_check(tmp_path, scope="all", pr_tree="tree-stale", jobs_payload=full_jobs) == "verified=false"
+    assert _run_tree_check(tmp_path, scope="none", pr_tree="tree-main", jobs_payload=draft_jobs) == "verified=false"
+    assert _run_tree_check(tmp_path, scope="all", pr_tree="tree-main", jobs_payload=full_jobs,
+                           event="workflow_dispatch") == "verified=false"
 
 
 def test_only_the_deploy_and_rollback_jobs_receive_the_fly_token():
@@ -178,39 +252,40 @@ def test_production_runs_are_serialized_without_cancelling():
 
 
 def test_browser_jobs_retry_once_with_a_visible_warning():
-    """SPEC-144: a passing retry still leaves a warning, a summary line and the first attempt."""
+    """SPEC-144/159: each browser suite and release-check retries once with a visible warning,
+    a summary line and a preserved first-attempt artifact; verify never retries."""
     workflow_jobs = jobs()
-    for job, command in (("frontend-layout", "frontend-layout"), ("frontend-e2e", "frontend-e2e"),
-                         ("frontend-pwa", "frontend-pwa"),
-                         ("release-check", "release-check --base-url https://running-shoes.fly.dev")):
-        task = command.split()[0]
-        block = workflow_jobs[job]
+    browser = workflow_jobs["frontend-browser"]
+    for suite, step_id in (("frontend-layout", "layout"), ("frontend-e2e", "e2e"), ("frontend-pwa", "pwa")):
         script = "\n".join((
-            f"python scripts/task.py {command} && exit 0",
-            f'          echo "::warning::{task} failed once; retrying"',
+            f"python scripts/task.py {suite} && exit 0",
+            f'          echo "::warning::{suite} failed once; retrying"',
             '          echo "retried=true" >> "$GITHUB_OUTPUT"',
-            f'          echo "{task} failed its first attempt and was retried." >> "$GITHUB_STEP_SUMMARY"',
+            f'          echo "{suite} failed its first attempt and was retried." >> "$GITHUB_STEP_SUMMARY"',
         ))
-        assert script in block, job
-        assert block.rstrip().count(f"python scripts/task.py {command}") == 2, job
-        if job != "release-check":
-            move = "mv .artifacts/browser .artifacts/browser-first-attempt"
-            assert block.index(move) < block.rindex(f"python scripts/task.py {command}"), job
-            upload = block.split("Save the first attempt of a retried run", 1)[1]
-            assert "if: always() && steps.attempt.outputs.retried == 'true'" in upload
-            assert f"name: {task}-first-attempt" in upload and "path: .artifacts/browser-first-attempt/" in upload
-    assert "||" not in workflow_jobs["verify"], "unit, lint and docs checks are deterministic and never retried"
+        assert script in browser, suite
+        assert browser.count(f"python scripts/task.py {suite}") == 2, suite
+        move = f"mv .artifacts/browser .artifacts/browser-{step_id}-first-attempt"
+        assert browser.index(move) < browser.rindex(f"python scripts/task.py {suite}"), suite
+        assert f"if: always() && steps.{step_id}.outputs.retried == 'true'" in browser
+        assert f"name: {suite}-first-attempt" in browser
+    release_check = workflow_jobs["release-check"]
+    rc_cmd = "release-check --base-url https://running-shoes.fly.dev"
+    assert f"python scripts/task.py {rc_cmd} && exit 0" in release_check
+    assert release_check.count(f"python scripts/task.py {rc_cmd}") == 2
+    assert workflow_jobs["verify"].count("scripts/task.py verify") == 1, "verify is never retried"
 
 
 def test_a_failed_release_check_rolls_back_only_when_the_schema_did_not_move():
     """SPEC-144: the previous image comes back automatically; a migration needs the manual script."""
     workflow_jobs = jobs()
     deploy, rollback = workflow_jobs["deploy"], workflow_jobs["rollback"]
-    record = deploy.index("Record the running release for a rollback")
-    assert deploy.index("Wake the production machine") < record < deploy.index("flyctl deploy --remote-only")
+    record = deploy.index("Wake production, record running release and check version tag")
+    assert record < deploy.index("flyctl deploy --remote-only")
     assert "flyctl machine list -a \"$FLY_APP\" --json | jq -r '[.[].config.image] | unique" in deploy
     assert "jq -r '.schema_version // \"\"'" in deploy
     assert "previous_image: ${{ steps.previous.outputs.image }}" in deploy
+    assert "needs_release: ${{ steps.previous.outputs.needs_release }}" in deploy
     assert ("    if: always() && needs.deploy.result == 'success' && needs.release-check.result == 'failure'"
             in rollback)
     script = rollback.split("run: |", 1)[1]

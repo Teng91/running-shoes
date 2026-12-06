@@ -1,17 +1,33 @@
 name: Browser harness setup
 description: Pinned runtime setup inside the matching Playwright container.
+inputs:
+  install-python-deps:
+    description: Install runtime Python packages (needed only when running FastAPI in frontend-e2e).
+    required: false
+    default: "true"
 runs:
   using: composite
   steps:
     - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
       with:
         node-version: "22"
+        cache: npm
     - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
       with:
         python-version: "3.13"
-    - name: Install Python dependencies
+    # Avoid setup-python's built-in pip caching inside the container (it runs a host-shebang
+    # pip executable in /__t); caching ~/.cache/pip directly keeps `python -m pip` safe.
+    - name: Cache pip downloads
+      if: inputs.install-python-deps == 'true'
+      uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: ~/.cache/pip
+        key: browser-pip-${{ runner.os }}-${{ hashFiles('requirements.txt') }}
+        restore-keys: browser-pip-${{ runner.os }}-
+    - name: Install Python runtime dependencies
+      if: inputs.install-python-deps == 'true'
       shell: bash
-      run: python -m pip install --require-hashes -r requirements-dev.txt
+      run: python -m pip install --require-hashes -r requirements.txt
     - name: Install Playwright
       shell: bash
       run: npm ci

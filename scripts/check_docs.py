@@ -69,7 +69,7 @@ def layout_matrix_count() -> int:
     if set(sizes) != set(themes):
         fail("every layout theme needs its own size list")
     dimensions = sum(len(re.findall(r"\[\d+,\s*\d+]", sizes[theme])) for theme in themes)
-    engines = len(re.findall(r"await run\([^,]+,\s*['\"][^'\"]+['\"]\)", source))
+    engines = len(re.findall(r"(?:await\s+)?run\([^,]+,\s*['\"][^'\"]+['\"]\)", source))
     return dimensions * engines
 
 
