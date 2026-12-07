@@ -2,8 +2,10 @@
 
 ## [Unreleased]
 
+## [5.6.3] - 2026-12-07
+
 ### Changed
-- 只改開發依賴（`requirements-dev.*`、`pyproject.toml`）的 PR 不跑瀏覽器測試、合併後不部署；測試用的 `httpx2` 與正式版同為 2.13.1；E2E 伺服器放寬登入速率上限。移除零引用的程式碼與被 `release_check.py` 取代的 `scripts/smoke_test.py`，頁面載入只呼叫一次 `GET /auth/me`；架構檢查涵蓋所有 router，stop hook 涵蓋所有前端來源（SPEC-160）。
+- 只改開發依賴（`requirements-dev.*`、`pyproject.toml`）的 PR 不跑瀏覽器測試、合併後不部署；測試用的 `httpx2` 與正式版同為 2.13.1；E2E 伺服器放寬登入速率上限。移除零引用的程式碼與被 `release_check.py` 取代的 `scripts/smoke_test.py`，頁面載入只呼叫一次 `GET /auth/me`；架構檢查涵蓋所有 router，stop hook 涵蓋所有前端來源（SPEC-160）。Asset 5.6.3／shell v158，schema 16 不變。
 - **私人 repo 的 CI 少跑一點**（SPEC-158）：repo 改回私人後，Actions 分鐘數計入每月額度。分支 push 不再跑 CI，pull request 與合併後的 `main` 各測一次（GitHub 免費方案的私人 repo 不能用 ruleset，所以 `main` 照舊先測再部署）；拿掉每週一的排程，以及異地備份每天重新啟用排程的 job（只有公開 repo 需要）。draft PR 不跑 CI，按「Ready for review」才跑；只改 Markdown 或 `docs/` 的 PR 與 push 不跑瀏覽器測試（這樣的 push 不部署）。版面矩陣暗色只測 3 種尺寸（40 → 26 組）並放寬每個瀏覽器的時限，`diagnostics-roundtrip` 併進 `frontend-pwa`（測試 job 5 → 4 個）。一次測試從 20 分鐘降到約 16 分鐘（只改文件約 5 分鐘），一個 PR 從約 57 分鐘降到約 37 分鐘，每月另省約 100 分鐘。
 
 ### Fixed
