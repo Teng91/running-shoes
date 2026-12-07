@@ -7,6 +7,7 @@ from typing import Any, Protocol
 from backend import models
 from backend.backup_contract import AccountBackup
 from backend.run_metrics import counts_toward_training
+from backend.services.race_results import goal_edit_patch
 
 # A run after the import: (shoe key, date, km, activity type). A shoe key is ('existing', target ID)
 # or ('source', archive ID): new source shoe IDs occupy a separate namespace until execution allocates IDs.
@@ -63,13 +64,14 @@ def build_changes(plan: ImportTargets, backup: AccountBackup) -> ImportChanges:
         goal = backup.running_goal
         changes.goal = changed_fields(plan.goal, {'start_year': goal.start_year, 'monthly_km': goal.monthly_km,
                                                   'yearly_km': round(goal.monthly_km * 12, 2)})
-    if backup.race_goal and plan.race_goal:
-        changes.race_goal = changed_fields(plan.race_goal, backup.race_goal.model_dump())
     for race in backup.race_results:
         if race.race_date in plan.race_results:
             patch = changed_fields(plan.race_results[race.race_date], race.model_dump())
             if patch:
                 changes.race_results[race.race_date] = patch
+    if backup.race_goal and plan.race_goal:
+        changes.race_goal = changed_fields(plan.race_goal, backup.race_goal.model_dump())
+        _follow_goal_edit(plan, plan.race_goal, backup, changes)
     for report_item in backup.monthly_reports:
         period = (report_item.year, report_item.month)
         if period in plan.reports:
@@ -77,6 +79,22 @@ def build_changes(plan: ImportTargets, backup: AccountBackup) -> ImportChanges:
             if patch:
                 changes.reports[period] = patch
     return changes
+
+
+def _follow_goal_edit(plan: ImportTargets, goal: models.RaceGoal, backup: AccountBackup, changes: ImportChanges) -> None:
+    """A goal changed on the same race day reaches that day's race, as saving the goal does (SPEC-157, SPEC-162).
+
+    A race of that day in the archive is written from the archive instead.
+    """
+    day = goal.race_date
+    race = plan.race_results.get(day)
+    if (not changes.race_goal or "race_date" in changes.race_goal or race is None
+            or any(item.race_date == day for item in backup.race_results)):
+        return
+    values = {name: changes.race_goal.get(name, getattr(goal, name)) for name in models.RACE_GOAL_COLUMNS}
+    patch = goal_edit_patch(race, values)
+    if patch:
+        changes.race_results[day] = patch
 
 
 def _run_changes(plan: ImportTargets, backup: AccountBackup, changes: ImportChanges) -> dict[tuple[str, int], FinalRun]:

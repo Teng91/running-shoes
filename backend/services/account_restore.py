@@ -88,8 +88,9 @@ def apply_restore(db: Session, user_id: int, token: str, operation_id: str, conf
 def discard_expired_previews(db: Session, now: datetime | None = None) -> int:
     """Startup maintenance: drop every account's expired temporary previews.
 
-    A preview holds a full backup (up to 64 MiB per account) and an abandoned one
-    was otherwise kept until that same account previewed again. Only expired
+    A preview holds a full backup (at most `MAX_BACKUP_BYTES`, and an account's previews
+    at most `MAX_PREVIEW_BYTES`) and an abandoned one was otherwise kept until that same
+    account previewed again. Only expired
     temporary rows are removed; no account data is read or returned.
     """
     with write_transaction(db, reason="account.preview.expire"):

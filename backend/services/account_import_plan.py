@@ -153,6 +153,6 @@ def summarize_import(plan: ImportPlan, backup: AccountBackup, config: Settings, 
             "skipped_runs": len(backup.runs) - len(new_runs),
             "monthly_records": len(backup.monthly_mileages), "reports": len(backup.monthly_reports),
             "history_records": len(backup.history), "legacy": backup.version == 1,
-            "policy": "新增並更新同來源鞋款與跑步、檔案內月份調整、目標、目標賽事、比賽紀錄與月報；目標賽事換成別天時，已到比賽日的目標先留在比賽紀錄；保留額外資料及已刪除紀錄" if mode == "update"
+            "policy": "新增並更新同來源鞋款與跑步、檔案內月份調整、目標、目標賽事、比賽紀錄與月報；目標賽事換成別天時，已到比賽日的目標先留在比賽紀錄；同一天的目標修改時，那天的比賽紀錄跟著更新；保留額外資料及已刪除紀錄" if mode == "update"
                       else "合併新增，保留既有鞋款、紀錄、月份調整、目標、目標賽事、比賽紀錄與月報"}
 

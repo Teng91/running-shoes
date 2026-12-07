@@ -54,6 +54,20 @@ def test_race_goal_is_saved_versioned_validated_and_user_scoped(client, db):
     assert client.get("/api/race-goal").status_code == 401
 
 
+def test_a_stale_form_never_brings_back_a_deleted_race_goal(client, db):
+    """SPEC-162 AC-2: saving with the version of a goal deleted since is refused; a new goal is still saved."""
+    user, _ = owner(db, "race-deleted")
+    assert client.put("/api/race-goal", headers=headers(user), json=HALF).status_code == 200
+    assert client.delete("/api/race-goal?expected_version=1", headers=headers(user)).status_code == 200
+
+    stale = client.put("/api/race-goal", headers=headers(user), json={**HALF, "target_seconds": 7100, "expected_version": 1})
+    assert stale.status_code == 409 and "已被刪除" in stale.json()["detail"]
+    assert client.get("/api/race-goal", headers=headers(user)).json() is None, "the deleted goal stays deleted"
+
+    created = client.put("/api/race-goal", headers=headers(user), json={**HALF, "expected_version": 0})
+    assert created.status_code == 200 and created.json()["version"] == 1, "a form with no goal sends version 0"
+
+
 def test_prediction_and_zones_follow_the_goal_race_pace():
     # Riegel: 52:00 for 10 km predicts 1:54:44 for a half marathon.
     assert predict_seconds(3120, 10, 21.0975) == 6884

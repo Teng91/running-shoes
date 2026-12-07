@@ -1344,6 +1344,47 @@ def test_an_update_restore_keeps_the_finished_goal_it_replaces(workspace):
         assert len(kept(db)) == 2
 
 
+def test_an_update_restore_carries_a_same_day_goal_change_to_its_race(workspace):
+    """SPEC-162 AC-1: an update that changes the goal on its race day updates that day's race as saving
+    the goal does, clears a time the new distance makes implausible, and an archived race of that day wins."""
+    day = "2026-03-29"
+    archived_goal = {**RACE, "race_date": day}
+    full = {**archived_goal, "race_name": "示範全馬", "distance_km": 42.195, "target_seconds": 14400}
+    five_k = {**archived_goal, "race_name": "示範 5K", "distance_km": 5.0, "target_seconds": 1500}
+
+    def receive(goal, finish_seconds):
+        db.query(models.RaceGoal).filter_by(user_id=2).delete()
+        db.query(models.RaceResult).filter_by(user_id=2).delete()
+        db.add(models.RaceGoal(user_id=2, version=1, **goal))
+        db.add(models.RaceResult(user_id=2, version=1, finish_seconds=finish_seconds, **goal))
+        db.commit()
+
+    def restore(key):
+        payload = exports.build_account_export(db, db.get(models.User, 1))[0]
+        preview = account_restore.preview_restore(db, 2, json.dumps(payload).encode(), workspace.config, "update")
+        account_restore.apply_restore(db, 2, preview["token"], key, workspace.config)
+        db.expire_all()
+        row = db.query(models.RaceResult).filter_by(user_id=2).one()
+        return preview["summary"], (row.race_name, row.distance_km, row.target_seconds, row.finish_seconds, row.version)
+
+    with workspace.sessions() as db:
+        db.add(models.RaceGoal(user_id=1, version=1, **archived_goal))
+        db.commit()
+        receive(full, 13000)
+        summary, race = restore("follow-same-day-goal")
+        assert "同一天的目標修改時，那天的比賽紀錄跟著更新" in summary["policy"]
+        assert summary["updated_race_results"] == 1, "the preview counts the race that follows"
+        assert race == ("示範半馬", 21.0975, 7200, 13000, 2), "the race follows the goal and keeps its time"
+
+        receive(five_k, 1200)
+        assert restore("clear-implausible-time")[1] == ("示範半馬", 21.0975, 7200, None, 2),             "a 5K time on a half marathon is cleared, as a goal edit clears it"
+
+        db.add(models.RaceResult(user_id=1, version=1, finish_seconds=7000, **{**archived_goal, "race_name": "備份的比賽"}))
+        db.commit()
+        receive(full, 13000)
+        assert restore("archived-race-wins")[1] == ("備份的比賽", 21.0975, 7200, 7000, 2)
+
+
 def test_race_goal_columns_have_one_list():
     """SPEC-157: the archive, the goal reader and both tables share models.RACE_GOAL_COLUMNS."""
     from backend.backup_contract import RACE_GOAL_FIELDS, BackupRaceGoal

@@ -4,6 +4,12 @@
 每版的摘要見 [CHANGELOG.md](../CHANGELOG.md)；目前的功能與操作方式以 [README](../README.md) 為準。
 這裡保留當時的文字，後續版本可能已調整其中的行為。
 
+### 還原時比賽紀錄跟著同一天的目標更新、舊表單不再復活已刪除的目標（SPEC-162，v5.6.5）
+
+- `services/race_results.goal_edit_patch` 是同一天修改目標時寫進那天比賽的欄位規則，`follow_goal_edit` 與更新模式還原共用；`account_import_changes.build_changes` 在備份沒有那天的比賽時把這筆修改放進 `changes.race_results`，預覽的 `updated_race_results` 與 `policy` 隨之更新。
+- `services/race_goals.save_race_goal`：沒有目標卻帶了大於 0 的 `expected_version` 時回 409。
+- 回滾：直接部署前一版 image；schema 16、備份 v7 與 API 形狀不變。
+
 ### 換帳號清空分析頁與帳號設定、跨午夜的點擊不吃掉重新整理（SPEC-161，v5.6.4）
 
 - `app-pace-charts.js`（`race-prep`）、`app-trend-charts.js`（`weekly-window`）的重設清空依資料畫出的卡片、表格與說明；新增 `year-review`（`app-monthly-charts.js`）、`shoe-chart-notes`（`app-shoe-charts.js`）與 `account-settings`（`app-account.js`）重設，`account-export` 重設關閉匯出對話框。
