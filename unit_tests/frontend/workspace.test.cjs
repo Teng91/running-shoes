@@ -411,7 +411,7 @@ test('SPEC-029 import modes own their previews and confirmation', async () => {
 });
 
 test('SPEC-029 workspace download reports results and ignores a replaced session', async () => {
-  const elements = new Proxy({}, { get: (rows, id) => rows[id] ||= { disabled: false, textContent: '' } });
+  const elements = new Proxy({}, { get: (rows, id) => rows[id] ||= { disabled: false, textContent: '', classList: { remove() {} } } });
   let session = {}, resets, downloads = 0;
   const context = vm.createContext({ document: { getElementById: id => elements[id], body: { appendChild() {} },
     createElement: () => ({ click() { downloads++; }, remove() {} }) },

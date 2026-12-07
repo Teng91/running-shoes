@@ -239,6 +239,12 @@ function renderValueChart({ labels, colors, textColor, mainTextColor }) {
 // ====== Shoe rotation timeline ======
 // One bar per shoe from its first to its last logged run; idle active shoes stand out.
 let shoeTimelineRequestId = 0;
+// SPEC-161: the charts are dropped on sign-out; their notes name this account's shoes.
+registerFeatureReset('shoe-chart-notes', () => {
+  shoeTimelineRequestId++;
+  distanceMixRequestId++;
+  for (const id of ['timeline-note', 'distance-mix-note']) document.getElementById(id).textContent = '';
+});
 const DAY_MS = 86400000;
 
 // The shoe total matches the shoes table; the part outside the run log is the

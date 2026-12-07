@@ -1,5 +1,8 @@
 // Calendar dates are not UTC timestamps. Never parse YYYY-MM-DD as an instant.
 let lastCalendarDay = null;
+// SPEC-161: the day the drawn results follow. Clicks and opened forms move the date limits to a
+// new day too, so the results keep their own day: a click after midnight never swallows the redraw.
+let lastResultsDay = null;
 
 function calendarMonthParts(value) {
   const match = /^(\d{4})-(\d{2})(?:-\d{2})?$/.exec(String(value || ''));
@@ -25,6 +28,7 @@ function refreshDateLimits() {
   });
   const changed = lastCalendarDay !== null && lastCalendarDay !== today;
   lastCalendarDay = today;
+  if (lastResultsDay === null) lastResultsDay = today;
   return changed;
 }
 
@@ -35,7 +39,10 @@ const CALENDAR_DAY_RESOURCES = Object.freeze([
 ]);
 
 function resumeCalendarDay() {
-  if (!refreshDateLimits() || !captureAuthSession().token) return;
+  refreshDateLimits();
+  const changed = lastResultsDay !== lastCalendarDay;
+  lastResultsDay = lastCalendarDay;
+  if (!changed || !captureAuthSession().token) return;
   // Invalidate date-based results, but leave tab, month, input values and drafts alone.
   resourceStore.invalidate(CALENDAR_DAY_RESOURCES);
   appShell.refreshPanels();

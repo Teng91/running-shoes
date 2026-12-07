@@ -109,6 +109,9 @@ async function exportAccountData(fromWorkspace = false) {
 }
 
 registerFeatureReset('account-export', () => {
+  // SPEC-161: a sign-out from another tab or an expired session must not leave it over the sign-in form.
+  closeExportModal();
+  document.getElementById('export-error').textContent = '';
   document.getElementById('workspace-export-status').textContent = '';
   const button = document.getElementById('workspace-export');
   button.disabled = false; button.textContent = '下載目前帳號資料 JSON';

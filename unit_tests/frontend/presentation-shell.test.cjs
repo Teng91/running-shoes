@@ -97,7 +97,7 @@ test('SPEC-050 the share doughnut shows each active shoe’s 90-day monthly aver
       { id: 3, brand: 'Adidas', model: 'Boston', monthly_km: 30 },
     ],
     chartInstances: {}, getThemeColor: (_, fallback) => fallback, shoeColor: () => '#123456',
-    progressColor: () => '#123456', fitChartLabel: label => label,
+    progressColor: () => '#123456', fitChartLabel: label => label, registerFeatureReset() {},
     Chart: function(canvas, config) { configs[canvas.id] = config; this.destroy = () => {}; },
   });
   vm.runInContext(`${['calc', 'fmtDate'].map(extract).join('\n')}\n${fs.readFileSync('frontend/app-shoe-charts.js', 'utf8')}`, context);

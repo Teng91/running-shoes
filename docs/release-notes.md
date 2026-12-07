@@ -4,6 +4,12 @@
 每版的摘要見 [CHANGELOG.md](../CHANGELOG.md)；目前的功能與操作方式以 [README](../README.md) 為準。
 這裡保留當時的文字，後續版本可能已調整其中的行為。
 
+### 換帳號清空分析頁與帳號設定、跨午夜的點擊不吃掉重新整理（SPEC-161，v5.6.4）
+
+- `app-pace-charts.js`（`race-prep`）、`app-trend-charts.js`（`weekly-window`）的重設清空依資料畫出的卡片、表格與說明；新增 `year-review`（`app-monthly-charts.js`）、`shoe-chart-notes`（`app-shoe-charts.js`）與 `account-settings`（`app-account.js`）重設，`account-export` 重設關閉匯出對話框。
+- `app-dates.js` 以 `lastResultsDay` 記住畫面結果的日期，`refreshDateLimits()` 只更新日期上限，換日由 `resumeCalendarDay()` 自己判斷。
+- 回滾：直接部署前一版 image；schema 16、備份 v7 與 API 不變。
+
 ### 全面稽核的修正與清理（SPEC-160，v5.6.3）
 
 - `Dockerfile` 以 `exec uvicorn` 啟動，Fly 的 SIGTERM 直接送到 uvicorn。

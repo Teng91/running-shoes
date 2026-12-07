@@ -8,7 +8,15 @@ let personalBestsRequestId = 0;
 const PACE_CHART_KEYS = ['paceTrend', 'raceLong', 'raceIntensity'];
 const PACE_DAY_MS = 86400000;
 
-registerFeatureReset('race-prep', () => { racePrepRequestId++; personalBestsRequestId++; });
+// SPEC-161: these cards change only when new data arrives, so the next account must not see this
+// one's bests, race or plan while it loads, or after a failed load.
+registerFeatureReset('race-prep', () => {
+  racePrepRequestId++;
+  personalBestsRequestId++;
+  for (const id of ['personal-bests', 'race-cards', 'race-plan-table']) document.getElementById(id).replaceChildren();
+  for (const id of ['race-plan-note', 'race-long-note', 'race-intensity-note', 'pace-trend-note']) document.getElementById(id).textContent = '';
+  document.getElementById('race-plan').hidden = true;
+});
 
 function paceDayNumber(iso) {
   const [year, month, day] = String(iso).split('-').map(Number);
