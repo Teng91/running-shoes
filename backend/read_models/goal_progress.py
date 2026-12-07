@@ -16,7 +16,6 @@ from backend.read_models.run_statistics import (
 
 DEFAULT_GOAL_START_YEAR = 2026
 DEFAULT_MONTHLY_GOAL_KM = 125.0
-DEFAULT_YEARLY_GOAL_KM = 1500.0
 
 
 def yearly_goal_km(monthly_km: float) -> float:

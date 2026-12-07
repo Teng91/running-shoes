@@ -19,6 +19,9 @@ registerFeatureReset('race-results', () => {
   document.getElementById('race-history').hidden = true;
   document.getElementById('race-history-table').replaceChildren();
   closeRaceHistoryPlan();
+  closeRaceResultForm();
+  document.getElementById('race-result-time').value = '';
+  document.getElementById('race-result-status').textContent = '';
 });
 
 // SPEC-132: like every native module it is imported while the page loads, from this page's shell.

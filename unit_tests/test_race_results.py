@@ -260,6 +260,22 @@ def test_a_race_is_kept_on_race_day_and_follows_edits_of_its_goal(client, db):
     assert kept(db, tomorrow) == [], "a race whose day has not come is never kept"
 
 
+def test_a_same_day_distance_change_clears_a_time_it_makes_implausible(client, db):
+    """A 5K time cannot stay on a marathon: the edit clears it, so the account still exports."""
+    user, _ = owner(db, "result-distance-change")
+    today = local_today()
+    goal = save_goal(client, user, today, distance_km=5.0, target_seconds=1380, plan_weeks=None,
+                     reference_distance_km=None, reference_seconds=None)
+    assert client.post("/api/race-results", headers=headers(user), json={"finish_seconds": 1380}).status_code == 200
+    goal = save_goal(client, user, today, distance_km=10.0, target_seconds=2700, plan_weeks=None,
+                     reference_distance_km=None, reference_seconds=None, expected_version=goal["version"])
+    assert kept(db, user) == [(today.isoformat(), 1380)], "a time still plausible over the new distance stays"
+    save_goal(client, user, today, distance_km=42.195, target_seconds=12600, plan_weeks=None,
+              reference_distance_km=None, reference_seconds=None, expected_version=goal["version"])
+    assert kept(db, user) == [(today.isoformat(), None)]
+    assert client.get("/api/export/account", headers=headers(user)).status_code == 200
+
+
 def test_a_full_history_refuses_to_recover_a_deleted_race(client, db):
     """SPEC-157 AC-3: recovering a deleted race never goes past the 200-race limit."""
     user, _ = owner(db, "result-recover-full")

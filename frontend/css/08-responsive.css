@@ -39,7 +39,6 @@ input::-webkit-datetime-edit { padding: 0; }
 .modal-overlay { padding: 16px; }
 .modal { max-width: 100%; max-height: 90dvh; }
 .agent-msg-content { min-width: 0; max-width: 100%; overflow-wrap: anywhere; }
-.agent-msg-content img { max-width: 100%; height: auto; }
 .agent-input-area textarea { min-width: 0; }
 
 @media (max-width: 760px) {
@@ -83,12 +82,10 @@ input::-webkit-datetime-edit { padding: 0; }
   .container { --page-gutter: 12px; }
   .app-sidebar { padding-right: max(12px, env(safe-area-inset-right)); padding-left: max(12px, env(safe-area-inset-left)); }
   .app-workspace { padding-right: max(12px, env(safe-area-inset-right)); padding-left: max(12px, env(safe-area-inset-left)); }
-  .app-brand .subtitle { display: none; }
   .tab { font-size: 10px; }
   .user-info { align-items: flex-start; }
   .sidebar-actions { flex: 0 0 auto; }
   .sidebar-actions .btn { padding-right: 8px; padding-left: 8px; font-size: 11px; }
-  .run-entry-grid, .form-row { grid-template-columns: minmax(0, 1fr); }
   .modal-overlay { padding: 8px; }
   .modal { padding: 16px; }
   .category-checkboxes { gap: 4px; }

@@ -7,6 +7,7 @@ from sqlalchemy.orm import Session
 
 from backend import models
 from backend.backup_contract import AccountBackup, BackupImport, backup_fingerprint
+from backend.run_metrics import counts_toward_training
 from backend.services.account_import_changes import ImportChanges, build_changes
 from backend.services.errors import Conflict
 from backend.services.fingerprints import payload_hash
@@ -132,7 +133,8 @@ def summarize_import(plan: ImportPlan, backup: AccountBackup, config: Settings, 
                                           for row in backup.race_results) if mode == "update" else 0,
             "new_months": len((set(plan.changes.months) if mode == "update" else
                                 {(row.year, row.month) for row in backup.monthly_mileages} |
-                                {(int(row.date[:4]), int(row.date[5:7])) for row in new_runs}) - set(periods)),
+                                {(int(row.date[:4]), int(row.date[5:7])) for row in new_runs
+                                 if counts_toward_training(row.activity_type)}) - set(periods)),
             "new_reports": sum((row.year, row.month) not in reports for row in backup.monthly_reports),
             "new_goal": bool(backup.running_goal and not plan.goal),
             "new_race_goal": bool(backup.race_goal and not plan.race_goal),

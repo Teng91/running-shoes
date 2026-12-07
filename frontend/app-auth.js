@@ -4,14 +4,15 @@ let authOperation = null;
 // SPEC-108: features register what happens around sign-in instead of auth calling them by name.
 const authViewHooks = { sessionEnding: [], appShown: [], registerShown: [] };
 
-// hooks: { sessionEnding() before a session ends, appShown() when the app view opens,
-// registerShown() when the sign-up form opens }.
+// hooks: { sessionEnding() before a session ends, appShown(context) when the app view opens
+// (context.me is the /auth/me answer when the opener already has it), registerShown() when
+// the sign-up form opens }.
 function onAuthView(hooks) {
   for (const [name, hook] of Object.entries(hooks)) authViewHooks[name].push(hook);
 }
 
-function runAuthViewHooks(name) {
-  authViewHooks[name].forEach(hook => hook());
+function runAuthViewHooks(name, context = {}) {
+  authViewHooks[name].forEach(hook => hook(context));
 }
 
 // SPEC-135: text typed into a sign-in form postpones an automatic update (SPEC-059).
@@ -54,6 +55,7 @@ const AUTH_INPUT_IDS = [
   'reg-username', 'reg-password', 'reg-password2', 'reg-invite',
   'reset-identifier', 'reset-code', 'reset-new-password', 'reset-new-password2',
   'account-old-password', 'account-new-password', 'account-new-password2',
+  'delete-account-password',
 ];
 
 function resetAuthInputs() {
@@ -125,12 +127,12 @@ function showLoginView() {
   hideAppBoot();
 }
 
-function showAppView({ keepBoot = false } = {}) {
+function showAppView({ keepBoot = false, me = null } = {}) {
   document.getElementById('auth-view').hidden = true;
   document.getElementById('app-view').hidden = false;
   document.getElementById('user-label').textContent = captureAuthSession().name || '';
   appShell.refreshPanels();
-  runAuthViewHooks('appShown');
+  runAuthViewHooks('appShown', { me });
   void renewSessionIfDue();
   if (!keepBoot) hideAppBoot();
 }

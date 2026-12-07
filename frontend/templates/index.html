@@ -95,7 +95,9 @@ window.__appBootLegacyPoll = window.setInterval(function () {
   const auth = document.getElementById('auth-view');
   const app = document.getElementById('app-view');
   const styles = document.getElementById('app-styles');
-  const viewReady = (auth && auth.style.display !== 'none') || (app && app.style.display !== 'none');
+  // Views are revealed by removing `hidden` (older bundles set style.display instead).
+  const shown = function (view) { return !!view && !view.hidden && view.style.display !== 'none'; };
+  const viewReady = shown(auth) || shown(app);
   if (styles && styles.dataset.ready === 'true' && viewReady) {
     const boot = document.getElementById('app-boot');
     if (boot) boot.classList.add('is-hidden');
@@ -548,8 +550,7 @@ window.__appBootLegacyPoll = window.setInterval(function () {
         </div>
         <div class="form-group">
           <label for="race-target">目標時間</label>
-          <input id="race-target" type="text" inputmode="numeric" placeholder="15959 → 1:59:59" data-input="duration-digits" aria-describedby="race-target-hint">
-          <span class="goal-field-hint" id="race-target-hint"></span>
+          <input id="race-target" type="text" inputmode="numeric" placeholder="15959 → 1:59:59" data-input="duration-digits">
         </div>
         <div class="form-group">
           <label for="race-plan-weeks">課表週數（含比賽週）</label>

@@ -11,6 +11,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import time
 import uuid
 from datetime import UTC, datetime
 from pathlib import Path
@@ -24,17 +25,42 @@ REMOTE_DIRECTORY = "/data/backups/offsite"
 SNAPSHOT_NAME = re.compile(r"shoes-\d{8}T\d{12}Z\.db")
 
 
-def _fly_command(arguments: list[str], *, stage: str) -> str:
+# A suspended machine sometimes refuses the first SSH session while it wakes (SPEC-148), so
+# each Fly call gets a few attempts; the error names the cause, never remote output.
+FLY_RETRY_DELAYS_SECONDS = (10, 30)
+FLY_TIMEOUT_SECONDS = 300
+
+
+def _fly_attempt(arguments: list[str], stage: str) -> tuple[str | None, str]:
+    """One Fly CLI call: its stdout, or None and why it failed."""
     try:
         result = subprocess.run(
-            arguments, capture_output=True, text=True, input="", timeout=300, check=False,
+            arguments, capture_output=True, text=True, input="", timeout=FLY_TIMEOUT_SECONDS, check=False,
         )
-    except (OSError, subprocess.TimeoutExpired) as exc:
-        raise RuntimeError(f"Fly {stage} failed; check CLI authentication and machine availability") from exc
+    except subprocess.TimeoutExpired:
+        return None, f"timed out after {FLY_TIMEOUT_SECONDS} s"
+    except OSError as exc:
+        return None, f"could not start the Fly CLI ({type(exc).__name__})"
     if result.returncode:
         # Never forward arbitrary remote output or credentials into logs/manifests.
-        raise RuntimeError(f"Fly {stage} failed; check CLI authentication and machine availability")
-    return result.stdout
+        return None, f"exited with status {result.returncode}"
+    return result.stdout, ""
+
+
+def _fly_command(arguments: list[str], *, stage: str) -> str:
+    reasons = []
+    for delay in (*FLY_RETRY_DELAYS_SECONDS, None):
+        output, reason = _fly_attempt(arguments, stage)
+        if output is not None:
+            return output
+        reasons.append(reason)
+        print(f"Fly {stage} attempt {len(reasons)} {reason}", file=sys.stderr)
+        if delay is not None:
+            time.sleep(delay)
+    raise RuntimeError(
+        f"Fly {stage} failed after {len(reasons)} attempts ({'; '.join(reasons)}); "
+        "check CLI authentication and machine availability"
+    )
 
 
 def _checked_target(app: str, output_dir: Path, machine: str | None) -> tuple[Path, str]:

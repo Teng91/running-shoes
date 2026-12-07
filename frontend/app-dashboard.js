@@ -63,7 +63,6 @@ async function renderRunTotalCard() {
 }
 
 const SHOE_CATEGORIES = ['Daily', 'Speed', 'Tempo', 'Race'];
-const SUMMARY_CATEGORIES = SHOE_CATEGORIES;
 
 
 function categoryCounts(categories = SHOE_CATEGORIES) {
@@ -76,7 +75,7 @@ function categoryCounts(categories = SHOE_CATEGORIES) {
 
 function renderCategorySummary() {
   const container = document.getElementById('category-summary');
-  container.innerHTML = categoryCounts(SUMMARY_CATEGORIES).map(({ category, active, retired }) => {
+  container.innerHTML = categoryCounts(SHOE_CATEGORIES).map(({ category, active, retired }) => {
     const need = active === 0;
     return `<div class="category-card${need ? ' need' : ''}">
       <strong>${category}</strong><span>現役 ${active} 雙・退役 ${retired} 雙・${need ? '需要補鞋' : '目前不用補'}</span>

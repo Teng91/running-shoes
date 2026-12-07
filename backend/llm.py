@@ -421,7 +421,9 @@ def call_llm_stream(
         logger.warning("LLM stream failed (%s / %s): %r", provider.value, model, exc)
         raise LLMError(user_facing_error(exc)) from exc
     finally:
+        # Each call builds its own client; closing it releases its HTTP connection pool too.
         _close_quietly(stream)
+        _close_quietly(client)
 
     if not state.content and state.finish_reason is None:
         raise LLMError(f"LLM 回傳空串流（{provider.value} / {model}）")
@@ -477,11 +479,11 @@ def _stream_request(model: str, messages: list[dict[str, Any]], tools: list[dict
     return kwargs
 
 
-def _close_quietly(stream: Any) -> None:
-    """Close the provider stream if it was opened and can be closed."""
-    close_stream = getattr(stream, "close", None)
-    if close_stream is not None:
-        close_stream()
+def _close_quietly(resource: Any) -> None:
+    """Close the provider stream or client if it was opened and can be closed."""
+    close = getattr(resource, "close", None)
+    if close is not None:
+        close()
 
 
 def _merge_tool_call_deltas(parts: dict[int, dict[str, str]], tool_calls: list) -> None:

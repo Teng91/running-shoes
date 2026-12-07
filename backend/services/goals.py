@@ -10,8 +10,7 @@ from backend.services.transactions import write_transaction
 
 def update_goal(db: Session, user_id: int, payload: schemas.RunningGoalUpdate):
     with write_transaction(db, user_id, reason="goal.update"):
-        payload_data = payload.model_dump()
-        expected_version = payload_data.pop("expected_version", None)
+        expected_version = payload.expected_version
         if expected_version is None:
             current_version = db.query(models.RunningGoal.version).filter(
                 models.RunningGoal.user_id == user_id

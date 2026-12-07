@@ -138,12 +138,11 @@ def nearing_end_of_life(db: Session, user_id: int, threshold: float = 0.8) -> di
         if s.expected_mileage and s.expected_mileage > 0:
             pct = s.mileage / s.expected_mileage
             if pct >= threshold:
-                remain = max(0, s.expected_mileage - s.mileage)
-                candidates.append((pct, s, remain))
+                candidates.append((pct, s))
 
     candidates.sort(key=lambda item: item[0], reverse=True)
     results = []
-    for _pct, s, _remain in candidates:
+    for _pct, s in candidates:
         target_categories = [
             category for category in (s.categories or []) if category in SHOE_CATEGORIES
         ]

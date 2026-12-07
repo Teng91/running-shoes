@@ -12,6 +12,7 @@ from backend.models import MonthlyMileage, Run, Shoe
 from backend.strava_import import (
     ConflictChoiceError,
     DuplicateConflictLinkError,
+    duration_backfills,
     manual_matches,
     resolve_conflicts,
 )
@@ -26,15 +27,15 @@ def row(strava_id, day, km, duration=None):
 
 def test_manual_matches_link_only_unambiguous_same_day_runs():
     manual = [
-        (1, "2026-11-01", 10.0, None),   # rounded by hand; Strava says 10.4
-        (2, "2026-11-02", 5.0, 1500),    # already timed: linked, time kept
-        (3, "2026-11-03", 5.0, None),    # two same-distance activities: ambiguous
-        (4, "2026-11-04", 10.0, None),   # distance far off: conflict
-        (5, "2026-11-05", 5.0, None),    # two runs a day with distinct distances
-        (6, "2026-11-05", 12.0, None),
-        (7, "2026-11-06", 8.0, None),    # implausible Strava time: linked without it
-        (8, "2026-11-07", 6.0, None),    # two hand runs close to one activity
-        (9, "2026-11-07", 6.1, None),
+        (1, "2026-11-01", 10.0, None, "road"),   # rounded by hand; Strava says 10.4
+        (2, "2026-11-02", 5.0, 1500, "road"),    # already timed: linked, time kept
+        (3, "2026-11-03", 5.0, None, "road"),    # two same-distance activities: ambiguous
+        (4, "2026-11-04", 10.0, None, "road"),   # distance far off: conflict
+        (5, "2026-11-05", 5.0, None, "road"),    # two runs a day with distinct distances
+        (6, "2026-11-05", 12.0, None, "road"),
+        (7, "2026-11-06", 8.0, None, "road"),    # implausible Strava time: linked without it
+        (8, "2026-11-07", 6.0, None, "road"),    # two hand runs close to one activity
+        (9, "2026-11-07", 6.1, None, "road"),
     ]
     rows = [
         row("a", "2026-11-01", 10.4, 3300), row("b", "2026-11-02", 5.02, 1400),
@@ -120,7 +121,7 @@ def test_a_deleted_linked_run_is_not_imported_again(client, db):
 
 def test_conflicts_offer_every_same_day_manual_run_not_linked_automatically():
     """SPEC-091: a run this import links automatically is not offered again."""
-    manual = [(1, "2026-11-05", 5.0, None), (2, "2026-11-05", 12.0, None), (3, "2026-11-05", 20.0, 6000)]
+    manual = [(1, "2026-11-05", 5.0, None, "road"), (2, "2026-11-05", 12.0, None, "road"), (3, "2026-11-05", 20.0, 6000, "road")]
     links, conflicts = manual_matches([row("near", "2026-11-05", 5.02, 1500), row("odd", "2026-11-05", 8.0, 2400)],
                                       manual, set())
     assert [link["run_id"] for link in links] == [1]
@@ -128,7 +129,7 @@ def test_conflicts_offer_every_same_day_manual_run_not_linked_automatically():
 
 
 def test_conflict_choices_skip_import_or_link_a_candidate_and_reject_stale_ones():
-    manual = [(2, "2026-11-05", 8.1, None), (3, "2026-11-05", 20.0, 6000), (4, "2026-11-06", 6.0, None)]
+    manual = [(2, "2026-11-05", 8.1, None, "road"), (3, "2026-11-05", 20.0, 6000, "road"), (4, "2026-11-06", 6.0, None, "road")]
     conflicts = [
         {"strava_id": "x", "date": "2026-11-05", "km": 8.0, "duration_seconds": 2400, "candidate_run_ids": [2, 3]},
         {"strava_id": "y", "date": "2026-11-05", "km": 5.0, "duration_seconds": 1500, "candidate_run_ids": [2, 3]},
@@ -219,8 +220,8 @@ def test_a_conflict_with_its_own_gear_can_be_mapped_and_two_links_to_one_run_are
 
 
 def test_a_hike_linked_through_a_conflict_keeps_its_slow_moving_time():
-    """SPEC-141: the user's conflict link checks the Strava activity's own pace bound, like an automatic link."""
-    manual = [(1, "2026-11-08", 4.0, None), (2, "2026-11-08", 9.0, None)]
+    """SPEC-141: a conflict carries the Strava type; the filled time must fit the linked run's own type."""
+    manual = [(1, "2026-11-08", 4.0, None, "hike"), (2, "2026-11-08", 9.0, None, "road")]
     hike = {**row("hike", "2026-11-08", 4.02, 21600), "activity_type": "hike"}  # about 90:00 per km
     _, conflicts = manual_matches([hike, row("other", "2026-11-08", 4.05, 1500)], manual, set())
     by_id = {conflict["strava_id"]: conflict for conflict in conflicts}
@@ -228,6 +229,17 @@ def test_a_hike_linked_through_a_conflict_keeps_its_slow_moving_time():
 
     links, _ = resolve_conflicts(conflicts, {"hike": 1}, manual)
     assert links[0]["duration_seconds"] == 21600
-    road = [{**conflict, "activity_type": "road"} for conflict in conflicts]
-    links, _ = resolve_conflicts(road, {"hike": 1}, manual)
-    assert links[0]["duration_seconds"] is None, "a road run that slow would be a typo"
+    road = [(1, "2026-11-08", 4.0, None, "road"), manual[1]]
+    links, _ = resolve_conflicts(conflicts, {"hike": 1}, road)
+    assert links[0]["duration_seconds"] is None, "a hike's time never lands on a road run: it would be a typo there"
+
+
+def test_backfills_and_automatic_links_check_the_stored_runs_type():
+    """A >60:00/km hike time never joins a stored road run, whatever the CSV calls it."""
+    hike = {**row("slow", "2026-11-09", 4.0, 21600), "activity_type": "hike"}
+    assert duration_backfills([hike], {"slow": (None, 4.0, "road")}) == []
+    assert duration_backfills([hike], {"slow": (None, 4.0, "hike")}) == [{"strava_id": "slow", "duration_seconds": 21600}]
+    links, _ = manual_matches([hike], [(1, "2026-11-09", 4.0, None, "road")], set())
+    assert links == [{"strava_id": "slow", "run_id": 1, "date": "2026-11-09", "duration_seconds": None}]
+    links, _ = manual_matches([hike], [(1, "2026-11-09", 4.0, None, "hike")], set())
+    assert links[0]["duration_seconds"] == 21600

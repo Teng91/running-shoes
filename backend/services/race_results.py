@@ -86,12 +86,16 @@ def follow_goal_edit(db: Session, user_id: int, goal: dict) -> None:
     """An edit of the goal (same race day) reaches the race already recorded for that day (SPEC-157).
 
     Runs in the goal's transaction; the time stays, and an unchanged race keeps its version.
+    A time that gives no plausible pace over the new distance (a 5K time on a marathon) is
+    cleared, so the race can always be archived again (`BackupRaceResult.validate_finish`).
     """
     row = db.query(models.RaceResult).filter_by(user_id=user_id, race_date=goal["race_date"]).one_or_none()
     if row is None or all(getattr(row, name) == goal[name] for name in models.RACE_GOAL_COLUMNS):
         return
     for name in models.RACE_GOAL_COLUMNS:
         setattr(row, name, goal[name])
+    if row.finish_seconds is not None and not is_plausible_duration(row.finish_seconds, row.distance_km):
+        row.finish_seconds = None
     row.version += 1
 
 

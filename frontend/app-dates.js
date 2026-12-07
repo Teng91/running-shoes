@@ -28,10 +28,16 @@ function refreshDateLimits() {
   return changed;
 }
 
+// Every result that depends on the account's today (windows, streaks, days to race, plan week).
+const CALENDAR_DAY_RESOURCES = Object.freeze([
+  'dashboard-analytics', 'goal-progress', 'home-summary', 'race-readiness', 'race-results',
+  'training-trends', 'year-review', 'shoe-timeline', 'pace-analysis',
+]);
+
 function resumeCalendarDay() {
   if (!refreshDateLimits() || !captureAuthSession().token) return;
   // Invalidate date-based results, but leave tab, month, input values and drafts alone.
-  resourceStore.invalidate(['dashboard-analytics', 'goal-progress']);
+  resourceStore.invalidate(CALENDAR_DAY_RESOURCES);
   appShell.refreshPanels();
 }
 

@@ -107,6 +107,26 @@ test('SPEC-027 leases prevent parallel consumers and recover after a crash', asy
   fixture.setTime(121001); await second.flush(); assert.equal(sends, 2);
 });
 
+test('a session that ends while the lease is written gives the lease back', async () => {
+  const storage = memoryStore(); let sends = 0, switchOnClaim = null;
+  const update = storage.update.bind(storage);
+  storage.update = (key, change) => update(key, current => {
+    const value = change(current);
+    if (switchOnClaim && value?.lease && !current?.lease) { switchOnClaim(); switchOnClaim = null; }
+    return value;
+  });
+  const fixture = await setup(storage, async () => { sends++; });
+  const first = fixture.create(); await first.attach('A');
+  await first.enqueue({ km: 5, shoe_id: 1 }, 'durable-operation-0001');
+  switchOnClaim = () => fixture.switch();
+  await first.flush();
+  assert.equal(sends, 0);
+  const [row] = [...storage.rows.values()].filter(item => item.key[1] === 'queue');
+  assert.equal(row.leaseUntil, 0, 'no 120-second lease is left behind');
+  const again = fixture.create(); await again.attach('A');
+  await again.flush(); assert.equal(sends, 1, 'the next sign-in sends the run at once');
+});
+
 test('SPEC-027 missing shoes block until explicit reassignment with a fresh identity', async () => {
   const sent = []; let missing = true;
   const fixture = await setup(undefined, async operation => { sent.push(operation); if (missing) throw Object.assign(Error('Shoe deleted'), { status: 404 }); });
@@ -502,6 +522,29 @@ test('SPEC-030 restore controller isolates windows and releases stale previews',
   session = {}; controller.reset(); previews[3].resolve({ token: 'account-A' }); await staleRead;
   await new Promise(resolve => setImmediate(resolve));
   assert.equal(controller.state.preview, null); assert.deepEqual(discarded, ['old']);
+});
+
+test('a restore preview retries while an earlier preview still holds the server', async () => {
+  const { createAccountRestoreController } = await import('../../frontend/runtime/account-restore-controller.mjs');
+  const session = {}, waits = [];
+  let busy = 2;
+  const controller = createAccountRestoreController({ session: { capture: () => session, current: value => value === session },
+    newKey: () => 'restore-key', wait: async ms => { waits.push(ms); }, busyRetryDelays: [1, 2, 3], transport: {
+      preview: (raw, mode) => {
+        if (mode === 'merge') return new Promise(() => {});
+        if (busy-- > 0) return Promise.reject(Object.assign(new Error('busy'), { status: 429 }));
+        return Promise.resolve({ token: 'update' });
+      },
+      apply: async () => ({}), discard: async () => {},
+    } });
+  const first = controller.beginPreview(); void controller.preview(first, '{}', 'merge');
+  const second = controller.beginPreview(), read = controller.preview(second, '{}', 'update');
+  assert.equal((await read).token, 'update');
+  assert.deepEqual(waits, [1, 2], 'a 429 from the still-busy slot is retried, not shown');
+  controller.reset();
+  busy = 99;
+  const stuck = controller.beginPreview();
+  await assert.rejects(controller.preview(stuck, '{}', 'update'), error => error.status === 429);
 });
 
 

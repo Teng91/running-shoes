@@ -22,30 +22,9 @@ CACHE_ROOT = ROOT / ".claude" / ".hook-cache"
 TEST_SECRET_KEY = "test-only-harness-secret-key-not-for-production"
 MAX_REASON_CHARS = 8_000
 
-LAYOUT_FILES = {
-    "frontend/app.js",
-    "frontend/app-boot.js",
-    "frontend/app-state.js",
-    "frontend/app-session.js",
-    "frontend/app-api.js",
-    "frontend/app-auth.js",
-    "frontend/app-core.js",
-    "frontend/app-dashboard.js",
-    "frontend/app-exports.js",
-    "frontend/app-goals.js",
-    "frontend/app-charts.js",
-    "frontend/app-shoe-charts.js",
-    "frontend/app-monthly-charts.js",
-    "frontend/app-trend-charts.js",
-    "frontend/app-spending.js",
-    "frontend/app-runs.js",
-    "frontend/app-strava.js",
-    "frontend/app-run-insights.js",
-    "frontend/app-shoes.js",
-    "frontend/index.html",
-    "frontend/styles.css",
-    "unit_tests/frontend_layout.cjs",
-}
+# Every frontend source or generated output can move the layout (SPEC-053 module inventory).
+LAYOUT_PREFIXES = ("frontend/templates/", "frontend/css/", "frontend/runtime/")
+LAYOUT_FILES = {"frontend/assets.json", "unit_tests/frontend_layout.cjs"}
 
 
 @dataclass(frozen=True)
@@ -116,7 +95,12 @@ def verification_checks() -> list[Check]:
 
 
 def needs_layout_check(files: set[str]) -> bool:
-    return bool(files & LAYOUT_FILES)
+    return any(
+        path in LAYOUT_FILES or path.startswith(LAYOUT_PREFIXES)
+        or (path.startswith("frontend/") and "/" not in path.removeprefix("frontend/")
+            and path.endswith((".js", ".html", ".css")))
+        for path in files
+    )
 
 
 def layout_dependencies_available() -> bool:

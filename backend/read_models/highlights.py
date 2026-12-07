@@ -10,7 +10,7 @@ from sqlalchemy.orm import Session
 from backend import models
 from backend.read_models import goal_progress
 from backend.read_models.rounding import round_metric
-from backend.read_models.run_statistics import TRAINING_RUN
+from backend.read_models.run_statistics import TRAINING_RUN, sum_run_distance
 from backend.read_models.trends import run_streaks, trends_end
 from backend.shoe_metrics import REPLACE_SOON_USAGE_PERCENT, shoe_metrics
 
@@ -28,16 +28,6 @@ def _active_shoes(db: Session, user_id: int) -> list[models.Shoe]:
         .order_by(models.Shoe.id)
         .all()
     )
-
-
-def _km_between(db: Session, user_id: int, start: date, end: date) -> tuple[float, int]:
-    km, count = (
-        db.query(func.coalesce(func.sum(models.Run.km), 0.0), func.count(models.Run.id))
-        .filter(models.Run.user_id == user_id, TRAINING_RUN, models.Run.date >= start.isoformat(),
-                models.Run.date <= end.isoformat())
-        .one()
-    )
-    return float(km or 0), int(count)
 
 
 def shoe_suggestion(db: Session, user_id: int, as_of: date) -> list[dict]:
@@ -107,7 +97,7 @@ def year_review(db: Session, user_id: int, year: int, as_of: date) -> dict:
     # Compare the same calendar span: a year still in progress is measured
     # against the previous year through the same day, never its full total.
     previous_end = _same_day_previous_year(end)
-    previous_km, _ = _km_between(db, user_id, date(year - 1, 1, 1), previous_end)
+    previous_km = sum_run_distance(db, user_id, date(year - 1, 1, 1).isoformat(), previous_end.isoformat())
     elapsed = (end - start).days + 1
     goal_active = year >= goal["start_year"]
     return {
@@ -124,7 +114,7 @@ def year_review(db: Session, user_id: int, year: int, as_of: date) -> dict:
         "shoes_bought": int(bought[0]),
         "shoe_spend": round_metric(bought[1]),
         "cost_per_km": round_metric(float(bought[1]) / total) if total > 0 else None,
-        "previous_year_km": round_metric(previous_km) if previous_km > 0 else None,
+        "previous_year_km": previous_km if previous_km > 0 else None,
         "previous_year_end": previous_end.isoformat(),
         "goal": {
             "active": goal_active,

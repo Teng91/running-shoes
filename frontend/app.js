@@ -4,13 +4,8 @@
 async function init() {
   // Every new document starts at the home page, regardless of legacy saved tabs.
   resetAppLayout();
-  const today = appCalendar.localDateISO();
-  document.getElementById('run-date').value = today;
-  document.getElementById('run-date').max = today;
-  document.getElementById('edit-run-date').max = today;
-  document.getElementById('strava-start-date').max = today;
-  document.getElementById('strava-end-date').max = today;
-  refreshDateLimits();
+  document.getElementById('run-date').value = appCalendar.localDateISO();
+  refreshDateLimits();  // every date input's max
   document.getElementById('run-month').value = appCalendar.localDateISO().slice(0, 7);
   document.getElementById('report-month').value = previousMonthValue();
   if (captureAuthSession().token) {
@@ -19,7 +14,9 @@ async function init() {
       const response = await appApi.withRequestDeadline(signal =>
         appApi.authenticatedFetch(appApi.API_BASE + '/auth/me', { headers: appApi.authHeaders(), signal }));
       if (!response.ok) throw new Error('驗證服務暫時無法使用');
-      showAppView({ keepBoot: true });
+      const me = await appApi.readAuthenticatedBody(response);
+      if (!isCurrentAuthSession(session)) return;
+      showAppView({ keepBoot: true, me });
       await appShell.loadData();
       hideAppBoot();
     } catch (error) {

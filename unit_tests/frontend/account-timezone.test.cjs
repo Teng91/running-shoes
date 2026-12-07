@@ -29,6 +29,8 @@ test('SPEC-147 today follows the account zone at every instant, daylight saving 
   assert.doesNotMatch(readText('frontend/app-state.js'), /APP_UTC_OFFSET_MINUTES|getTimezoneOffset/);
 });
 
+const DAY_RESOURCES = 'dashboard-analytics,goal-progress,home-summary,race-readiness,race-results,training-trends,year-review,shoe-timeline,pace-analysis';
+
 function calendarPage(now) {
   const elements = Object.fromEntries(['run-date', 'edit-run-date', 'strava-start-date', 'strava-end-date']
     .map(id => [id, { id, value: '', max: '' }]));
@@ -58,14 +60,14 @@ test('SPEC-147 a new account zone moves the run-date limit and the untouched def
     assert.equal(elements[id].max, '2026-01-31', `${id} cannot pick a day that is the future for the account`);
   }
   assert.equal(elements['run-date'].value, '2026-01-31', 'the default run date follows the new today');
-  assert.deepEqual(calls.splice(0), ['dashboard-analytics,goal-progress', 'refresh'], 'date-based results reload');
+  assert.deepEqual(calls.splice(0), [DAY_RESOURCES, 'refresh'], 'date-based results reload');
 
   elements['run-date'].value = '2026-01-20';
   announce('Asia/Taipei');
   assert.equal(elements['run-date'].value, '2026-01-20', 'a date the user picked stays');
   assert.equal(elements['run-date'].max, '2026-02-01');
   announce('Asia/Taipei');
-  assert.deepEqual(calls.splice(0), ['dashboard-analytics,goal-progress', 'refresh'], 'the same day twice reloads once');
+  assert.deepEqual(calls.splice(0), [DAY_RESOURCES, 'refresh'], 'the same day twice reloads once');
   announce(null);
   assert.equal(context.localDateISO(), '2026-02-01', 'no zone means the default calendar');
 });

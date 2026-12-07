@@ -302,6 +302,7 @@ def _stream_model_turn(
     """Stream one model call as thinking/token events; stop at the first text tool call."""
     turn = _Turn()
     result: dict[str, Any] = {}
+    stream = None
     try:
         stream = llm.call_llm_stream(prov, model, messages, tools=tools, include_reasoning=True)
         try:
@@ -311,9 +312,6 @@ def _stream_model_turn(
                 if event is not None:
                     yield event
                 if turn.wants_tools:
-                    close_stream = getattr(stream, "close", None)
-                    if close_stream is not None:
-                        close_stream()
                     break
         except StopIteration as stop:
             result = stop.value or {}
@@ -327,6 +325,12 @@ def _stream_model_turn(
         yield agent_protocol.sse({"type": "error", "text": "模型呼叫發生錯誤，請稍後再試或更換模型。"})
         turn.failed = True
         return turn
+    finally:
+        # A text tool call, an error or a client disconnect (GeneratorExit at a yield) all
+        # end the provider stream and its client here.
+        close_stream = getattr(stream, "close", None)
+        if close_stream is not None:
+            close_stream()
     native_calls = result.get("tool_calls", [])
     if native_calls and not is_last_turn:
         turn.tool_calls, turn.native = native_calls, True

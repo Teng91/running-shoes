@@ -95,7 +95,13 @@ async function syncQueueItem({ storage, clock, newKey, send, committed }, ticket
     acquired = true;
     return { ...current, lease, leaseUntil: clock() + 120000 };
   });
-  if (!acquired || !claimed || claimed.lease !== lease || !valid(ticket)) return 'skipped';
+  if (!acquired || !claimed || claimed.lease !== lease) return 'skipped';
+  if (!valid(ticket)) {
+    // The session ended while the lease was written: give it back, so the next sign-in
+    // sends this run at once instead of after the 120-second lease.
+    await storage.update(item.key, current => current?.lease === lease ? { ...current, lease: null, leaseUntil: 0 } : current);
+    return 'skipped';
+  }
   try {
     await send(claimed.operation);
     // A response can complete after account switch; deletion stays in A's partition.

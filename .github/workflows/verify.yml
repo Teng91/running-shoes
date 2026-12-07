@@ -70,9 +70,11 @@ jobs:
             files=$(gh api "repos/$GITHUB_REPOSITORY/compare/$BEFORE...$GITHUB_SHA" \
               --jq 'if (.files | length) < 300 then .files[] | .filename, (.previous_filename // empty) else "(too many files)" end' 2>/dev/null || true)
           fi
-          non_browser_re='^(docs/.+|[^/]+\.md|unit_tests/(test_.+\.py|conftest\.py|token_helpers\.py|agent_eval_cases\.json))$'
+          # Dev-only inputs (requirements-dev.*, pyproject.toml tool settings) never reach the
+          # browser container (runtime requirements.txt only) or the Docker image.
+          non_browser_re='^(docs/.+|[^/]+\.md|unit_tests/(test_.+\.py|conftest\.py|token_helpers\.py|agent_eval_cases\.json)|requirements-dev\.(in|txt)|pyproject\.toml)$'
           backend_only_re='^(docs/.+|[^/]+\.md|unit_tests/(test_.+\.py|conftest\.py|token_helpers\.py|agent_eval_cases\.json)|backend/.+|requirements(-dev)?\.(in|txt)|pyproject\.toml)$'
-          non_deploy_re='^(docs/.+|[^/]+\.md|unit_tests/.+)$'
+          non_deploy_re='^(docs/.+|[^/]+\.md|unit_tests/.+|requirements-dev\.(in|txt)|pyproject\.toml)$'
           if [ -z "$files" ]; then
             browser_scope=all
             deploy_needed=true
@@ -375,9 +377,19 @@ jobs:
         # A verified on-volume copy before every deploy; a failed snapshot stops the deploy.
         env:
           FLY_API_TOKEN: ${{ secrets.FLY_API_TOKEN }}
+        # A machine waking from suspend can refuse the first SSH session; retry before failing.
         run: |
-          flyctl ssh console -a "$FLY_APP" -C "python scripts/database_backup.py create --source /data/shoes.db --output-dir /data/backups/predeploy --keep 10" | tee snapshot.log
-          grep -q "Backup created and verified: " snapshot.log
+          set -o pipefail
+          for attempt in 1 2 3; do
+            if flyctl ssh console -a "$FLY_APP" -C "python scripts/database_backup.py create --source /data/shoes.db --output-dir /data/backups/predeploy --keep 10" 2>&1 | tee snapshot.log \
+              && grep -q "Backup created and verified: " snapshot.log; then
+              exit 0
+            fi
+            echo "::warning::snapshot attempt $attempt failed (exit or missing confirmation); retrying"
+            sleep $((attempt * 15))
+          done
+          echo "::error::the pre-deploy snapshot failed after 3 attempts; check Fly authentication and machine state"
+          exit 1
       - name: Deploy
         env:
           FLY_API_TOKEN: ${{ secrets.FLY_API_TOKEN }}

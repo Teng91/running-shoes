@@ -1,6 +1,6 @@
 // DOM bridge for the injected account workspace; persistent records never contain auth tokens.
 const localWorkspace = { controller: null, session: null, account: null, activating: null,
-  runDraftId: null, consumedRunDraftId: null, fresh: new Set(), edited: new Set(), editors: {}, restoring: false, error: '', ready: false, syncing: null, syncRefreshRequested: false, channel: null };
+  runDraftId: null, consumedRunDraftId: null, fresh: new Set(), edited: new Set(), editors: {}, restoring: false, error: '', readFailed: false, ready: false, syncing: null, syncRefreshRequested: false, channel: null };
 const workspaceForms = {
   run: ['run-date', 'run-km', 'run-activity', 'run-duration', 'run-shoe'],
 };
@@ -159,7 +159,6 @@ async function forgetLocalWorkspace() {
 }
 
 function captureWorkspaceEditor() {
-  const active = id => document.getElementById(id).classList.contains('active');
   for (const adapter of workspaceEditors.values()) {
     const draft = adapter.capture();
     if (draft) return draft;
@@ -292,12 +291,15 @@ async function renderWorkspaceQueue() {
   catch (error) {
     if (!captureAuthSession().token || !isCurrentAuthSession(session)) return;
     localWorkspace.error = '本機儲存讀取失敗：' + error.message;
+    localWorkspace.readFailed = true;
     status.textContent = localWorkspace.error;
     const button = document.getElementById('workspace-sync');
     if (button && !localWorkspace.syncing) { button.disabled = true; button.textContent = '本機儲存不可用'; }
     return;
   }
   if (!captureAuthSession().token || !isCurrentAuthSession(session)) return;
+  // A read that works again ends a passing read failure; other errors wait for the next account.
+  if (localWorkspace.readFailed) { localWorkspace.readFailed = false; localWorkspace.error = ''; }
   status.textContent = localWorkspace.error || (queue.length
     ? navigator.onLine ? `${queue.length} 筆跑步只存在這台裝置，尚未送到雲端` : `${queue.length} 筆跑步留在這台裝置，等待連線後送到雲端`
     : navigator.onLine ? '已連線；新增成功的跑步會直接存到雲端' : '離線：新增的跑步會暫存在這台裝置，連線後送出');
@@ -395,6 +397,8 @@ registerFeatureReset('local-workspace', () => {
   localWorkspace.runDraftId = null; localWorkspace.consumedRunDraftId = null;
   localWorkspace.session = null; localWorkspace.account = null; localWorkspace.editors = {};
   localWorkspace.syncing = null; localWorkspace.syncRefreshRequested = false;
+  // A storage error belongs to the account that met it; only unavailable storage (never ready) stays.
+  if (localWorkspace.ready) { localWorkspace.error = ''; localWorkspace.readFailed = false; }
   setWorkspaceSyncState('');
   localWorkspace.fresh.clear();
   document.getElementById('workspace-modal').classList.remove('active');

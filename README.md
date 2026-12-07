@@ -56,8 +56,8 @@ Python 3.13 · FastAPI · SQLAlchemy · SQLite · 原生 JavaScript（不需要�
 | 項目 | 數量 |
 | --- | --- |
 | 正式版本 | 2026-06 開始，目前 v5.6；每個版本都有 tag 與 GitHub Release |
-| 自動化測試 | Python 918 項、前端 Node 回歸 296 項、26 組版面設定（WebKit／Chromium × 亮色 10 種、暗色 3 種尺寸）、真實 CRUD E2E 與 PWA 升級／離線測試 |
-| 功能規格 | 158 份 SPEC，每份含 Goals、帳號隔離、migration／rollback 與 AC 追蹤 |
+| 自動化測試 | Python 926 項、前端 Node 回歸 299 項、26 組版面設定（WebKit／Chromium × 亮色 10 種、暗色 3 種尺寸）、真實 CRUD E2E 與 PWA 升級／離線測試 |
+| 功能規格 | 159 份 SPEC，每份含 Goals、帳號隔離、migration／rollback 與 AC 追蹤 |
 | API | 74 個端點，與 `unit_tests/api_contract.json` 及下方 API 表自動比對 |
 | 資料庫 | SQLite schema 16，每一版都有守衛的回滾腳本 |
 | 部署 | Fly.io 1 台 256MB 機器＋加密 volume，閒置自動休眠 |
@@ -200,8 +200,8 @@ flowchart LR
 
 ## 品質：測試與規格
 
-- **Python 918 項**：API、交易與並行、migration 與回滾、備份往返、帳號隔離、Agent 規劃與工具（外部 LLM 與搜尋一律 mock），一律使用暫存或記憶體資料庫，不碰正式 `shoes.db`。
-- **前端 Node 回歸 296 項**：以 `vm` 載入實際前端程式，驗證狀態、競態、草稿、串流與圖表資料。
+- **Python 926 項**：API、交易與並行、migration 與回滾、備份往返、帳號隔離、Agent 規劃與工具（外部 LLM 與搜尋一律 mock），一律使用暫存或記憶體資料庫，不碰正式 `shoes.db`。
+- **前端 Node 回歸 299 項**：以 `vm` 載入實際前端程式，驗證狀態、競態、草稿、串流與圖表資料。
 - **瀏覽器**：Playwright 在 WebKit 與 Chromium 跑 26 組版面設定（含幾何對齊與無溢出）、真實 FastAPI＋暫存 SQLite 的 CRUD E2E、Service Worker 升級與離線；失敗時保存截圖與 trace。
 - **修 bug 先寫重現測試**：例如 v4.17.0 的 CI 抓到新圖表檔案重複宣告全域常數，修正時同時加上掃描所有 script 的測試。
 - **文件也被測**：`docs-check` 比對 README 的測試數、工具數、API 表、目錄樹與規格的 AC 追蹤，數字對不上 CI 就失敗。
@@ -258,6 +258,7 @@ merge 到 main ─▶ 精確 tree SHA 已在 PR 全綠時跳過重複測試 → 
 | 2026-11-30 | v5.6.0 | 比賽紀錄：比賽後記下正式完賽時間並和目標、預估比較，換下一場目標時保留已結束的比賽與課表（schema 16、備份 v7）；前端共用狀態收進凍結命名空間、功能之間不再直接引用，跨 script 共用名稱 118 → 97，複雜度上限降到 9 |
 | 2026-11-30 | v5.6.1 | 共用狀態各有一個擁有者：外殼的重繪快取、圖表、分析年份與儀表板請求只由擁有它們的 script 改寫，外殼、表單、行內編輯與圖表收進凍結命名空間，跨 script 共用名稱 97 → 77 |
 | 2026-12-01 | v5.6.2 | 比賽當天換目標也會保留比賽，同一天的目標修改帶到已記錄的比賽；更新模式還原與異動歷史復原不再遺失比賽或超過 200 場 |
+| 2026-12-07 | v5.6.3 | 全面稽核修正：換帳號不再留下前一個帳號的表單與邀請碼，同日改比賽距離不再讓備份無法匯出，還原預覽不再卡在處理中，跨午夜所有分析重新整理，驗證碼只能用一次，部署時正常關閉資料庫 |
 
 ---
 
@@ -495,7 +496,6 @@ running-shoes/
 │   ├── offsite_backup.py # Fly 外部下載、private staging 與隔離還原演練
 │   ├── browser_runner.py # Browser 程序 deadline、錯誤落檔與子程序收尾
 │   ├── browser_artifacts.cjs # 先存 error、限時 screenshot／trace／close
-│   ├── smoke_test.py     # 部署後 health 與 OpenAPI smoke check
 │   ├── release_check.py  # 部署後匿名唯讀檢查：schema、API、資產 hash／MIME
 │   ├── release_browser.cjs # release-check 的匿名瀏覽器 boot、離線 shell 與 CSP 檢查
 │   ├── browser_probe.cjs # 確認 Playwright Chromium／WebKit 在本機真的能啟動
@@ -781,7 +781,7 @@ LLM_MAX_OUTPUT_TOKENS=4096
 
 Strava 匯出的活動時間是 UTC，系統會換算成帳號時區的日期（預設台灣）：清晨 6:30 的跑步（UTC 前一天 22:30）記在當天，不會跑到前一天或上個月。繁中匯出的「凌晨、清晨、上午、中午、下午、晚上」等時段都會換算（SPEC-063）。v4.7.0 以前匯入的紀錄只取了 UTC 日期；用涵蓋那段時間的匯出檔重新預覽時，會顯示「另有 N 筆既有紀錄的日期會依台灣時間修正」，匯入時一併修正並把里程移到正確月份。只修正仍停在舊 UTC 日期的紀錄，自己改過日期的不會被覆蓋；帳號時區不是 `Asia/Taipei` 時不做這項修正，因為無法分辨舊 UTC 日期與當地日期（SPEC-147）。
 
-匯入時會讀取「移動時間」（`Moving Time`，沒有時用「經過時間」）作為跑步時間，配速與 Strava 顯示的一致。時間缺漏或換算配速不合理（每公里快於 1:00，或跑步慢於 60:00、健行與步行慢於 120:00）時，活動照常匯入，只是沒有配速。先前匯入、還沒有時間的紀錄，用同一份 CSV 重新預覽會顯示「另有 N 筆既有紀錄會補上跑步時間」，匯入時只補上缺少的時間，已有的時間（包括手動填的）不會被覆蓋；只需要補時間、沒有新活動時也可以按匯入（SPEC-060）。
+匯入時會讀取「移動時間」（`Moving Time`，沒有時用「經過時間」）作為跑步時間，配速與 Strava 顯示的一致。時間缺漏或換算配速不合理（每公里快於 1:00，或跑步慢於 60:00、健行與步行慢於 120:00）時，活動照常匯入，只是沒有配速。補上的時間依那筆既有紀錄自己的活動類型檢查配速：健行的時間不會補進路跑紀錄（SPEC-160）。先前匯入、還沒有時間的紀錄，用同一份 CSV 重新預覽會顯示「另有 N 筆既有紀錄會補上跑步時間」，匯入時只補上缺少的時間，已有的時間（包括手動填的）不會被覆蓋；只需要補時間、沒有新活動時也可以按匯入（SPEC-060）。
 
 手動輸入過的跑步不會被重複匯入（SPEC-062）。同一天只有一筆手動紀錄、距離也接近（差距在 0.3 km 或 5% 以內）時，系統把它視為同一次跑步：不新增，而是連結到那筆紀錄，並在它沒有時間時補上移動時間；手動填的距離、日期、鞋款與時間都不會改，里程也不變。當天有手動紀錄但距離差太多，或同一天有多筆而無法一對一時，預覽會在鞋款配對下方逐筆列出，每筆可以選擇略過（預設，不匯入）、連結到當天某一筆手動紀錄（距離、鞋款照手動輸入，距離接近時才補上時間），或匯入為新紀錄（SPEC-091）。連結後的紀錄之後會被當成已匯入，刪除後也不會再被匯回來。
 
@@ -991,7 +991,7 @@ Playwright／Chromium／WebKit 齊全時，也會執行版面測試。
 避免每次停止都重跑。Hook 不會呼叫其他模型、外部 API，或傳送提示、diff、原始碼與測試輸出。
 GitHub Actions 會在 pull request 執行 `verify`，並以三個可獨立重跑的 browser jobs 執行完整版面矩陣、真實 CRUD E2E 與 PWA 升級／離線測試；push 到 main 時再依序快照、部署、檢查並發版（見「日常開發流程、自動部署與發版」）；Dependabot 每月以單一 PR 合併 GitHub Actions 更新；Python 只接收安全性更新 PR，例行升級依下方 `uv pip compile --universal` 步驟手動重編鎖定檔（Dependabot 產生的鎖定檔會遺失 Windows 條件）。
 
-本次驗證基線為 Python **918 passed**、前端回歸測試 **296 passed**；測試數量會隨功能與修正持續增加，實際結果以 `python3 scripts/task.py verify` 與 CI 當次輸出為準。
+本次驗證基線為 Python **926 passed**、前端回歸測試 **299 passed**；測試數量會隨功能與修正持續增加，實際結果以 `python3 scripts/task.py verify` 與 CI 當次輸出為準。
 版面檢查涵蓋 WebKit／Chromium、亮色模式的 10 組直橫向尺寸與暗色模式的 3 組（320、768、1440 寬；暗色只換顏色、不改版面），共 26 組設定，檢查四個功能分頁與月報、三個認證表單、圖表、全部彈窗、行內編輯、停用／錯誤及空資料狀態。
 
 主要表單、工具列與彈窗操作統一為 44px 控制項；桌面表格內的緊湊操作為 36px，手機至少 44px。
@@ -1151,8 +1151,8 @@ unset MIGRATION_PASSWORD_VALUE
 其他行為：
 
 - 只有 pull request 跑完整測試，測的是「分支合併進目前 `main`」後的結果，不部署；推到分支但還沒開 PR 時不跑；draft PR 也不跑，按「Ready for review」才跑，改到一半先開 draft 不花分鐘數。同一個 PR 有更新的 push 時，舊的那次會被取消。
-- 合併到 `main` 後先比對精確 Git `tree.sha` 是否已在近期成功的 PR run 通過所有必要步驟（SPEC-159）：吻合才略過重複測試直接部署；直接 push、草稿 PR、落後 `main` 或手動執行仍會完整重測。非正式映像檔案改動不部署。
-- `verify` 內建檔案變更分類（不另開 job）：純 Markdown／`docs/`／Python 測試跳過 `frontend-browser`；純後端改動只跑 `frontend-e2e`；其他改動或分類異常時跑完整瀏覽器測試。
+- 合併到 `main` 後先比對精確 Git `tree.sha` 是否已在近期成功的 PR run 通過所有必要步驟（SPEC-159）：吻合才略過重複測試直接部署；直接 push、草稿 PR、落後 `main` 或手動執行仍會完整重測。非正式映像檔案（含 `requirements-dev.*` 與 `pyproject.toml`）改動不部署。
+- `verify` 內建檔案變更分類（不另開 job）：純 Markdown／`docs/`／Python 測試／開發依賴（`requirements-dev.*`、`pyproject.toml`）跳過 `frontend-browser`；純後端改動只跑 `frontend-e2e`；其他改動或分類異常時跑完整瀏覽器測試。
 - repo 是私人的，每個 job 至少算 1 分鐘，計入每月的 Actions 額度；完整 PR 測試約 8–9 分鐘（純後端約 5 分鐘、純文件約 2 分鐘），已綠燈 PR 合併後 `main` 部署約 3–5 分鐘，一個 PR 合計約 12–14 分鐘。
 - 沒有排程執行；依賴弱點掃描在每個 PR 的 `verify` 裡執行，Dependabot 另外會開升級 PR。
 - commit 訊息含 `[skip ci]` 時整個 workflow 都不跑；PR 會因為缺少必要檢查而無法合併。
