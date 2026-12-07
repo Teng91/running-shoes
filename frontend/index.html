@@ -2,7 +2,7 @@
 <html lang="zh-TW">
 <head>
 <meta charset="UTF-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'sha256-2bT6CtJchO06Xn0AApmW9o5a2pDMJz9hpC08eAf5DuI=' 'sha256-03bcOQeHecByaBjKyWaE3zaVWPIlPVelCglM9pQh0BU=' 'sha256-IgIQHS5JQWyGqVRXIJS9m3tyA0JiZ2nFTbsaGJpbbDc='; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self'; worker-src 'self'; manifest-src 'self'; frame-src 'none'; object-src 'none'; base-uri 'none'; form-action 'self'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'sha256-2bT6CtJchO06Xn0AApmW9o5a2pDMJz9hpC08eAf5DuI=' 'sha256-03bcOQeHecByaBjKyWaE3zaVWPIlPVelCglM9pQh0BU=' 'sha256-Wg9bW9C3E1aAnp1NUfs4phN66riCnszzy+lGAz7CJhs='; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self'; worker-src 'self'; manifest-src 'self'; frame-src 'none'; object-src 'none'; base-uri 'none'; form-action 'self'">
 <meta name="app-asset-version" content="5.6.2">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
 <title>跑鞋追蹤 Dashboard</title>
@@ -103,7 +103,9 @@ window.__appBootLegacyPoll = window.setInterval(function () {
   const auth = document.getElementById('auth-view');
   const app = document.getElementById('app-view');
   const styles = document.getElementById('app-styles');
-  const viewReady = (auth && auth.style.display !== 'none') || (app && app.style.display !== 'none');
+  // Views are revealed by removing `hidden` (older bundles set style.display instead).
+  const shown = function (view) { return !!view && !view.hidden && view.style.display !== 'none'; };
+  const viewReady = shown(auth) || shown(app);
   if (styles && styles.dataset.ready === 'true' && viewReady) {
     const boot = document.getElementById('app-boot');
     if (boot) boot.classList.add('is-hidden');
@@ -572,8 +574,7 @@ window.__appBootLegacyPoll = window.setInterval(function () {
         </div>
         <div class="form-group">
           <label for="race-target">目標時間</label>
-          <input id="race-target" type="text" inputmode="numeric" placeholder="15959 → 1:59:59" data-input="duration-digits" aria-describedby="race-target-hint">
-          <span class="goal-field-hint" id="race-target-hint"></span>
+          <input id="race-target" type="text" inputmode="numeric" placeholder="15959 → 1:59:59" data-input="duration-digits">
         </div>
         <div class="form-group">
           <label for="race-plan-weeks">課表週數（含比賽週）</label>

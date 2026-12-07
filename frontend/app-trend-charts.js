@@ -10,6 +10,12 @@ let trendsRequestId = 0;
 let weeklyWindowEnd = null;
 let weeklyWindowYear = null;
 let weeklyWindow = null;
+registerFeatureReset('weekly-window', () => {
+  trendsRequestId++;
+  weeklyWindowEnd = null;
+  weeklyWindowYear = null;
+  weeklyWindow = null;
+});
 
 function addDaysISO(iso, days) {
   const [y, m, d] = iso.split('-').map(Number);

@@ -3,7 +3,7 @@
 // helpers are injected, so the classic scripts share no new global names.
 
 export const RACE_PLAN_PHASES = Object.freeze({ build: '累積', recovery: '恢復週', peak: '高峰', taper: '減量', race: '比賽週' });
-export const RACE_PLAN_STATUS = Object.freeze({ done: '達成', partial: '部分完成', missed: '未達', current: '本週', upcoming: '' });
+const RACE_PLAN_STATUS = Object.freeze({ done: '達成', partial: '部分完成', missed: '未達', current: '本週', upcoming: '' });
 
 const phaseName = phase => RACE_PLAN_PHASES[phase] || phase;
 

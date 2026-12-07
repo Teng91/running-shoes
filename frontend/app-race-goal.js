@@ -9,7 +9,14 @@ const RACE_PLAN_MAX_WEEKS = 24;
 // SPEC-134: a save or delete in flight; owned here, where it is written.
 let raceGoalSaving = false;
 let raceGoal = null;
-registerFeatureReset('race-goal-form', () => { raceGoalSaving = false; raceGoal = null; });
+// The next account must never see, or save, this account's race in an open form.
+registerFeatureReset('race-goal-form', () => {
+  raceGoalSaving = false;
+  raceGoal = null;
+  setRaceSettingsOpen(false);
+  for (const [id, value] of Object.entries(raceFormValues(null))) document.getElementById(id).value = value;
+  document.getElementById('race-goal-summary').textContent = '';
+});
 
 // Weeks from this week to race week, both included, in the app's calendar (SPEC-093).
 function racePlanWeeksUntil(raceDate) {

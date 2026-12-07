@@ -394,8 +394,8 @@ _MUTATION_METHODS = {"commit", "rollback", "add", "add_all", "flush", "execute",
 
 def _check_router_mutations() -> None:
     """Feature routers delegate every write to an application service."""
-    for filename in ("runs.py", "shoes.py", "monthly.py", "auth.py", "goals.py", "reports.py", "workspace.py"):
-        path = ROUTERS / filename
+    # Every feature router: shared helpers define no route and are checked like the rest.
+    for path in sorted(ROUTERS.glob("*.py")):
         tree = ast.parse(path.read_text(encoding="utf-8"))
         for node in ast.walk(tree):
             if (

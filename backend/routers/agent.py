@@ -34,12 +34,13 @@ def agent_chat_stream(
     current_user: models.User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
-    enforce_agent_request_limits(request, current_user.id)
     try:
         provider = llm.LLMProvider.from_str(payload.provider)
         model = llm.resolve_allowed_model(provider, payload.model)
     except llm.LLMError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
+    # Like monthly reports (SPEC-133): a request refused above never spends the AI quota.
+    enforce_agent_request_limits(request, current_user.id)
     user_id = current_user.id
     # SPEC-093: authentication left a read transaction open; the stream can last minutes,
     # so release the connection now. Tools reconnect on demand and release it again.

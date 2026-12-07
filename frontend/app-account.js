@@ -33,14 +33,17 @@ let adminRequestId = 0;
 
 // SPEC-077: the sidebar shows「邀請碼管理」only to admins; hidden until the server says so.
 // SPEC-147: the same answer carries the account's zone.
-async function refreshAdminEntry() {
+// A page load already asked /auth/me to check the stored token; that answer is reused.
+async function refreshAdminEntry(known = null) {
   const entry = document.getElementById('admin-entry');
   if (!entry) return;
   const requestId = ++adminRequestId;
   const session = captureAuthSession();
   entry.hidden = true;
-  let me = null;
-  try { me = await appApi.apiGet('/auth/me'); } catch { me = null; }
+  let me = known;
+  if (!me) {
+    try { me = await appApi.apiGet('/auth/me'); } catch { me = null; }
+  }
   if (requestId !== adminRequestId || !isCurrentAuthSession(session)) return;
   entry.hidden = !me?.is_admin;
   if (me?.timezone) applyAccountTimeZone(me.timezone);
@@ -170,6 +173,13 @@ function closeAdminModal() {
   // One-time codes and temporary passwords must not linger on screen.
   for (const id of ['invite-result', 'reset-result']) document.getElementById(id).textContent = '';
 }
+
+// Signing out or switching accounts closes the panel and drops every code it showed.
+registerFeatureReset('admin-panel', () => {
+  closeAdminModal();
+  document.getElementById('invite-list').replaceChildren();
+  for (const id of ['invite-code', 'invite-note', 'reset-username']) document.getElementById(id).value = '';
+});
 
 function inviteStatus(invite) {
   if (invite.revoked) return '已停用';
@@ -450,7 +460,7 @@ onWorkspaceModalOpen(() => { renderTimeZoneSection(); void renderEmailSection();
 // SPEC-108: the admin entry follows the signed-in account; the sign-up form asks for the mode.
 // SPEC-147: a newly shown account starts from this device's last known zone for it.
 onAuthView({
-  appShown: () => { restoreAccountTimeZone(); void refreshAdminEntry(); },
+  appShown: ({ me } = {}) => { restoreAccountTimeZone(); void refreshAdminEntry(me); },
   registerShown: () => { void loadRegistrationMode(); },
 });
 

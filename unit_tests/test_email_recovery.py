@@ -350,6 +350,30 @@ def test_an_attempt_is_counted_before_the_code_is_compared(client, db, outbox, m
     assert seen == [], "a spent code is refused without comparing"
 
 
+def test_a_right_code_is_spent_before_the_slow_password_hash(client, db, outbox, monkeypatch):
+    """Two concurrent resets with the right code: the code is gone before bcrypt runs, so one fails."""
+    headers = _account(client, "Twice")
+    assert _bind(client, outbox, headers, "twice@example.com").status_code == 200
+    client.post("/api/auth/password-reset/request", json={"identifier": "Twice"})
+    code = outbox.code()
+    second, raced = [], []
+    real_hash = email_codes.get_password_hash
+
+    def hash_and_race(password):
+        if not raced:  # the other request arrives while the first one hashes
+            raced.append(True)
+            second.append(client.post("/api/auth/password-reset/confirm",
+                                      json={"identifier": "Twice", "code": code, "new_password": "other-pass-2"}))
+        return real_hash(password)
+
+    monkeypatch.setattr(email_codes, "get_password_hash", hash_and_race)
+    first = client.post("/api/auth/password-reset/confirm",
+                        json={"identifier": "Twice", "code": code, "new_password": "first-pass-1"})
+    assert first.status_code == 200
+    assert second[0].status_code == 400, "the code was already spent"
+    assert client.post("/api/auth/login", json={"username": "Twice", "password": "first-pass-1"}).status_code == 200
+
+
 def test_code_attempts_are_capped_per_account_and_day_across_new_codes(client, db, outbox, monkeypatch):
     """SPEC-085: requesting a new code restarts its five attempts, but not the daily budget."""
     monkeypatch.setattr(app.state, "settings", replace(

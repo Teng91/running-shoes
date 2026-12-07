@@ -510,6 +510,45 @@ def test_model_errors_are_reported_and_stream_finishes(monkeypatch, exception, e
         assert "broken generator" not in events[0]["text"]
 
 
+def test_a_client_disconnect_closes_the_model_stream(monkeypatch):
+    """Closing the SSE generator mid-answer reaches the provider stream (and so its client)."""
+    closed = []
+
+    def model(*args, **kwargs):
+        try:
+            yield "第一段"
+            yield "第二段"
+        finally:
+            closed.append(True)
+
+    monkeypatch.setattr(llm, "call_llm_stream", model)
+    stream = agent.run_agent_stream("你好", model="openrouter/free")
+    for event in stream:
+        if '"token"' in event:
+            break
+    stream.close()
+    assert closed == [True]
+
+
+def test_call_llm_stream_closes_its_client(monkeypatch):
+    closed = []
+
+    class Client:
+        class chat:
+            class completions:
+                @staticmethod
+                def create(**kwargs):
+                    return iter(())
+
+        def close(self):
+            closed.append(True)
+
+    monkeypatch.setattr(llm, "_build_client", lambda provider: Client())
+    with pytest.raises(llm.LLMError):
+        list(llm.call_llm_stream(llm.LLMProvider.openrouter, "vendor/model", [{"role": "user", "content": "x"}]))
+    assert closed == [True]
+
+
 def test_tool_round_executes_tool_then_returns_final_answer(monkeypatch):
     model_calls = MagicMock(
         side_effect=[

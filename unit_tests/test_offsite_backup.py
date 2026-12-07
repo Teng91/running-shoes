@@ -89,13 +89,40 @@ def test_offsite_refuses_a_git_checkout_destination(tmp_path, monkeypatch):
         offsite_backup.pull_backup("running-shoes", tmp_path / "backups")
 
 
-def test_cli_failure_does_not_echo_arbitrary_remote_output(monkeypatch):
+def test_cli_failure_does_not_echo_arbitrary_remote_output(monkeypatch, capsys):
+    monkeypatch.setattr(offsite_backup.time, "sleep", lambda seconds: None)
     monkeypatch.setattr(offsite_backup.subprocess, "run", lambda *args, **kwargs: subprocess.CompletedProcess(
         args[0], 1, "private-user-record", "private-credential-value"
     ))
     with pytest.raises(RuntimeError) as error:
         offsite_backup._fly_command(["flyctl"], stage="download")
-    assert "private" not in str(error.value)
+    assert "private" not in str(error.value) + capsys.readouterr().err
+    assert "exited with status 1" in str(error.value)
+
+
+def test_a_waking_machine_is_retried_and_each_failure_is_named(monkeypatch):
+    """A suspended machine's first SSH session may fail; timeouts and exit codes stay distinguishable."""
+    slept = []
+    monkeypatch.setattr(offsite_backup.time, "sleep", slept.append)
+    outcomes = [
+        subprocess.TimeoutExpired(["flyctl"], 300),
+        subprocess.CompletedProcess(["flyctl"], 2, "", ""),
+        subprocess.CompletedProcess(["flyctl"], 0, "ok", ""),
+    ]
+
+    def run(*args, **kwargs):
+        outcome = outcomes.pop(0)
+        if isinstance(outcome, Exception):
+            raise outcome
+        return outcome
+
+    monkeypatch.setattr(offsite_backup.subprocess, "run", run)
+    assert offsite_backup._fly_command(["flyctl"], stage="snapshot") == "ok"
+    assert slept == list(offsite_backup.FLY_RETRY_DELAYS_SECONDS)
+
+    monkeypatch.setattr(offsite_backup.subprocess, "run", lambda *args, **kwargs: (_ for _ in ()).throw(OSError("x")))
+    with pytest.raises(RuntimeError, match=r"after 3 attempts \(could not start the Fly CLI \(OSError\)"):
+        offsite_backup._fly_command(["flyctl"], stage="snapshot")
 
 
 def test_drill_restores_all_rows_and_schema_only_in_temporary_directory(tmp_path):

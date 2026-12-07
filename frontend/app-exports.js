@@ -15,7 +15,6 @@ async function doExport() {
   const format = document.getElementById('export-format').value;
   const mode = document.getElementById('export-mode').value;
   const backendMode = mode === 'retired' ? 'retired' : (mode === 'all' ? 'all' : 'active');
-  const displayMode = backendMode === 'retired' ? '退役' : (backendMode === 'all' ? '全部' : '現役');
 
   const btn = document.querySelector('#export-modal .btn-primary');
   const originalText = btn.textContent;

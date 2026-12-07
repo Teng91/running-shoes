@@ -284,14 +284,19 @@ def date_corrections(
     return corrections
 
 
+# A stored run the CSV is matched against: (id, date, km, duration_seconds, activity_type).
+ManualRun = tuple[int, str, float, int | None, str | None]
+
+
 def duration_backfills(
-    rows: list[dict[str, object]], existing: dict[str, tuple[int | None, float]]
+    rows: list[dict[str, object]], existing: dict[str, tuple[int | None, float, str | None]]
 ) -> list[dict[str, object]]:
     """Existing Strava runs that have no moving time yet and get one from this CSV (SPEC-060).
 
-    `existing` maps a stored run's Strava ID to its (duration_seconds, km). A stored
-    time is never overwritten, and a time that gives an implausible pace for the
-    stored distance (edited by hand after an earlier import) is skipped.
+    `existing` maps a stored run's Strava ID to its (duration_seconds, km, activity_type). A
+    stored time is never overwritten, and a time that gives an implausible pace for the
+    stored distance and stored activity type (both may be edited by hand after an earlier
+    import) is skipped: the time joins that run, so the run's own pace bound decides.
     """
     backfills: list[dict[str, object]] = []
     seen: set[str] = set()
@@ -301,8 +306,8 @@ def duration_backfills(
         if strava_id in seen or strava_id not in existing or not isinstance(duration, int):
             continue
         seen.add(strava_id)
-        stored_duration, km = existing[strava_id]
-        if stored_duration is None and is_plausible_duration(duration, km, _row_activity_type(row)):
+        stored_duration, km, activity_type = existing[strava_id]
+        if stored_duration is None and is_plausible_duration(duration, km, activity_type):
             backfills.append({"strava_id": strava_id, "duration_seconds": duration})
     return backfills
 
@@ -320,19 +325,21 @@ def _close_km(first: float, second: float) -> bool:
 
 def manual_matches(
     rows: list[dict[str, object]],
-    manual_runs: Sequence[tuple[int, str, float, int | None]],
+    manual_runs: Sequence[ManualRun],
     known_ids: set[str],
 ) -> tuple[list[dict[str, object]], list[dict[str, object]]]:
     """Pair new Strava activities with hand-entered runs so a re-import never doubles them.
 
-    `manual_runs` holds the user's runs without a Strava ID as (id, date, km, duration_seconds);
+    `manual_runs` holds the user's runs without a Strava ID as (id, date, km, duration_seconds,
+    activity_type);
     `known_ids` are Strava IDs already stored or deleted, which are handled elsewhere. An
     activity links to a manual run only when each is the other's single close-distance
     candidate that day. Any other activity on a day with a manual run is a conflict: it is
     neither imported nor linked. A link carries the moving time only when the manual run has
-    none and the time gives a plausible pace for the manual distance.
+    none and the time gives a plausible pace for the manual run's distance and its own activity
+    type: the link keeps that type, so a hike's time never lands on a road run.
     """
-    manual_by_date: dict[str, list[tuple[int, str, float, int | None]]] = {}
+    manual_by_date: dict[str, list[ManualRun]] = {}
     for manual in manual_runs:
         manual_by_date.setdefault(manual[1], []).append(manual)
     new_by_date: dict[str, list[dict[str, object]]] = {}
@@ -358,7 +365,7 @@ def manual_matches(
                 fill = (
                     duration
                     if partner[3] is None and isinstance(duration, int)
-                    and is_plausible_duration(duration, partner[2], _row_activity_type(row))
+                    and is_plausible_duration(duration, partner[2], partner[4])
                     else None
                 )
                 links.append({"strava_id": str(row["strava_id"]), "run_id": partner[0],
@@ -396,7 +403,7 @@ IMPORT_CONFLICT = "import"
 def resolve_conflicts(
     conflicts: list[dict[str, object]],
     choices: dict[str, object],
-    manual_runs: Sequence[tuple[int, str, float, int | None]],
+    manual_runs: Sequence[ManualRun],
 ) -> tuple[list[dict[str, object]], set[str]]:
     """Apply the user's choice for each same-day conflict (SPEC-091).
 
@@ -434,7 +441,7 @@ def resolve_conflicts(
         fill = (
             duration
             if manual[3] is None and isinstance(duration, int)
-            and is_plausible_duration(duration, manual[2], _row_activity_type(conflict))
+            and is_plausible_duration(duration, manual[2], manual[4])
             and _close_km(float(str(conflict["km"])), manual[2])
             else None
         )

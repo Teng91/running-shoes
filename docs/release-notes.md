@@ -4,6 +4,17 @@
 每版的摘要見 [CHANGELOG.md](../CHANGELOG.md)；目前的功能與操作方式以 [README](../README.md) 為準。
 這裡保留當時的文字，後續版本可能已調整其中的行為。
 
+### 全面稽核的修正與清理（SPEC-160，下一版）
+
+- `Dockerfile` 以 `exec uvicorn` 啟動，Fly 的 SIGTERM 直接送到 uvicorn。
+- `services/race_results.follow_goal_edit`：同一天修改目標距離後配速不合理的完賽時間設為 `NULL`（版本照常遞增），備份 v7 驗證不再失敗。
+- `services/email_codes._redeem` 在計入嘗試的同一交易內比對並刪除相符的驗證碼；`routers/agent.py` 先解析模型再扣 AI 額度。
+- `strava_import.ManualRun`／`StoredRuns` 帶入既有紀錄的 `activity_type`，補時間與連結以它檢查配速（取代 SPEC-141 以 Strava 類型檢查的規則）；`account_import_plan` 的 `new_months` 只計訓練類型。
+- `scripts/offsite_backup.py` 的 Fly 呼叫最多 3 次（10、30 秒間隔），錯誤分別寫出原因；`verify.yml` 的部署前快照重試 3 次。變更分類把 `requirements-dev.*`、`pyproject.toml` 視為不需瀏覽器測試與部署。
+- 前端：還原預覽中止前一個請求並重試 429；新的 feature reset 清掉帳號相關表單與狀態；`resumeCalendarDay` 失效 9 個依今天計算的資源；同步租約在 session 結束時歸還；開機保險絲改看 `hidden`（shell 的 inline script hash 隨之更新）。
+- 移除 `scripts/smoke_test.py`；`check_architecture` 的 router 寫入檢查改為掃描全部 router。
+- 回滾：直接部署前一版 image；schema 16、備份 v7 與 API 不變。
+
 ### 私人 repo 的 CI 分鐘數（SPEC-158，下一版）
 
 - `verify.yml` 只由 `main` 的 push、pull request 與手動執行觸發，拿掉每週排程。GitHub 免費方案的私人 repo 不能用 ruleset（`main` 沒有強制保護），所以 push 到 `main` 照舊跑全部測試，`deploy` 需要 4 個測試 job 全部通過；`deploy`、`release-check` 與 `release` 明確寫出條件，因為 GitHub 預設會跳過祖先被跳過的 job（手動執行時 `changes` 被跳過）。部署前快照、release-check 與自動回滾不變。

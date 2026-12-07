@@ -92,8 +92,6 @@ def _dispatch(db: Session, user_id: int, command: schemas.MutationCommand, confi
         return handlers.delete(db, user_id, int(entity_id or 0), command.expected_version)
     else:
         raise Invalid("未知操作")
-    if isinstance(row, dict):
-        return row
     db.flush()
     db.refresh(row)
     response = handlers.output.model_validate(row).model_dump(mode="json")

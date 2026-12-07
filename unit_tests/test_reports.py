@@ -17,6 +17,7 @@ from backend.dependencies import get_db
 from backend.main import app
 from backend.models import MonthlyReport, Run, Shoe, User
 from backend.read_models import report_snapshot
+from backend.routers import agent as agent_routes
 from backend.routers import reports as report_routes
 from unit_tests.token_helpers import token_for
 
@@ -300,6 +301,22 @@ def test_refused_report_requests_never_spend_the_ai_quota(client, user_with_toke
     refused = client.post("/api/reports/generate", headers=_auth_header(token),
                           json={"year": 2026, "month": 6, "model": "vendor/retired"})
     assert refused.status_code == 400
+    assert spent == []
+
+
+def test_refused_chat_requests_never_spend_the_ai_quota(client, user_with_token, monkeypatch):
+    """An unknown or retired chat model is refused before the AI rate limits, like reports."""
+    _user, token = user_with_token
+    spent = []
+    monkeypatch.setattr(agent_routes, "enforce_agent_request_limits", lambda request, user_id: spent.append(user_id))
+
+    def refuse(provider, model):
+        raise llm.LLMError("model not allowed")
+
+    monkeypatch.setattr(llm, "resolve_allowed_model", refuse)
+    refused = client.post("/api/agent/chat/stream", headers=_auth_header(token),
+                          json={"user_message": "hi", "history": [], "provider": "openrouter", "model": "vendor/retired"})
+    assert refused.status_code == 400, refused.text
     assert spent == []
 
 

@@ -150,7 +150,7 @@ def test_duration_backfills_only_fill_missing_plausible_times():
     rows = [{"strava_id": "1", "duration_seconds": 1500}, {"strava_id": "1", "duration_seconds": 9},
             {"strava_id": "2", "duration_seconds": 1500}, {"strava_id": "3", "duration_seconds": 1500},
             {"strava_id": "4", "duration_seconds": None}, {"strava_id": "5", "duration_seconds": 1500}]
-    existing = {"1": (None, 5.0), "2": (1400, 5.0), "3": (None, 100.0), "4": (None, 5.0)}
+    existing = {"1": (None, 5.0, "road"), "2": (1400, 5.0, "road"), "3": (None, 100.0, "road"), "4": (None, 5.0, "road")}
     assert duration_backfills(rows, existing) == [{"strava_id": "1", "duration_seconds": 1500}]
 
 

@@ -170,9 +170,9 @@ def test_run_log_frontend_keeps_calendar_actions_and_select_state_safe():
     assert "載入 Strava 匯入歷史失敗:" in source
     assert "id === 'edit-run-shoe' && selectedId !== null" in source
     assert "原鞋款已刪除，請重新選擇" in source
-    assert "document.getElementById('run-date').value = today" in source
-    assert "document.getElementById('run-date').max = today" in source
-    assert "document.getElementById('edit-run-date').max = today" in source
+    assert "document.getElementById('run-date').value = appCalendar.localDateISO()" in source
+    # refreshDateLimits (app-dates.js, covered by account-timezone.test.cjs) sets every date input's max.
+    assert "refreshDateLimits();  // every date input's max" in source
     assert "跑步日期不可晚於今天" in source
     assert "document.getElementById('run-month').value = appCalendar.localDateISO().slice(0, 7)" in source
 

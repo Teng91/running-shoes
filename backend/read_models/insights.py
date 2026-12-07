@@ -134,22 +134,19 @@ def dashboard_analytics(
     period = run_period(year, month, as_of)
     prev_year, prev_month = _shift_month(year, month, -1)
     prev_start, prev_end = month_bounds(prev_year, prev_month)
-    # Monthly summaries count training runs only; hikes stay on the shoe (SPEC-096).
+    # Monthly summaries count training runs only; hikes stay on the shoe (SPEC-096). run_period
+    # already ends the current month today and gives a future month an empty range.
     month_runs = db.query(models.Run).filter(
         models.Run.user_id == user_id, TRAINING_RUN,
         models.Run.date >= period.month_start, models.Run.date <= period.month_end,
     ).all()
-    if selected == current:
-        month_runs = [run for run in month_runs if run.date <= as_of.isoformat()]
-    elif selected > current:
-        month_runs = []
     prev_runs = db.query(models.Run).filter(
         models.Run.user_id == user_id, TRAINING_RUN,
         models.Run.date >= prev_start, models.Run.date <= prev_end,
     ).all()
     month_metrics = _run_metrics(month_runs)
     prev_metrics = _run_metrics(prev_runs)
-    comparison_current = _run_metrics(month_runs)
+    comparison_current = month_metrics
     comparison_previous = _run_metrics([run for run in prev_runs if run.date <= period.previous_end])
     goal = goal_progress.goal_progress(db, user_id, year, month, as_of=as_of)
 

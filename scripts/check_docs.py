@@ -248,7 +248,6 @@ def require_harness_paths() -> None:
         "scripts/check_secrets.py",
         "scripts/database_backup.py",
         "scripts/offsite_backup.py",
-        "scripts/smoke_test.py",
         "scripts/task.py",
         "unit_tests/test_task_runner.py",
         "unit_tests/test_app_factory.py",

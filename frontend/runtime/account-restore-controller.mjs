@@ -1,7 +1,27 @@
 // Session/revision ownership and transport; presentation stays in the bridge.
-export function createAccountRestoreController({ session, transport, newKey }) {
+// A newer preview aborts the one in flight; the server runs one preview at a time and answers
+// 429 while the aborted request still holds it, so a current preview retries a few times.
+const BUSY_RETRY_DELAYS_MS = [400, 1000, 2000];
+const pause = ms => new Promise(resolve => setTimeout(resolve, ms));
+
+// A 429 from the one-preview slot is retried while the preview is still the current one;
+// null means it stopped being current while waiting.
+async function previewWhenFree(request, stillCurrent, wait, delays) {
+  for (let attempt = 0; ; attempt++) {
+    try {
+      return await request();
+    } catch (error) {
+      if (error?.status !== 429 || attempt >= delays.length || !stillCurrent()) throw error;
+      await wait(delays[attempt]);
+      if (!stillCurrent()) return null;
+    }
+  }
+}
+
+export function createAccountRestoreController({ session, transport, newKey, wait = pause, busyRetryDelays = BUSY_RETRY_DELAYS_MS }) {
   const state = { revision: 0, preview: null, operationId: null, pending: false, refreshRequired: false, refreshing: false };
-  let previewSession = null, applying = null, committed = null, refreshing = null;
+  let previewSession = null, applying = null, committed = null, refreshing = null, previewAbort = null;
+  const abortPreview = () => { previewAbort?.abort(); previewAbort = null; };
   const sessionCurrent = operation => !!operation && session.current(operation.session);
   const current = operation => sessionCurrent(operation) && operation.revision === state.revision;
   function release(preview, captured) {
@@ -18,15 +38,20 @@ export function createAccountRestoreController({ session, transport, newKey }) {
   }
   return Object.freeze({
     state, current, sessionCurrent,
-    reset() { state.revision++; forget(); applying = null; state.pending = false; },
+    reset() { state.revision++; abortPreview(); forget(); applying = null; state.pending = false; },
     beginPreview() {
       if (state.pending) return null;
-      forget(); state.revision++;
+      abortPreview(); forget(); state.revision++;
       return { revision: state.revision, session: session.capture() };
     },
     async preview(operation, raw, mode) {
       if (!current(operation)) return null;
-      const preview = await transport.preview(raw, mode);
+      const controller = new AbortController();
+      previewAbort = controller;
+      const preview = await previewWhenFree(() => transport.preview(raw, mode, controller.signal),
+        () => current(operation), wait, busyRetryDelays);
+      if (previewAbort === controller) previewAbort = null;
+      if (preview === null) return null;
       if (!current(operation)) { release(preview, operation.session); return null; }
       state.preview = preview; state.operationId = newKey(); previewSession = operation.session;
       return preview;

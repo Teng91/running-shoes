@@ -160,9 +160,8 @@ function renderSpendingYearlyChart() {
 
   const yearMap = new Map();
   coreData.monthlySpending.forEach(m => {
-    if (!yearMap.has(m.year)) yearMap.set(m.year, { paid: 0, orig: 0 });
+    if (!yearMap.has(m.year)) yearMap.set(m.year, { paid: 0 });
     yearMap.get(m.year).paid += m.total_paid;
-    yearMap.get(m.year).orig += m.total_orig;
   });
   const years = [...yearMap.keys()].sort((a, b) => a - b);
   const paidTotals = years.map(y => yearMap.get(y).paid);

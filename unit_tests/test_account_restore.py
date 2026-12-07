@@ -1354,3 +1354,20 @@ def test_race_goal_columns_have_one_list():
     for table in (models.RaceGoal, models.RaceResult):
         assert set(columns) <= set(table.__table__.columns.keys())
     assert set(models.RaceGoal.__table__.columns.keys()) - set(columns) == {"id", "user_id", "version"}
+
+
+def test_merge_preview_counts_no_new_month_for_a_hike(workspace):
+    """A hike wears the shoe but never creates a month (SPEC-096); the preview says the same."""
+    from backend import schemas
+    from backend.services import runs
+
+    with workspace.sessions() as db:
+        shoe = add_shoe(db, mileage=0)
+        for day, km, kind in (("2026-03-01", 10, "road"), ("2026-04-05", 8, "hike")):
+            runs.create_run(db, 1, schemas.RunCreate(shoe_id=shoe.id, date=day, km=km, activity_type=kind),
+                            max_runs=5000)
+        payload = exports.build_account_export(db, db.get(models.User, 1))[0]
+        preview = account_restore.preview_restore(db, 2, json.dumps(payload).encode(), workspace.config)
+        assert preview["summary"]["new_months"] == 1
+        account_restore.apply_restore(db, 2, preview["token"], "hike-month-preview", workspace.config)
+        assert db.query(models.MonthlyMileage).filter_by(user_id=2).count() == 1

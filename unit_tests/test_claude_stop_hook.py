@@ -11,6 +11,11 @@ def test_layout_checks_only_run_for_layout_files():
     assert claude_stop_hook.needs_layout_check({"frontend/app-shoes.js"}) is True
     assert claude_stop_hook.needs_layout_check({"frontend/styles.css"}) is True
     assert claude_stop_hook.needs_layout_check({"backend/main.py"}) is False
+    # Newer scripts, editable sources and native modules count too.
+    for path in ("frontend/app-race-results.js", "frontend/templates/index.html", "frontend/css/08-responsive.css",
+                 "frontend/assets.json", "frontend/runtime/race-plan-view.mjs"):
+        assert claude_stop_hook.needs_layout_check({path}) is True, path
+    assert claude_stop_hook.needs_layout_check({"frontend/vendor/README"}) is False
 
 
 def test_cache_path_sanitizes_the_session_id(monkeypatch, tmp_path):

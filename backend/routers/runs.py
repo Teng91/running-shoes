@@ -2,7 +2,7 @@
 
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, Header, HTTPException, Query
+from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy.orm import Session
 
 from backend import models, schemas
@@ -55,12 +55,7 @@ def create_run(
     config: Settings = Depends(get_settings),
     current_user: models.User = Depends(get_current_user),
     db: Session = Depends(get_db),
-    idempotency_key: Annotated[
-        str | None,
-        Header(
-            alias="Idempotency-Key", min_length=16, max_length=128, pattern=r"^[A-Za-z0-9._:-]+$"
-        ),
-    ] = None,
+    idempotency_key: OperationKey = None,
 ):
     with service_errors():
         if idempotency_key:

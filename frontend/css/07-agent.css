@@ -48,7 +48,6 @@
 .agent-msg-content pre code { background: none; padding: 0; }
 .agent-msg-content blockquote { border-left: 3px solid var(--accent-line); padding-left: 12px; margin: 8px 0; color: var(--text-dim); }
 .agent-message.user .agent-msg-content { max-width: 80%; background: var(--accent); color: var(--accent-ink); font-weight: 500; border-bottom-right-radius: 4px; box-shadow: 0 10px 26px -16px rgba(var(--accent-rgb), .9); }
-.agent-message.user .agent-msg-content a { color: inherit; }
 .agent-message.bot .agent-msg-content { position: relative; background: var(--card-raised); color: var(--text); border: 1px solid var(--border); border-bottom-left-radius: 4px; }
 .report-content {
   max-width: 920px;

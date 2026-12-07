@@ -22,6 +22,22 @@ test('startup and login show progress until the application is ready', () => {
   assert.match(source, /return init\(\);[\s\S]+\.catch\(error =>/);
 });
 
+test('the legacy boot poll waits until a view is really shown', () => {
+  const script = htmlSource.match(/<script>([^<]*__appBootLegacyPoll[^<]*)<\/script>/)[1];
+  const element = extra => ({ hidden: true, style: { display: '' }, dataset: {}, classList: { added: [], add(name) { this.added.push(name); }, contains: () => false }, setAttribute() {}, addEventListener() {}, textContent: '', ...extra });
+  const nodes = { 'auth-view': element(), 'app-view': element(), 'app-styles': element({ dataset: { ready: 'true' } }), 'app-boot': element({ hidden: false }), 'app-boot-message': element(), 'app-boot-retry': element() };
+  let poll = null, cleared = 0;
+  const window = { setTimeout: () => 1, clearTimeout() {}, setInterval: fn => { poll = fn; return 2; }, clearInterval: () => { cleared++; } };
+  vm.runInNewContext(script, { window, document: { getElementById: id => nodes[id] } });
+  poll();
+  assert.deepEqual(nodes['app-boot'].classList.added, [], 'hidden views keep the boot screen and its watchdog');
+  assert.equal(cleared, 0);
+  nodes['auth-view'].hidden = false;
+  poll();
+  assert.deepEqual(nodes['app-boot'].classList.added, ['is-hidden']);
+  assert.equal(cleared, 1);
+});
+
 test('successful login and logout clear every authentication field', () => {
   const ids = [
     'login-username', 'login-password',

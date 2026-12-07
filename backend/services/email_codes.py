@@ -98,16 +98,25 @@ def _redeem(db: Session, user_id: int, purpose: str, code: str, secret_key: str)
 
     SPEC-085: the attempt is counted by a single conditional UPDATE before the comparison,
     so concurrent guesses cannot get past MAX_ATTEMPTS by all reading the same count.
+    A matching code is deleted in that same transaction, so it is spent exactly once: two
+    concurrent requests with the right code cannot both pass (the writer reservation
+    serializes them, and the second finds no code).
     """
     current = (models.EmailCode.user_id == user_id, models.EmailCode.purpose == purpose)
+    expected = _digest(secret_key, user_id, purpose, code.strip())
+    email = None
     with write_transaction(db):
         spent = db.query(models.EmailCode).filter(
             *current, models.EmailCode.expires_at > _now(), models.EmailCode.attempts < MAX_ATTEMPTS,
         ).update({models.EmailCode.attempts: models.EmailCode.attempts + 1}, synchronize_session=False)
         row = db.query(models.EmailCode.code_hash, models.EmailCode.email).filter(*current).first() if spent else None
-    if row is None or not hmac.compare_digest(row.code_hash, _digest(secret_key, user_id, purpose, code.strip())):
+        if row is not None and hmac.compare_digest(row.code_hash, expected):
+            email = str(row.email)
+            db.execute(delete(models.EmailCode).where(*current))
+    # Raised after the commit, so a wrong guess still spends its attempt.
+    if email is None:
         raise Invalid(BAD_CODE)
-    return str(row.email)
+    return email
 
 
 def _email_owner(db: Session, email: str) -> models.User | None:

@@ -8,6 +8,7 @@ from sqlalchemy.orm import Session
 from backend import models
 from backend.read_models.rounding import round_metric
 from backend.strava_import import (
+    ManualRun,
     date_corrections,
     duration_backfills,
     manual_matches,
@@ -19,8 +20,8 @@ from backend.strava_import import (
 class StoredRuns:
     """The user's runs a Strava CSV is matched against (shared by preview and import)."""
 
-    strava: dict[str, tuple[str, int | None, float]]
-    manual: list[tuple[int, str, float, int | None]]
+    strava: dict[str, tuple[str, int | None, float, str | None]]
+    manual: list[ManualRun]
     deleted_ids: set[str]
 
     @property
@@ -28,8 +29,8 @@ class StoredRuns:
         return {strava_id: run[0] for strava_id, run in self.strava.items()}
 
     @property
-    def durations(self) -> dict[str, tuple[int | None, float]]:
-        return {strava_id: (run[1], run[2]) for strava_id, run in self.strava.items()}
+    def durations(self) -> dict[str, tuple[int | None, float, str | None]]:
+        return {strava_id: (run[1], run[2], run[3]) for strava_id, run in self.strava.items()}
 
     def manual_matches(
         self, rows: list[dict[str, object]]
@@ -46,15 +47,16 @@ def deleted_strava_ids(db: Session, user_id: int) -> set[str]:
 
 
 def stored_runs(db: Session, user_id: int) -> StoredRuns:
-    strava: dict[str, tuple[str, int | None, float]] = {}
-    manual: list[tuple[int, str, float, int | None]] = []
+    strava: dict[str, tuple[str, int | None, float, str | None]] = {}
+    manual: list[ManualRun] = []
     for row in db.query(
-        models.Run.id, models.Run.strava_id, models.Run.date, models.Run.duration_seconds, models.Run.km
+        models.Run.id, models.Run.strava_id, models.Run.date, models.Run.duration_seconds, models.Run.km,
+        models.Run.activity_type,
     ).filter(models.Run.user_id == user_id):
         if row.strava_id is None:
-            manual.append((row.id, row.date, float(row.km), row.duration_seconds))
+            manual.append((row.id, row.date, float(row.km), row.duration_seconds, row.activity_type))
         else:
-            strava[row.strava_id] = (row.date, row.duration_seconds, float(row.km))
+            strava[row.strava_id] = (row.date, row.duration_seconds, float(row.km), row.activity_type)
     return StoredRuns(strava, manual, deleted_strava_ids(db, user_id))
 
 
