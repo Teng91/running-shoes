@@ -1,18 +1,19 @@
 name: Verify and deploy
 
 # The repository is private, so every job minute counts against the monthly Actions
-# allowance; each commit is tested once (SPEC-158).
+# allowance (SPEC-158, SPEC-159).
 # - pull_request: tests the merge of the branch into the current main. Branch pushes
 #   without a pull request run nothing, and a draft pull request runs nothing until it
-#   is marked ready for review. A pull request that changes only Markdown or docs/ runs
-#   verify (docs-check guards README, specs and links) but skips the browser jobs.
-# - push to main: runs the test jobs again and deploys only when all four pass. A private
-#   repository on GitHub Free cannot enforce a ruleset, so a merge may be untested or
-#   behind main; main is never deployed on the pull request's result. A documentation-only
-#   push runs verify alone and deploys nothing.
-# - workflow_dispatch: tests the chosen ref; on main it then deploys.
-# Deploying is: database snapshot → fly deploy → anonymous release check → tag and
-# GitHub Release when package.json carries a new version. A commit message containing
+#   is marked ready for review. Changed files are classified inside verify (no extra job):
+#   docs/Python-test-only changes skip browser tests, backend-only changes run only
+#   frontend-e2e, and frontend/harness changes run the full consolidated browser job.
+# - push to main: checks whether this exact Git tree SHA already passed all required
+#   checks in a prior pull_request run of this workflow. When it did, duplicate test steps
+#   are skipped and main deploys directly; any direct push, untested merge or stale branch
+#   still runs the full harness before deploying. Non-image changes do not deploy.
+# - workflow_dispatch: runs the full harness on the chosen ref; on main it then deploys.
+# Deploying is: database snapshot -> fly deploy -> anonymous release check -> tag and
+# GitHub Release only when package.json carries a new version. A commit message containing
 # [skip ci] skips the workflow.
 on:
   push:
@@ -32,174 +33,170 @@ concurrency:
   cancel-in-progress: ${{ !(github.event_name != 'pull_request' && github.ref == 'refs/heads/main') }}
 
 jobs:
-  # SPEC-158: a pull request or push to main that changes only Markdown or docs/ (renames
-  # included) skips the browser jobs, and such a push then does not deploy. If this job
-  # fails, the browser jobs still run.
-  changes:
-    if: github.event_name == 'push' || (github.event_name == 'pull_request' && !github.event.pull_request.draft)
+  verify:
+    if: ${{ !github.event.pull_request.draft }}
     runs-on: ubuntu-latest
-    timeout-minutes: 3
+    timeout-minutes: 10
     permissions:
       contents: read
       pull-requests: read
+      actions: read
     outputs:
-      docs_only: ${{ steps.files.outputs.docs_only }}
+      browser_scope: ${{ steps.classify.outputs.browser_scope }}
+      deploy_needed: ${{ steps.classify.outputs.deploy_needed }}
+      tree_verified: ${{ steps.tree_check.outputs.verified }}
     steps:
-      - name: Classify the changed files
-        id: files
+      # SPEC-159: classify changed files inside verify (no separate 1-minute job).
+      # Any error, empty list or >= 300-file diff fails closed to browser_scope=all and
+      # deploy_needed=true so tests and deploys are never silently skipped.
+      - name: Classify changed files
+        id: classify
         env:
           GH_TOKEN: ${{ github.token }}
           PR_NUMBER: ${{ github.event.pull_request.number }}
           BEFORE: ${{ github.event.before }}
         run: |
+          if [ "$GITHUB_EVENT_NAME" = workflow_dispatch ]; then
+            echo "browser_scope=all" >> "$GITHUB_OUTPUT"
+            echo "deploy_needed=true" >> "$GITHUB_OUTPUT"
+            echo "Classification: browser_scope=all, deploy_needed=true (manual dispatch)"
+            exit 0
+          fi
           if [ "$GITHUB_EVENT_NAME" = pull_request ]; then
             files=$(gh api --paginate "repos/$GITHUB_REPOSITORY/pulls/$PR_NUMBER/files" \
-              --jq '.[] | .filename, (.previous_filename // empty)')
+              --jq '.[] | .filename, (.previous_filename // empty)' 2>/dev/null || true)
           else
-            # A comparison lists at most 300 files; a longer one never counts as documentation.
+            # A comparison lists at most 300 files; a longer one never skips checks or deploy.
             files=$(gh api "repos/$GITHUB_REPOSITORY/compare/$BEFORE...$GITHUB_SHA" \
-              --jq 'if (.files | length) < 300 then .files[] | .filename, (.previous_filename // empty) else "(too many files)" end')
+              --jq 'if (.files | length) < 300 then .files[] | .filename, (.previous_filename // empty) else "(too many files)" end' 2>/dev/null || true)
           fi
-          if [ -n "$files" ] && ! printf '%s\n' "$files" | grep -Evq '^(docs/.+|[^/]+\.md)$'; then
-            docs_only=true
+          non_browser_re='^(docs/.+|[^/]+\.md|unit_tests/(test_.+\.py|conftest\.py|token_helpers\.py|agent_eval_cases\.json))$'
+          backend_only_re='^(docs/.+|[^/]+\.md|unit_tests/(test_.+\.py|conftest\.py|token_helpers\.py|agent_eval_cases\.json)|backend/.+|requirements(-dev)?\.(in|txt)|pyproject\.toml)$'
+          non_deploy_re='^(docs/.+|[^/]+\.md|unit_tests/.+)$'
+          if [ -z "$files" ]; then
+            browser_scope=all
+            deploy_needed=true
           else
-            docs_only=false
+            if ! printf '%s\n' "$files" | grep -Evq "$non_browser_re"; then
+              browser_scope=none
+            elif ! printf '%s\n' "$files" | grep -Evq "$backend_only_re"; then
+              browser_scope=e2e_only
+            else
+              browser_scope=all
+            fi
+            if ! printf '%s\n' "$files" | grep -Evq "$non_deploy_re" && ! printf '%s\n' "$files" | grep -Eq '^unit_tests/api_contract\.json$'; then
+              deploy_needed=false
+            else
+              deploy_needed=true
+            fi
           fi
-          echo "docs_only=$docs_only" >> "$GITHUB_OUTPUT"
-          echo "Changes only documentation: $docs_only"
-
-  verify:
-    if: ${{ !github.event.pull_request.draft }}
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+          echo "browser_scope=$browser_scope" >> "$GITHUB_OUTPUT"
+          echo "deploy_needed=$deploy_needed" >> "$GITHUB_OUTPUT"
+          echo "Classification: browser_scope=$browser_scope, deploy_needed=$deploy_needed"
+      # SPEC-159: on push to main, verify whether this exact Git tree SHA already passed all
+      # required steps in a prior pull_request run. Draft runs, failed runs, stale merges
+      # (different tree SHA) and API errors all fall through to verified=false.
+      - name: Check if this exact tree already passed CI
+        id: tree_check
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BROWSER_SCOPE: ${{ steps.classify.outputs.browser_scope }}
+        run: |
+          if [ "$GITHUB_EVENT_NAME" != push ] || [ "$GITHUB_REF" != refs/heads/main ]; then
+            echo "verified=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          target_tree=$(gh api "repos/$GITHUB_REPOSITORY/git/commits/$GITHUB_SHA" --jq '.tree.sha' 2>/dev/null || true)
+          if [ -z "$target_tree" ]; then
+            echo "verified=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          runs=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/verify.yml/runs?event=pull_request&status=success&per_page=15" \
+            --jq '.workflow_runs[] | "\(.id) \(.head_sha)"' 2>/dev/null || true)
+          verified=false
+          while read -r run_id head_sha; do
+            [ -n "$run_id" ] || continue
+            head_tree=$(gh api "repos/$GITHUB_REPOSITORY/git/commits/$head_sha" --jq '.tree.sha' 2>/dev/null || true)
+            [ "$head_tree" = "$target_tree" ] || continue
+            jobs_json=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$run_id/jobs" 2>/dev/null || true)
+            [ -n "$jobs_json" ] || continue
+            verify_ok=$(printf '%s' "$jobs_json" | jq -r '
+              [.jobs[] | select(.name == "verify" and .conclusion == "success")
+               | .steps[] | select(.name == "Run repository harness" and .conclusion == "success")] | length > 0')
+            [ "$verify_ok" = true ] || continue
+            if [ "$BROWSER_SCOPE" = none ]; then
+              verified=true
+            elif [ "$BROWSER_SCOPE" = e2e_only ]; then
+              e2e_ok=$(printf '%s' "$jobs_json" | jq -r '
+                [.jobs[] | select(.name == "frontend-browser" and .conclusion == "success")
+                 | .steps[] | select(.name == "Run browser CRUD flow" and .conclusion == "success")] | length > 0')
+              [ "$e2e_ok" = true ] && verified=true
+            else
+              all_ok=$(printf '%s' "$jobs_json" | jq -r '
+                def step_ok(n): [.jobs[] | select(.name == "frontend-browser" and .conclusion == "success")
+                  | .steps[] | select(.name == n and .conclusion == "success")] | length > 0;
+                step_ok("Run layout matrix") and step_ok("Run browser CRUD flow")
+                  and step_ok("Run PWA upgrade and offline flow")
+                  and step_ok("Verify downloaded trace, screenshot and error contents")')
+              [ "$all_ok" = true ] && verified=true
+            fi
+            if [ "$verified" = true ]; then
+              echo "Exact tree $target_tree already passed required checks in PR run #$run_id; skipping duplicate tests."
+              break
+            fi
+          done <<< "$runs"
+          echo "verified=$verified" >> "$GITHUB_OUTPUT"
+      - if: steps.tree_check.outputs.verified != 'true'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - if: steps.tree_check.outputs.verified != 'true'
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.13"
           cache: pip
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      - if: steps.tree_check.outputs.verified != 'true'
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: "22"
+      - name: Cache mypy
+        if: steps.tree_check.outputs.verified != 'true'
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: .mypy_cache
+          key: mypy-${{ runner.os }}-${{ hashFiles('pyproject.toml', 'requirements-dev.txt') }}-${{ github.sha }}
+          restore-keys: mypy-${{ runner.os }}-${{ hashFiles('pyproject.toml', 'requirements-dev.txt') }}-
       - name: Install dependencies
+        if: steps.tree_check.outputs.verified != 'true'
         run: python -m pip install --require-hashes -r requirements-dev.txt
       - name: Run repository harness
+        if: steps.tree_check.outputs.verified != 'true'
         run: python scripts/task.py verify
 
-  frontend-layout:
-    needs: changes
-    if: ${{ !cancelled() && !github.event.pull_request.draft && needs.changes.outputs.docs_only != 'true' }}
+  # SPEC-159: all browser checks share one Playwright container and one setup to avoid
+  # repeated image pulls, dependency installs and per-job minute rounding. Each suite keeps
+  # its own single retry and first-attempt diagnostic artifact (SPEC-144).
+  frontend-browser:
+    needs: verify
+    if: >-
+      ${{ !cancelled() && !github.event.pull_request.draft
+      && needs.verify.result == 'success'
+      && needs.verify.outputs.tree_verified != 'true'
+      && needs.verify.outputs.browser_scope != 'none' }}
     runs-on: ubuntu-24.04
-    timeout-minutes: 20
+    timeout-minutes: 25
     container:
       image: mcr.microsoft.com/playwright:v1.63.0-noble
       options: --ipc=host
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: ./.github/actions/browser-setup
-      # Browser jobs retry once: CI WebKit occasionally reports an internal error. A real
-      # regression fails both attempts; a passing retry leaves a warning, a line in the run
-      # summary and the first attempt's diagnostics as an artifact (SPEC-144).
-      - name: Run layout matrix
-        id: attempt
-        run: |
-          python scripts/task.py frontend-layout && exit 0
-          echo "::warning::frontend-layout failed once; retrying"
-          echo "retried=true" >> "$GITHUB_OUTPUT"
-          echo "frontend-layout failed its first attempt and was retried." >> "$GITHUB_STEP_SUMMARY"
-          if [ -d .artifacts/browser ]; then mv .artifacts/browser .artifacts/browser-first-attempt; fi
-          python scripts/task.py frontend-layout
-      - name: Save the first attempt of a retried run
-        if: always() && steps.attempt.outputs.retried == 'true'
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: frontend-layout-first-attempt
-          path: .artifacts/browser-first-attempt/
-          include-hidden-files: true
-          if-no-files-found: ignore
-          retention-days: 7
-      - name: Save browser failure diagnostics
-        if: always() && (failure() || cancelled())
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: frontend-layout-failure-diagnostics
-          path: .artifacts/browser/
-          include-hidden-files: true
-          if-no-files-found: ignore
-          retention-days: 7
-
-  frontend-e2e:
-    needs: changes
-    if: ${{ !cancelled() && !github.event.pull_request.draft && needs.changes.outputs.docs_only != 'true' }}
-    runs-on: ubuntu-24.04
-    timeout-minutes: 15
-    container:
-      image: mcr.microsoft.com/playwright:v1.63.0-noble
-      options: --ipc=host
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: ./.github/actions/browser-setup
-      - name: Run browser CRUD flow
-        id: attempt
-        run: |
-          python scripts/task.py frontend-e2e && exit 0
-          echo "::warning::frontend-e2e failed once; retrying"
-          echo "retried=true" >> "$GITHUB_OUTPUT"
-          echo "frontend-e2e failed its first attempt and was retried." >> "$GITHUB_STEP_SUMMARY"
-          if [ -d .artifacts/browser ]; then mv .artifacts/browser .artifacts/browser-first-attempt; fi
-          python scripts/task.py frontend-e2e
-      - name: Save the first attempt of a retried run
-        if: always() && steps.attempt.outputs.retried == 'true'
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: frontend-e2e-first-attempt
-          path: .artifacts/browser-first-attempt/
-          include-hidden-files: true
-          if-no-files-found: ignore
-          retention-days: 7
-      - name: Save browser failure diagnostics
-        if: always() && (failure() || cancelled())
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: frontend-e2e-failure-diagnostics
-          path: .artifacts/browser/
-          include-hidden-files: true
-          if-no-files-found: ignore
-          retention-days: 7
-
-  frontend-pwa:
-    needs: changes
-    if: ${{ !cancelled() && !github.event.pull_request.draft && needs.changes.outputs.docs_only != 'true' }}
-    runs-on: ubuntu-24.04
-    timeout-minutes: 12
-    container:
-      image: mcr.microsoft.com/playwright:v1.63.0-noble
-      options: --ipc=host
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: ./.github/actions/browser-setup
-      - name: Run PWA upgrade and offline flow
-        id: attempt
-        run: |
-          python scripts/task.py frontend-pwa && exit 0
-          echo "::warning::frontend-pwa failed once; retrying"
-          echo "retried=true" >> "$GITHUB_OUTPUT"
-          echo "frontend-pwa failed its first attempt and was retried." >> "$GITHUB_STEP_SUMMARY"
-          if [ -d .artifacts/browser ]; then mv .artifacts/browser .artifacts/browser-first-attempt; fi
-          python scripts/task.py frontend-pwa
-      - name: Save the first attempt of a retried run
-        if: always() && steps.attempt.outputs.retried == 'true'
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: frontend-pwa-first-attempt
-          path: .artifacts/browser-first-attempt/
-          include-hidden-files: true
-          if-no-files-found: ignore
-          retention-days: 7
+      # Upload synthetic diagnostics before the longer browser suites so GitHub's artifact
+      # store settles while layout/e2e run; the local copy is deleted immediately so only
+      # what GitHub stored and returned is verified at the end.
       - name: Exercise synthetic failure capture
+        if: needs.verify.outputs.browser_scope != 'e2e_only'
         run: python scripts/task.py diagnostics-generate
       - name: Upload synthetic diagnostics for roundtrip verification
+        if: needs.verify.outputs.browser_scope != 'e2e_only'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: browser-diagnostics-roundtrip
@@ -207,35 +204,92 @@ jobs:
           include-hidden-files: true
           if-no-files-found: error
           retention-days: 7
-      # SPEC-158: the roundtrip runs in this job (one job fewer to bill); the local copy is
-      # deleted first, so only what GitHub stored and returned is verified.
       - name: Delete the local copy of the synthetic diagnostics
+        if: needs.verify.outputs.browser_scope != 'e2e_only'
         run: rm -rf .artifacts/browser/roundtrip
-      # Right after the upload GitHub may still answer "No artifacts found for ID" (main's
-      # first run did); one retry after a pause, and the second download must succeed.
+      - name: Run layout matrix
+        id: layout
+        if: needs.verify.outputs.browser_scope != 'e2e_only'
+        run: |
+          python scripts/task.py frontend-layout && exit 0
+          echo "::warning::frontend-layout failed once; retrying"
+          echo "retried=true" >> "$GITHUB_OUTPUT"
+          echo "frontend-layout failed its first attempt and was retried." >> "$GITHUB_STEP_SUMMARY"
+          if [ -d .artifacts/browser ]; then mv .artifacts/browser .artifacts/browser-layout-first-attempt; fi
+          python scripts/task.py frontend-layout
+      - name: Save the first attempt of a retried layout run
+        if: always() && steps.layout.outputs.retried == 'true'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: frontend-layout-first-attempt
+          path: .artifacts/browser-layout-first-attempt/
+          include-hidden-files: true
+          if-no-files-found: ignore
+          retention-days: 7
+      - name: Run browser CRUD flow
+        id: e2e
+        run: |
+          python scripts/task.py frontend-e2e && exit 0
+          echo "::warning::frontend-e2e failed once; retrying"
+          echo "retried=true" >> "$GITHUB_OUTPUT"
+          echo "frontend-e2e failed its first attempt and was retried." >> "$GITHUB_STEP_SUMMARY"
+          if [ -d .artifacts/browser ]; then mv .artifacts/browser .artifacts/browser-e2e-first-attempt; fi
+          python scripts/task.py frontend-e2e
+      - name: Save the first attempt of a retried E2E run
+        if: always() && steps.e2e.outputs.retried == 'true'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: frontend-e2e-first-attempt
+          path: .artifacts/browser-e2e-first-attempt/
+          include-hidden-files: true
+          if-no-files-found: ignore
+          retention-days: 7
+      - name: Run PWA upgrade and offline flow
+        id: pwa
+        if: needs.verify.outputs.browser_scope != 'e2e_only'
+        run: |
+          python scripts/task.py frontend-pwa && exit 0
+          echo "::warning::frontend-pwa failed once; retrying"
+          echo "retried=true" >> "$GITHUB_OUTPUT"
+          echo "frontend-pwa failed its first attempt and was retried." >> "$GITHUB_STEP_SUMMARY"
+          if [ -d .artifacts/browser ]; then mv .artifacts/browser .artifacts/browser-pwa-first-attempt; fi
+          python scripts/task.py frontend-pwa
+      - name: Save the first attempt of a retried PWA run
+        if: always() && steps.pwa.outputs.retried == 'true'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: frontend-pwa-first-attempt
+          path: .artifacts/browser-pwa-first-attempt/
+          include-hidden-files: true
+          if-no-files-found: ignore
+          retention-days: 7
+      # Right after an upload GitHub may still answer "No artifacts found for ID"; one retry
+      # after a pause remains as a safety net even though earlier suites gave it minutes.
       - name: Download synthetic diagnostics
         id: download
+        if: needs.verify.outputs.browser_scope != 'e2e_only'
         continue-on-error: true
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: browser-diagnostics-roundtrip
           path: .artifacts/browser/roundtrip/
       - name: Wait before downloading the synthetic diagnostics again
-        if: steps.download.outcome == 'failure'
+        if: needs.verify.outputs.browser_scope != 'e2e_only' && steps.download.outcome == 'failure'
         run: sleep 20
       - name: Download synthetic diagnostics again
-        if: steps.download.outcome == 'failure'
+        if: needs.verify.outputs.browser_scope != 'e2e_only' && steps.download.outcome == 'failure'
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: browser-diagnostics-roundtrip
           path: .artifacts/browser/roundtrip/
       - name: Verify downloaded trace, screenshot and error contents
+        if: needs.verify.outputs.browser_scope != 'e2e_only'
         run: python scripts/task.py diagnostics-verify
       - name: Save browser failure diagnostics
         if: always() && (failure() || cancelled())
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: frontend-pwa-failure-diagnostics
+          name: frontend-browser-failure-diagnostics
           path: .artifacts/browser/
           include-hidden-files: true
           if-no-files-found: ignore
@@ -243,18 +297,20 @@ jobs:
 
   # With rollback, the only jobs that receive FLY_API_TOKEN. They install and run no
   # project packages: they only drive flyctl against the app named in fly.toml.
-  # SPEC-148: they run in the production environment, which only main may use. The token
-  # is still a repository secret; as an environment secret a branch could not read it.
-  # SPEC-158: every test job must have passed, so a documentation-only push (browser jobs
-  # skipped) does not deploy. A skipped `changes` job (manual runs) would skip deploy under
-  # the implicit success(), so the condition is explicit.
+  # SPEC-148: they run in the production environment, which only main may use.
+  # SPEC-159: deploys only when verify passed, changed files affect production, and
+  # frontend-browser either passed or was legitimately skipped (exact tree already verified
+  # or non-browser change).
   deploy:
     if: >-
       ${{ !cancelled() && github.ref == 'refs/heads/main'
       && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
-      && !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled')
-      && !contains(needs.*.result, 'skipped') }}
-    needs: [verify, frontend-layout, frontend-e2e, frontend-pwa]
+      && needs.verify.result == 'success'
+      && needs.verify.outputs.deploy_needed == 'true'
+      && (needs.frontend-browser.result == 'success'
+      || (needs.frontend-browser.result == 'skipped'
+      && (needs.verify.outputs.tree_verified == 'true' || needs.verify.outputs.browser_scope == 'none'))) }}
+    needs: [verify, frontend-browser]
     runs-on: ubuntu-latest
     environment:
       name: production
@@ -265,6 +321,7 @@ jobs:
     outputs:
       previous_image: ${{ steps.previous.outputs.image }}
       previous_schema: ${{ steps.previous.outputs.schema }}
+      needs_release: ${{ steps.previous.outputs.needs_release }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -278,25 +335,42 @@ jobs:
             echo "::error::Secret FLY_API_TOKEN is not set (README: 一次性設定：production environment 與 FLY_API_TOKEN)"
             exit 1
           fi
-      - name: Wake the production machine
-        # auto_stop_machines may have stopped it; any request starts it again.
-        run: |
-          for attempt in $(seq 1 12); do
-            if curl -fsS -m 10 -o /dev/null "https://$FLY_APP.fly.dev/health/ready"; then exit 0; fi
-            sleep 5
-          done
-          echo "::warning::/health/ready did not answer; the snapshot step will still try SSH"
-      - name: Record the running release for a rollback
-        # SPEC-144: the image every machine runs now and the schema it serves; empty when unknown.
+      - name: Wake production, record running release and check version tag
+        # SPEC-144/159: wake the auto-stopped machine once, capture its schema from the same
+        # /health/ready response, record the running image for rollback, and check whether
+        # package.json introduces an untagged version so unchanged pushes skip `release`.
         id: previous
         env:
           FLY_API_TOKEN: ${{ secrets.FLY_API_TOKEN }}
+          GH_TOKEN: ${{ github.token }}
         run: |
+          ready_json=""
+          for attempt in $(seq 1 12); do
+            if ready_json=$(curl -fsS -m 10 "https://$FLY_APP.fly.dev/health/ready"); then break; fi
+            ready_json=""
+            sleep 5
+          done
+          if [ -z "$ready_json" ]; then
+            echo "::warning::/health/ready did not answer; the snapshot step will still try SSH"
+          fi
           image=$(flyctl machine list -a "$FLY_APP" --json | jq -r '[.[].config.image] | unique | if length == 1 then .[0] else "" end' || true)
-          schema=$(curl -fsS -m 10 "https://$FLY_APP.fly.dev/health/ready" | jq -r '.schema_version // ""' || true)
+          schema=$(printf '%s' "$ready_json" | jq -r '.schema_version // ""' 2>/dev/null || true)
           echo "image=$image" >> "$GITHUB_OUTPUT"
           echo "schema=$schema" >> "$GITHUB_OUTPUT"
           echo "Running before this deploy: ${image:-unknown image}, schema ${schema:-unknown}"
+          version=$(jq -r '.version' package.json)
+          assets=$(jq -r '.version' frontend/assets.json)
+          if [ "$version" != "$assets" ]; then
+            echo "::error::package.json $version and frontend/assets.json $assets disagree"
+            exit 1
+          fi
+          if gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/v$version" >/dev/null 2>&1; then
+            echo "needs_release=false" >> "$GITHUB_OUTPUT"
+            echo "v$version is already released; release job will be skipped."
+          else
+            echo "needs_release=true" >> "$GITHUB_OUTPUT"
+            echo "v$version is new; release job will tag and publish after release-check."
+          fi
       - name: Snapshot the production database on its volume
         # A verified on-volume copy before every deploy; a failed snapshot stops the deploy.
         env:
@@ -313,7 +387,6 @@ jobs:
   # Anonymous, read-only checks of the live site against this commit; no secrets.
   release-check:
     needs: deploy
-    # Explicit: the skipped `changes` job of a push to main would otherwise skip it too.
     if: ${{ !cancelled() && needs.deploy.result == 'success' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 10
@@ -325,6 +398,8 @@ jobs:
         with:
           persist-credentials: false
       - uses: ./.github/actions/browser-setup
+        with:
+          install-python-deps: "false"
       - name: Check the deployed release
         id: attempt
         run: |
@@ -372,10 +447,10 @@ jobs:
           echo "release-check failed; production was rolled back to \`$PREVIOUS_IMAGE\`." >> "$GITHUB_STEP_SUMMARY"
 
   # The only job that can write to the repository: it tags a new version once the
-  # live site passed its release check. A push without a version bump only deploys.
+  # live site passed its release check. Unchanged versions skip this job completely.
   release:
-    needs: release-check
-    if: ${{ !cancelled() && needs.release-check.result == 'success' }}
+    needs: [deploy, release-check]
+    if: ${{ !cancelled() && needs.release-check.result == 'success' && needs.deploy.outputs.needs_release == 'true' }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:

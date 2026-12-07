@@ -27,3 +27,6 @@ warn_unused_ignores = true
 
 [tool.pytest.ini_options]
 testpaths = ["unit_tests"]
+markers = [
+    "default_bcrypt_rounds: run with production bcrypt work factor instead of fast test rounds",
+]

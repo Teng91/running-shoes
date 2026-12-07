@@ -29,9 +29,7 @@
         "do_not_enforce_on_create": false,
         "required_status_checks": [
           { "context": "verify", "integration_id": 15368 },
-          { "context": "frontend-layout", "integration_id": 15368 },
-          { "context": "frontend-e2e", "integration_id": 15368 },
-          { "context": "frontend-pwa", "integration_id": 15368 }
+          { "context": "frontend-browser", "integration_id": 15368 }
         ]
       }
     }
