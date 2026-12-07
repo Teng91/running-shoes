@@ -329,6 +329,12 @@ function renderYearOverYearChart() {
 
 // ====== Year in review ======
 let yearReviewRequestId = 0;
+// SPEC-161: the next account never sees this account's year in review while its own loads.
+registerFeatureReset('year-review', () => {
+  yearReviewRequestId++;
+  document.getElementById('year-review').replaceChildren();
+  document.getElementById('year-review-title').textContent = '年度回顧';
+});
 
 async function renderYearReview() {
   if (document.querySelector('.tab-panel.active')?.dataset.panel !== 'monthly') return;

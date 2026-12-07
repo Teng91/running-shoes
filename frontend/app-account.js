@@ -365,6 +365,16 @@ async function handleResetPassword() {
 }
 
 let emailRequestId = 0;
+// SPEC-161: a typed address, a code and the statuses (which can name the address) belong to this
+// account; the next account's settings start empty and ask the server for its own email.
+registerFeatureReset('account-settings', () => {
+  emailRequestId++;
+  for (const id of ['email-address', 'email-code']) document.getElementById(id).value = '';
+  for (const id of ['email-status', 'email-current', 'password-status', 'logout-all-status', 'delete-account-status', 'timezone-status']) {
+    document.getElementById(id).textContent = '';
+  }
+  document.getElementById('email-remove').hidden = true;
+});
 
 async function renderEmailSection() {
   const section = document.getElementById('email-section');
