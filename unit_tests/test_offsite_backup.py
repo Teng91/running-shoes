@@ -20,7 +20,7 @@ def remote_fixture(tmp_path, monkeypatch, failure=None):
     monkeypatch.setattr(offsite_backup.shutil, "which", lambda name: "/usr/bin/flyctl")
 
     def command(arguments, *, stage, partial=None):
-        calls.append((arguments, stage))
+        calls.append((arguments, stage, partial))
         if failure == stage:
             raise RuntimeError("simulated CLI failure")
         if stage == "snapshot":
@@ -53,7 +53,10 @@ def test_offsite_pull_publishes_only_verified_restore_drilled_private_copy(tmp_p
     assert "PrivateExampleUser" not in json.dumps(manifest)
     assert "not-a-real-hash" not in json.dumps(manifest)
     assert len(calls) == 3
-    assert all("--machine" in arguments for arguments, _ in calls)
+    assert all("--machine" in arguments for arguments, _, _ in calls)
+    # SPEC-164: each download clears its own target before every attempt; the snapshot call has none.
+    targets = [Path(arguments[5]) if stage == "download" else None for arguments, stage, _ in calls]
+    assert [partial for _, _, partial in calls] == targets
     assert not list(output.glob(".offsite-staging-*"))
     if os.name != "nt":
         assert result.stat().st_mode & 0o777 == 0o700

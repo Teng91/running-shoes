@@ -266,10 +266,19 @@ def test_backend_modules_have_no_import_cycle_even_for_type_checking():
 
 def test_pure_race_rules_and_import_patches_need_no_service():
     """SPEC-163: the same-day goal rule is a pure module, so the import patches depend on no service."""
-    import ast
+    assert check_architecture.pure_module_violations() == []
 
-    for relative in ("backend/race_result_rules.py", "backend/services/account_import_changes.py"):
-        tree = ast.parse((check_architecture.ROOT / relative).read_text(encoding="utf-8"))
-        modules = {node.module for node in ast.walk(tree) if isinstance(node, ast.ImportFrom) and node.module}
-        modules |= {alias.name for node in ast.walk(tree) if isinstance(node, ast.Import) for alias in node.names}
-        assert not [name for name in modules if name.startswith(("backend.services", "sqlalchemy", "fastapi"))], relative
+
+def test_pure_rules_are_checked_transitively_and_patches_by_their_own_imports(tmp_path, monkeypatch):
+    """SPEC-164: a helper reaching a service breaks the pure rule; a relative service import breaks the patches."""
+    monkeypatch.setattr(check_architecture, "ROOT", tmp_path)
+    services = tmp_path / "backend" / "services"
+    services.mkdir(parents=True)
+    (tmp_path / "backend" / "helper.py").write_text("from backend.services import retention\n", encoding="utf-8")
+    (tmp_path / "backend" / "race_result_rules.py").write_text("from backend import helper\n", encoding="utf-8")
+    (services / "account_import_changes.py").write_text(
+        "from .race_results import goal_edit_patch\n", encoding="utf-8")
+    assert check_architecture.pure_module_violations() == [
+        "backend/race_result_rules.py -> backend.helper -> backend.services",
+        "backend/services/account_import_changes.py imports backend.services.race_results",
+    ]

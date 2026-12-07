@@ -4,6 +4,12 @@
 每版的摘要見 [CHANGELOG.md](../CHANGELOG.md)；目前的功能與操作方式以 [README](../README.md) 為準。
 這裡保留當時的文字，後續版本可能已調整其中的行為。
 
+### 備份下載測試、純模組檢查、函式複雜度與文件更正（SPEC-164，v5.6.7）
+
+- `scripts/check_architecture.pure_module_violations()`：`race_result_rules.py` 追到間接依賴都不碰 `backend.services`、FastAPI 或 Starlette；`race_result_rules.py` 與 `services/account_import_changes.py` 自己的 import（含相對 import）不含 service、SQLAlchemy、FastAPI 或 Starlette。`account_import_changes` 只看自己的 import，因為 `backup_contract` 從 `services.retention` 取上限常數（v5.6.6 說它「不再依賴任何 service」指的是直接依賴）。
+- `account_import_changes.build_changes` 依序呼叫 `_goal_changes`、`_race_changes`、`_report_changes`；`race_goals.save_race_goal` 拆出 `_goal_values`、`_expected_version`、`_upsert_goal`，衝突訊息共用 `UPDATED_GOAL`。行為與錯誤訊息不變。
+- 回滾：直接部署前一版 image；schema 16、備份 v7 與 API 不變。
+
 ### 異地備份下載重試、比賽規則純模組與文件補齊（SPEC-163，v5.6.6）
 
 - `scripts/offsite_backup._fly_command` 的 `partial` 參數：下載每次嘗試前先刪掉前一次留下的本機檔案；快照指令不受影響，錯誤訊息仍不轉述遠端輸出。

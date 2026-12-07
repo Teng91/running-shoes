@@ -63,7 +63,7 @@ flowchart BT
 | API contract | method/path snapshot | endpoint 被意外新增、刪除或改名 |
 | Runtime module boundary | architecture check + frontend asset/order regressions | router/service 或 plain-script dependency 再次混合 |
 | 備份可恢復性 | backup/restore tests | checksum、integrity、retention、安全快照、殘留 WAL 還原或 busy 鎖失效 |
-| 異地備份與隔離演練 | mocked Fly CLI + temporary SQLite（SPEC-014） | 半份備份被發布、checksum 缺失／錯誤、schema／資料遺失、輸出落在 Git 或洩漏遠端內容 |
+| 異地備份與隔離演練 | mocked Fly CLI + temporary SQLite（SPEC-014） | 半份備份被發布、checksum 缺失／錯誤、schema／資料遺失、輸出落在 Git 或洩漏遠端內容、剛喚醒的機器沒有重試、下載中途斷線後重試卡在殘檔（SPEC-160、SPEC-163、SPEC-164） |
 | 真正 PWA 升級 | `frontend-pwa` local HTTP fixture / Chromium + WebKit | 舊 worker 線上遷移失敗、新版 HTTP／MIME 失敗污染舊 HTML、離線無法載入已安裝 shell、刪除其他 cache 或快取 API |
 | Coverage floor | branch coverage ≥ 92% | 測試保護範圍明顯退化 |
 | SPEC-017 統計唯一來源 | `test_statistics_consistency.py` + Node + Chromium/WebKit SPEC-017 | 50 日誌＋100 手動變成 120%、清單／分析／匯出成本不一致或支出跨時區偏月 |
@@ -301,6 +301,10 @@ SPEC-032：合成資料驗證歷史筆數上限（v4.7.3 起 10,000／10,001）�
 ## SPEC-116 排程 workflow 每天續命
 
 [規格與具名案例](specs/116-keep-scheduled-workflows-enabled.md) 以文字解析 `offsite-backup.yml`：續命 job 不依賴備份 job、只有它有 `actions: write`、只用 `GITHUB_TOKEN` 不用 secret、失敗只發警告，且 repo 裡每個有 `schedule` 的 workflow 都在它的重新啟用清單中。SPEC-158 移除續命 job 後，同一 AC 改由確認私人 repo 不再需要它的測試覆蓋。
+
+## SPEC-164 備份下載測試、純模組檢查、函式複雜度與文件更正
+
+[規格與具名案例](specs/164-review-followups.md) 讓備份主流程測試的 Fly 替身記錄 `partial`，比對兩次下載都傳入自己的本機目標、快照指令沒有（拿掉 `pull_backup` 的 `partial=local` 時失敗）。純模組規則改由 `architecture-check` 的 `pure_module_violations()` 執行：目前的程式沒有違規；在暫存目錄裡，純規則透過另一個模組碰到 service、還原欄位修改以相對 import 引用 service，兩者都會被列出。`build_changes` 與 `save_race_goal` 拆成步驟函式後，舊表單不能復活已刪除目標、還原時同一天的目標修改帶到比賽等既有測試照常通過。
 
 ## SPEC-163 異地備份下載重試、比賽規則純模組與文件補齊
 
