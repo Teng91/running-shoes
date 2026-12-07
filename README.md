@@ -56,7 +56,7 @@ Python 3.13 · FastAPI · SQLAlchemy · SQLite · 原生 JavaScript（不需要�
 | 項目 | 數量 |
 | --- | --- |
 | 正式版本 | 2026-06 開始，目前 v5.6；每個版本都有 tag 與 GitHub Release |
-| 自動化測試 | Python 931 項、前端 Node 回歸 303 項、26 組版面設定（WebKit／Chromium × 亮色 10 種、暗色 3 種尺寸）、真實 CRUD E2E 與 PWA 升級／離線測試 |
+| 自動化測試 | Python 932 項、前端 Node 回歸 303 項、26 組版面設定（WebKit／Chromium × 亮色 10 種、暗色 3 種尺寸）、真實 CRUD E2E 與 PWA 升級／離線測試 |
 | 功能規格 | 163 份 SPEC，每份含 Goals、帳號隔離、migration／rollback 與 AC 追蹤 |
 | API | 74 個端點，與 `unit_tests/api_contract.json` 及下方 API 表自動比對 |
 | 資料庫 | SQLite schema 16，每一版都有守衛的回滾腳本 |
@@ -200,7 +200,7 @@ flowchart LR
 
 ## 品質：測試與規格
 
-- **Python 931 項**：API、交易與並行、migration 與回滾、備份往返、帳號隔離、Agent 規劃與工具（外部 LLM 與搜尋一律 mock），一律使用暫存或記憶體資料庫，不碰正式 `shoes.db`。
+- **Python 932 項**：API、交易與並行、migration 與回滾、備份往返、帳號隔離、Agent 規劃與工具（外部 LLM 與搜尋一律 mock），一律使用暫存或記憶體資料庫，不碰正式 `shoes.db`。
 - **前端 Node 回歸 303 項**：以 `vm` 載入實際前端程式，驗證狀態、競態、草稿、串流與圖表資料。
 - **瀏覽器**：Playwright 在 WebKit 與 Chromium 跑 26 組版面設定（含幾何對齊與無溢出）、真實 FastAPI＋暫存 SQLite 的 CRUD E2E、Service Worker 升級與離線；失敗時保存截圖與 trace。
 - **修 bug 先寫重現測試**：例如 v4.17.0 的 CI 抓到新圖表檔案重複宣告全域常數，修正時同時加上掃描所有 script 的測試。
@@ -996,7 +996,7 @@ Playwright／Chromium／WebKit 齊全時，也會執行版面測試。
 避免每次停止都重跑。Hook 不會呼叫其他模型、外部 API，或傳送提示、diff、原始碼與測試輸出。
 GitHub Actions 會在 pull request 執行 `verify`，並以三個可獨立重跑的 browser jobs 執行完整版面矩陣、真實 CRUD E2E 與 PWA 升級／離線測試；push 到 main 時再依序快照、部署、檢查並發版（見「日常開發流程、自動部署與發版」）；Dependabot 每月以單一 PR 合併 GitHub Actions 更新；Python 只接收安全性更新 PR，例行升級依下方 `uv pip compile --universal` 步驟手動重編鎖定檔（Dependabot 產生的鎖定檔會遺失 Windows 條件）。
 
-本次驗證基線為 Python **931 passed**、前端回歸測試 **303 passed**；測試數量會隨功能與修正持續增加，實際結果以 `python3 scripts/task.py verify` 與 CI 當次輸出為準。
+本次驗證基線為 Python **932 passed**、前端回歸測試 **303 passed**；測試數量會隨功能與修正持續增加，實際結果以 `python3 scripts/task.py verify` 與 CI 當次輸出為準。
 版面檢查涵蓋 WebKit／Chromium、亮色模式的 10 組直橫向尺寸與暗色模式的 3 組（320、768、1440 寬；暗色只換顏色、不改版面），共 26 組設定，檢查四個功能分頁與月報、三個認證表單、圖表、全部彈窗、行內編輯、停用／錯誤及空資料狀態。
 
 主要表單、工具列與彈窗操作統一為 44px 控制項；桌面表格內的緊湊操作為 36px，手機至少 44px。
@@ -1310,7 +1310,7 @@ Machine 若已停止，先用 `fly machine start <id> -a running-shoes` 啟動�
 
 ### 每日加密異地備份（SPEC-078）
 
-`.github/workflows/offsite-backup.yml` 排定每天 03:30（台北時間）自動執行，也可以在 Actions 頁手動觸發。GitHub 的排程不保證準時，實際開始時間常晚好幾個小時（最近幾次在早上 9～10 點）：
+`.github/workflows/offsite-backup.yml` 排定每天 03:30（台北時間）自動執行，也可以在 Actions 頁手動觸發。GitHub 的排程不保證準時，實際開始時間常晚好幾個小時：
 
 1. 用 `offsite_backup.py` 從 Fly 下載一致快照到 GitHub runner 的暫存目錄，驗證 checksum、完整性並做隔離還原演練。每次 Fly CLI 呼叫最多試 3 次（間隔 10、30 秒），剛喚醒的機器偶爾 SSH 失敗也接得上；下載中途斷線時，重試前先刪掉留下的半個檔案。
 2. 把 `.db`、`.sha256`、`manifest.json` 打包並確認三個檔案都在，再用 [age](https://age-encryption.org) 以公鑰 `BACKUP_AGE_RECIPIENT` 加密；明文不論成功或失敗都會刪除，輸出不是 age 格式就不上傳（SPEC-148）。

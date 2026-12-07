@@ -282,3 +282,14 @@ def test_pure_rules_are_checked_transitively_and_patches_by_their_own_imports(tm
         "backend/race_result_rules.py -> backend.helper -> backend.services",
         "backend/services/account_import_changes.py imports backend.services.race_results",
     ]
+
+
+def test_a_renamed_pure_module_is_named_instead_of_crashing(tmp_path, monkeypatch):
+    """SPEC-164: a module on the purity list that no longer exists says so; the check does not crash."""
+    monkeypatch.setattr(check_architecture, "ROOT", tmp_path)
+    services = tmp_path / "backend" / "services"
+    services.mkdir(parents=True)
+    (services / "account_import_changes.py").write_text("from backend import models\n", encoding="utf-8")
+    assert check_architecture.pure_module_violations() == [
+        "backend/race_result_rules.py no longer exists; update PURE_RULE_MODULES/QUERY_FREE_MODULES",
+    ]

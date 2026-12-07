@@ -58,7 +58,7 @@ flowchart BT
 | 月報時區一致性 | Python UTC serializer / GET / history + browser local formatting | SQLite 無時區值誤作本地時間，讀取與完成時間相差 8 小時 |
 | Strava worker 隔離 | `test_strava_worker_keeps_event_loop_responsive` + 原 transaction tests | parse/service 在 event loop 執行、worker 停頓時 loop 也停頓，或交易／隔離回歸 |
 | 前端責任拆分 | Node single-responsibility / HTML / SW order + 全分頁 browser matrix | 匯出、目標或圖表函式漏載，或功能重新混合 |
-| 模組依賴方向 | `architecture-check` | circular dependency 或重複 API route |
+| 模組依賴方向 | `architecture-check` | circular dependency、重複 API route，或純規則／還原欄位修改碰到 service、SQLAlchemy、FastAPI（SPEC-164） |
 | App composition 隔離 | app factory tests | lifespan 誤用正式 database globals 或設定漂移 |
 | API contract | method/path snapshot | endpoint 被意外新增、刪除或改名 |
 | Runtime module boundary | architecture check + frontend asset/order regressions | router/service 或 plain-script dependency 再次混合 |

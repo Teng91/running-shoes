@@ -103,6 +103,11 @@ def forbidden_dependency_chain(start: Path, forbidden: tuple[str, ...]) -> list[
 
 def pure_module_violations() -> list[str]:
     """Pure rules reach no service even transitively; query-free modules import none themselves."""
+    missing = [relative for relative in dict.fromkeys((*PURE_RULE_MODULES, *QUERY_FREE_MODULES))
+               if not (ROOT / relative).is_file()]
+    if missing:
+        # A renamed or removed module names itself instead of failing with a FileNotFoundError traceback.
+        return [f"{relative} no longer exists; update PURE_RULE_MODULES/QUERY_FREE_MODULES" for relative in missing]
     offenders = []
     for relative in PURE_RULE_MODULES:
         chain = forbidden_dependency_chain(ROOT / relative, ("backend.services", "fastapi", "starlette"))
