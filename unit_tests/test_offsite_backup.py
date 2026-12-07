@@ -19,7 +19,7 @@ def remote_fixture(tmp_path, monkeypatch, failure=None):
     calls = []
     monkeypatch.setattr(offsite_backup.shutil, "which", lambda name: "/usr/bin/flyctl")
 
-    def command(arguments, *, stage):
+    def command(arguments, *, stage, partial=None):
         calls.append((arguments, stage))
         if failure == stage:
             raise RuntimeError("simulated CLI failure")
@@ -123,6 +123,28 @@ def test_a_waking_machine_is_retried_and_each_failure_is_named(monkeypatch):
     monkeypatch.setattr(offsite_backup.subprocess, "run", lambda *args, **kwargs: (_ for _ in ()).throw(OSError("x")))
     with pytest.raises(RuntimeError, match=r"after 3 attempts \(could not start the Fly CLI \(OSError\)"):
         offsite_backup._fly_command(["flyctl"], stage="snapshot")
+
+
+def test_a_download_cut_off_midway_is_retried_from_a_clean_file(tmp_path, monkeypatch):
+    """SPEC-163: `flyctl ssh sftp get` refuses an existing local file, so a retry first removes the partial one."""
+    monkeypatch.setattr(offsite_backup.time, "sleep", lambda seconds: None)
+    local = tmp_path / "shoes.db"
+    attempts = []
+
+    def run(arguments, **kwargs):
+        attempts.append(local.exists())
+        if local.exists():
+            return subprocess.CompletedProcess(arguments, 1, "", "file exists")
+        if len(attempts) == 1:
+            local.write_bytes(b"half")  # the connection drops midway
+            return subprocess.CompletedProcess(arguments, 1, "", "")
+        local.write_bytes(b"whole snapshot")
+        return subprocess.CompletedProcess(arguments, 0, "downloaded", "")
+
+    monkeypatch.setattr(offsite_backup.subprocess, "run", run)
+    assert offsite_backup._fly_command(["flyctl"], stage="download", partial=local) == "downloaded"
+    assert attempts == [False, False], "the second attempt starts without the partial file"
+    assert local.read_bytes() == b"whole snapshot"
 
 
 def test_drill_restores_all_rows_and_schema_only_in_temporary_directory(tmp_path):

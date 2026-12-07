@@ -4,6 +4,13 @@
 每版的摘要見 [CHANGELOG.md](../CHANGELOG.md)；目前的功能與操作方式以 [README](../README.md) 為準。
 這裡保留當時的文字，後續版本可能已調整其中的行為。
 
+### 異地備份下載重試、比賽規則純模組與文件補齊（SPEC-163，v5.6.6）
+
+- `scripts/offsite_backup._fly_command` 的 `partial` 參數：下載每次嘗試前先刪掉前一次留下的本機檔案；快照指令不受影響，錯誤訊息仍不轉述遠端輸出。
+- `goal_edit_patch` 移到新的 `backend/race_result_rules.py`（只依賴 `models` 與 `run_metrics`），`services/race_results` 與 `services/account_import_changes` 從這裡 import；`account_import_changes` 不再依賴任何 service。
+- 文件：架構文件、測試策略、CHANGELOG、版本說明與 README 補上 v5.6.3 以來沒寫到的部分。
+- 回滾：直接部署前一版 image；schema 16、備份 v7 與 API 不變。
+
 ### 還原時比賽紀錄跟著同一天的目標更新、舊表單不再復活已刪除的目標（SPEC-162，v5.6.5）
 
 - `services/race_results.goal_edit_patch` 是同一天修改目標時寫進那天比賽的欄位規則，`follow_goal_edit` 與更新模式還原共用；`account_import_changes.build_changes` 在備份沒有那天的比賽時把這筆修改放進 `changes.race_results`，預覽的 `updated_race_results` 與 `policy` 隨之更新。
@@ -26,6 +33,14 @@
 - 前端：還原預覽遇到 429 時重試；新的 feature reset 清掉帳號相關表單與狀態；`resumeCalendarDay` 失效 9 個依今天計算的資源；同步租約在 session 結束時歸還；開機保險絲改看 `hidden`（shell 的 inline script hash 隨之更新）。
 - 移除 `scripts/smoke_test.py`；`check_architecture` 的 router 寫入檢查改為掃描全部 router。
 - 回滾：直接部署前一版 image；schema 16、備份 v7 與 API 不變。
+
+### CI 測試加速與合併 job（SPEC-159，v5.6.3）
+
+- `unit_tests/conftest.py` 的 `fast_bcrypt_in_tests` 讓一般測試用 4 rounds bcrypt；`test_password_hash_and_verify` 以 `default_bcrypt_rounds` 標記確認正式預設仍是 `$2b$12$`。
+- `verify` 內建檔案分類，輸出 `browser_scope`（`none`／`e2e_only`／`all`）與 `deploy_needed`，取代獨立的 `changes` job；任何錯誤或截斷都回到全測與部署。
+- `frontend-layout`、`frontend-e2e`、`frontend-pwa` 與診斷往返合併為一個 `frontend-browser` job，共用一個 Playwright 容器，各自保留一次重跑與第一次失敗的診斷；`browser-setup` 只裝 `requirements.txt` 並快取 pip／npm，`release-check` 跳過 pip。
+- `main` 的 push 以精確 Git `tree.sha` 比對近期成功的 PR run，必要步驟都通過才跳過重複測試；`deploy` 一次 `/health/ready` 取得 schema，並檢查版號是否已有 tag，沒有新版號時跳過 `release`。`.github/rulesets/main.json` 的必要檢查改為 `verify` 與 `frontend-browser`。
+- 回滾：revert workflow 與測試設定；正式映像內容不變。
 
 ### 私人 repo 的 CI 分鐘數（SPEC-158，v5.6.3）
 

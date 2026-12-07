@@ -47,9 +47,16 @@ def _fly_attempt(arguments: list[str], stage: str) -> tuple[str | None, str]:
     return result.stdout, ""
 
 
-def _fly_command(arguments: list[str], *, stage: str) -> str:
+def _fly_command(arguments: list[str], *, stage: str, partial: Path | None = None) -> str:
+    """Run a Fly CLI call with retries; `partial` is a download target to clear before each attempt.
+
+    `flyctl ssh sftp get` refuses a local file that already exists, so a download cut off midway
+    would otherwise make every retry fail on its own leftover.
+    """
     reasons = []
     for delay in (*FLY_RETRY_DELAYS_SECONDS, None):
+        if partial is not None:
+            partial.unlink(missing_ok=True)
         output, reason = _fly_attempt(arguments, stage)
         if output is not None:
             return output
@@ -106,6 +113,7 @@ def pull_backup(app: str, output_dir: Path, *, machine: str | None = None) -> Pa
             _fly_command(
                 [executable, "ssh", "sftp", "get", remote_path + suffix, str(local), *flags],
                 stage="download",
+                partial=local,
             )
             local.chmod(0o600)
         sidecar = snapshot.with_suffix(".db.sha256")

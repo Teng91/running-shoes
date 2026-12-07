@@ -6,8 +6,8 @@ from typing import Any, Protocol
 
 from backend import models
 from backend.backup_contract import AccountBackup
+from backend.race_result_rules import goal_edit_patch
 from backend.run_metrics import counts_toward_training
-from backend.services.race_results import goal_edit_patch
 
 # A run after the import: (shoe key, date, km, activity type). A shoe key is ('existing', target ID)
 # or ('source', archive ID): new source shoe IDs occupy a separate namespace until execution allocates IDs.

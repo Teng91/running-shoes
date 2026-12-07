@@ -296,15 +296,35 @@ SPEC-032：合成資料驗證歷史筆數上限（v4.7.3 起 10,000／10,001）�
 
 ## SPEC-061 每次推送都跑 CI 與 main 保護
 
-[規格與具名案例](specs/061-ci-on-every-push-and-protected-main.md) 以文字解析 workflow：沒有 `paths-ignore`，只改文件也照跑（觸發條件在 SPEC-158 改為 main 的 push、pull request 與手動執行）；部署條件仍只有 main 的 push／手動執行；main 以外的 ref 由較新的執行取消舊的，main 不取消。ruleset 由 `.github/rulesets/main.json` 描述，Python 測試確認它要求 PR、必要檢查與 workflow 的 5 個測試 job 完全一致、禁止刪除與 force push，且沒有繞過名單。
+[規格與具名案例](specs/061-ci-on-every-push-and-protected-main.md) 以文字解析 workflow：沒有 `paths-ignore`，只改文件也照跑（觸發條件在 SPEC-158 改為 main 的 push、pull request 與手動執行）；部署條件仍只有 main 的 push／手動執行；main 以外的 ref 由較新的執行取消舊的，main 不取消。ruleset 由 `.github/rulesets/main.json` 描述，Python 測試確認它要求 PR、必要檢查與 workflow 的測試 job（SPEC-159 起為 `verify` 與 `frontend-browser`）完全一致、禁止刪除與 force push，且沒有繞過名單。
 
 ## SPEC-116 排程 workflow 每天續命
 
 [規格與具名案例](specs/116-keep-scheduled-workflows-enabled.md) 以文字解析 `offsite-backup.yml`：續命 job 不依賴備份 job、只有它有 `actions: write`、只用 `GITHUB_TOKEN` 不用 secret、失敗只發警告，且 repo 裡每個有 `schedule` 的 workflow 都在它的重新啟用清單中。SPEC-158 移除續命 job 後，同一 AC 改由確認私人 repo 不再需要它的測試覆蓋。
 
+## SPEC-163 異地備份下載重試、比賽規則純模組與文件補齊
+
+[規格與具名案例](specs/163-backup-retry-race-rules-and-docs.md) 以替身 `subprocess.run` 模擬 flyctl：第一次下載中途斷線留下半個檔案、本機檔案已存在時拒絕下載；修正後第二次嘗試開始前半個檔案已刪除，下載成功（修正前失敗）。以 AST 確認 `race_result_rules.py` 與 `services/account_import_changes.py` 不 import 任何 service、SQLAlchemy 或 FastAPI（搬移前失敗）；比賽紀錄與還原的既有測試照常通過。
+
+## SPEC-162 還原時比賽紀錄跟著同一天的目標更新，舊表單不再復活已刪除的目標
+
+[規格與具名案例](specs/162-race-goal-edge-fixes.md) 以服務層確認：更新模式還原同一天半馬目標的備份時，那天的全馬比賽紀錄變成半馬並保留時間，預覽算進一筆更新並說明規則；新距離下配速不合理的時間清除；備份帶有那天的比賽時以備份為準。以 API 確認目標在其他分頁刪除後，帶舊版本號的儲存回 409 且目標維持刪除，送版本 0 時照常新增。兩個測試在修正前的程式上都會失敗。
+
+## SPEC-161 換帳號清空分析頁與帳號設定，跨午夜的點擊不吃掉重新整理
+
+[規格與具名案例](specs/161-frontend-state-resets.md) 以 `vm` 執行各功能實際的 `registerFeatureReset` 敘述：登出後個人最佳、比賽卡片、課表、熱力圖、年度回顧與各圖說明清空，進行中的載入作廢；帳號設定的 email、驗證碼與六個狀態文字清空，「移除 email」隱藏；匯出對話框關閉、錯誤清除。跨午夜後先點擊或打開表單，下一次 focus 仍作廢依今天計算的資源並重畫一次。
+
+## SPEC-160 全面稽核的修正與清理
+
+[規格與具名案例](specs/160-audit-fixes-and-cleanup.md) 以 API、Node 與文字解析測試確認：同一天把目標改成別的距離時清除配速不合理的完賽時間，備份仍可匯出；還原預覽遇到 429 時，只要仍是目前的預覽就重試；舊版開機保險絲等畫面真的顯示才收起；異地備份的 Fly 呼叫會重試，逾時與結束碼分別寫出；新的帳號時區會移動跑步日期上限與沒改過的預設日期；被拒絕的 AI 聊天不扣額度；正確的驗證碼在計入嘗試的同一交易內刪除，只能用一次；客戶端中斷時關閉模型串流與 client；Strava 補時間與自動連結以既有紀錄自己的類型檢查配速；合併預覽不把健行算成新月份；session 在寫入租約時結束會歸還租約；stop hook 的版面檢查涵蓋所有前端來源，`architecture-check` 掃描全部 router。
+
+## SPEC-159 加速測試並合併 CI job
+
+[規格與具名案例](specs/159-ci-test-speed-and-consolidation.md) 以文字解析 `verify.yml` 與 `browser-setup`：檔案分類在 `verify` 內輸出 `browser_scope`（`none`／`e2e_only`／`all`）與 `deploy_needed`，以替身 `gh` 對文件、Python 測試、後端、前端／CI、空清單與手動執行各跑一次實際腳本，不再有獨立的 `changes` job。`main` 的 push 只有精確 `tree.sha` 與該範圍的必要步驟都已在 PR run 成功時才跳過測試；草稿、步驟不足、落後 `main` 與手動執行都照測。三個瀏覽器套件與診斷往返共用一個 `frontend-browser` 容器，各自保留一次重跑與第一次失敗的診斷；`browser-setup` 只裝 `requirements.txt`，`release-check` 跳過 pip。`deploy` 以一次 `/health/ready` 取得 schema，版號已有 tag 時 `release` 跳過。一般測試以 4 rounds bcrypt 加速，`test_password_hash_and_verify` 確認正式預設仍是 12 rounds。
+
 ## SPEC-158 私人 repo 的 CI 每個 commit 只測一次
 
-[規格與具名案例](specs/158-private-repo-ci-minutes.md) 以文字解析 `verify.yml`：觸發條件只有 main 的 push、pull request（含 ready for review）與手動執行，沒有排程；沒有測試 job 因為是 push 而跳過（私人 repo 的 ruleset 不生效，main 部署前要自己測過），`deploy` 需要 4 個測試 job 全部通過，`deploy`、`release-check` 與 `release` 明確寫出條件（GitHub 預設會跳過祖先被跳過的 job）。另一個測試確認有排程的 workflow 只剩異地備份、它只有 `backup` 一個 job，且沒有 workflow 授予 `actions: write` 或呼叫重新啟用 API。draft PR 不跑任何 job、按 ready for review 才跑；`changes` job 以替身 `gh` 對 PR 與 push 各執行一次實際的分類腳本，確認只改 Markdown／`docs/` 才判定為文件變更（`.github` 裡的 Markdown、改名前是程式碼的檔案與空清單都不算，push 的比較超過 300 個檔案也不算），瀏覽器 job 只依賴它，且它失敗時仍執行。diagnostics 往返併入 `frontend-pwa`：上傳後先刪除本機副本再下載驗證。`docs-check` 依每個主題自己的尺寸清單計算版面組數（26）。實際的跳過與部署由合併後 main 上的 GitHub Actions 驗證。
+[規格與具名案例](specs/158-private-repo-ci-minutes.md) 以文字解析 `verify.yml`：觸發條件只有 main 的 push、pull request（含 ready for review）與手動執行，沒有排程；沒有測試 job 因為是 push 而跳過（私人 repo 的 ruleset 不生效，main 部署前要自己測過），`deploy` 需要 4 個測試 job 全部通過，`deploy`、`release-check` 與 `release` 明確寫出條件（GitHub 預設會跳過祖先被跳過的 job）。另一個測試確認有排程的 workflow 只剩異地備份、它只有 `backup` 一個 job，且沒有 workflow 授予 `actions: write` 或呼叫重新啟用 API。draft PR 不跑任何 job、按 ready for review 才跑；`changes` job 以替身 `gh` 對 PR 與 push 各執行一次實際的分類腳本，確認只改 Markdown／`docs/` 才判定為文件變更（`.github` 裡的 Markdown、改名前是程式碼的檔案與空清單都不算，push 的比較超過 300 個檔案也不算），瀏覽器 job 只依賴它，且它失敗時仍執行。diagnostics 往返併入 `frontend-pwa`：上傳後先刪除本機副本再下載驗證。`docs-check` 依每個主題自己的尺寸清單計算版面組數（26）。實際的跳過與部署由合併後 main 上的 GitHub Actions 驗證。SPEC-159 起 `changes` 併入 `verify`、三個瀏覽器 job 合併為 `frontend-browser`，`deploy` 改為需要 `verify` 通過且 `frontend-browser` 通過或合法跳過（見上一節）。
 
 ## SPEC-157 比賽紀錄的審查修正
 
