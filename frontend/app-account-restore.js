@@ -5,7 +5,7 @@ async function initializeAccountRestoreFeature() {
   const { createAccountRestoreController } = await import('./runtime/account-restore-controller.mjs?v=' + encodeURIComponent(version));
   accountRestore = createAccountRestoreController({ session: { capture: captureAuthSession, current: isCurrentAuthSession },
     newKey: appApi.newOperationKey, transport: {
-      preview: (raw, mode, signal) => appApi.jsonRequest('/account-restore/preview?mode=' + encodeURIComponent(mode), { method: 'POST', headers: appApi.authHeaders(), body: raw, signal }),
+      preview: (raw, mode) => appApi.jsonRequest('/account-restore/preview?mode=' + encodeURIComponent(mode), { method: 'POST', headers: appApi.authHeaders(), body: raw }),
       apply: (token, operationId) => appApi.apiPost('/account-restore/apply', { token }, { idempotencyKey: operationId }),
       refresh: refreshAccountRestoreData,
       discard: token => appApi.apiDelete('/account-restore/preview/' + encodeURIComponent(token)),

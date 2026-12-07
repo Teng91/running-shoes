@@ -90,6 +90,8 @@ async function run() {
       // left room for one more sign-in only. Throttling has its own unit tests.
       AUTH_RATE_LIMIT_PER_MINUTE: '200',
       AUTH_GLOBAL_RATE_LIMIT_PER_MINUTE: '600',
+      // The same for the per-address /api/ budget (600 a minute): a fast machine reached it.
+      API_RATE_LIMIT_PER_MINUTE: '6000',
     },
     stdio: ['ignore', 'pipe', 'pipe'],
   });

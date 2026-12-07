@@ -524,14 +524,13 @@ test('SPEC-030 restore controller isolates windows and releases stale previews',
   assert.equal(controller.state.preview, null); assert.deepEqual(discarded, ['old']);
 });
 
-test('a newer restore preview aborts the one in flight and retries while the server is busy', async () => {
+test('a restore preview retries while an earlier preview still holds the server', async () => {
   const { createAccountRestoreController } = await import('../../frontend/runtime/account-restore-controller.mjs');
-  const session = {}, signals = [], waits = [];
+  const session = {}, waits = [];
   let busy = 2;
   const controller = createAccountRestoreController({ session: { capture: () => session, current: value => value === session },
     newKey: () => 'restore-key', wait: async ms => { waits.push(ms); }, busyRetryDelays: [1, 2, 3], transport: {
-      preview: (raw, mode, signal) => {
-        signals.push(signal);
+      preview: (raw, mode) => {
         if (mode === 'merge') return new Promise(() => {});
         if (busy-- > 0) return Promise.reject(Object.assign(new Error('busy'), { status: 429 }));
         return Promise.resolve({ token: 'update' });
@@ -540,7 +539,6 @@ test('a newer restore preview aborts the one in flight and retries while the ser
     } });
   const first = controller.beginPreview(); void controller.preview(first, '{}', 'merge');
   const second = controller.beginPreview(), read = controller.preview(second, '{}', 'update');
-  assert.equal(signals[0].aborted, true, 'switching mode or file aborts the earlier preview');
   assert.equal((await read).token, 'update');
   assert.deepEqual(waits, [1, 2], 'a 429 from the still-busy slot is retried, not shown');
   controller.reset();

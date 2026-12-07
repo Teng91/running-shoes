@@ -34,7 +34,7 @@
 
 - `Dockerfile` 以 `exec uvicorn` 啟動。
 - 前端：`resetAuthInputs` 加入 `delete-account-password`；`race-goal-form`、`race-results`、新的 `admin-panel` 與 `weekly-window` feature reset 收起表單並清空值；`resumeCalendarDay` 失效 `CALENDAR_DAY_RESOURCES`（9 個依今天計算的資源）；開機保險絲同時檢查 `hidden` 與 `style.display`。
-- 還原控制器在新的預覽開始時中止前一個請求（`AbortController`），目前的預覽遇到 429 依 400／1000／2000 ms 重試。
+- 還原控制器讓目前的預覽遇到 429 時依 400／1000／2000 ms 重試；前一個請求照常完成，回來的預覽照舊刪除（中止請求會留下用戶端拿不到 token 的預覽）。
 - `follow_goal_edit` 在新距離下配速不合理時清除完賽時間（仍保留比賽與目標欄位）。
 - `offsite_backup._fly_command` 最多試 3 次（間隔 10、30 秒），錯誤分別寫出逾時、CLI 無法啟動與退出碼，仍不轉出遠端輸出；部署前快照在 workflow 內重試 3 次。
 - `routers/agent.py` 先檢查模型再扣額度；`email_codes._redeem` 在同一交易內比對並刪除相符的驗證碼；`llm.call_llm_stream` 關閉 client，`agent._stream_model_turn` 在 `finally` 關閉 provider 串流。
@@ -59,7 +59,7 @@
 ## Acceptance criteria
 
 - [x] AC-1：Given 已記錄 5K 成績的目標，When 同一天改成全馬，Then 完賽時間被清除且帳號仍可匯出；仍合理的距離保留時間。
-- [x] AC-2：Given 一個還原預覽在途，When 開始新的預覽，Then 舊請求被中止，新預覽遇到 429 會重試，非目前的預覽不再重試。
+- [x] AC-2：Given 一個還原預覽仍佔住伺服器，When 開始新的預覽，Then 新預覽遇到 429 會重試，非目前的預覽不再重試，舊預覽回來後被刪除。
 - [x] AC-3：Given 開機畫面與隱藏的兩個畫面，When 舊版保險絲輪詢，Then 不收起開機畫面，直到其中一個畫面真的顯示。
 - [x] AC-4：Given 剛喚醒的機器，When Fly CLI 逾時或失敗，Then 依序重試並在錯誤中寫出各次原因，不含遠端輸出。
 - [x] AC-5：Given 跨日或改時區，When 回到前景，Then 所有依今天計算的資源失效。
@@ -76,7 +76,7 @@
 | Acceptance criterion | Named test / command |
 | --- | --- |
 | AC-1 | `unit_tests/test_race_results.py::test_a_same_day_distance_change_clears_a_time_it_makes_implausible` |
-| AC-2 | `unit_tests/frontend/workspace.test.cjs::a newer restore preview aborts the one in flight and retries while the server is busy` |
+| AC-2 | `unit_tests/frontend/workspace.test.cjs::a restore preview retries while an earlier preview still holds the server` |
 | AC-3 | `unit_tests/frontend/presentation-shell.test.cjs::the legacy boot poll waits until a view is really shown` |
 | AC-4 | `unit_tests/test_offsite_backup.py::test_a_waking_machine_is_retried_and_each_failure_is_named` |
 | AC-5 | `unit_tests/frontend/account-timezone.test.cjs::SPEC-147 a new account zone moves the run-date limit and the untouched default run date` |
