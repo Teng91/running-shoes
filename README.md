@@ -158,7 +158,7 @@ flowchart LR
 
 ### 5. 部署：從 merge 到上線
 
-1. PR 的 4 個測試 job 全部通過再合併到 `main`；合併後在 `main` 上再測一次，通過才部署。
+1. PR 的 2 個測試 job（`verify` 與 `frontend-browser`）全部通過再合併到 `main`；合併後若 `main` 的程式碼和 PR 測過的完全相同（同一個 tree SHA）就直接部署，否則在 `main` 上再測一次，通過才部署（SPEC-159）。
 2. 合併後喚醒正式機器，在 volume 上先做資料庫快照，再部署新映像。
 3. `release-check` 匿名、唯讀地確認 schema、API contract、61 個資產的雜湊與 MIME、未登入一律被拒、手機啟動與離線 shell；失敗時若這次部署沒有改 schema，CI 自動重新部署上一版映像，有 migration 時改用文件化的回滾腳本（SPEC-144）。
 4. `package.json` 版號是新的就自動打 tag、用 CHANGELOG 發 GitHub Release；開著的 App 在安全時機自動換成新版。
