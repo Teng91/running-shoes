@@ -172,13 +172,17 @@ def _import_race_goal(db: Session, uid: int, backup: AccountBackup, plan: Import
 
 
 def _import_race_results(db: Session, uid: int, backup: AccountBackup, plan: ImportPlan, update_existing: bool) -> None:
-    """SPEC-155: a finished race the account lacks is added; only an update overwrites one it keeps."""
+    """SPEC-155: a finished race the account lacks is added; only an update overwrites one it keeps.
+
+    An update's patches also hold the race on the goal's day when the goal changes on that day
+    and the archive has no race there (SPEC-162).
+    """
     for race in backup.race_results:
-        row = plan.race_results.get(race.race_date)
-        if row is None:
+        if race.race_date not in plan.race_results:
             db.add(models.RaceResult(user_id=uid, version=1, **race.model_dump()))
-        elif update_existing and race.race_date in plan.changes.race_results:
-            _update_fields(row, plan.changes.race_results[race.race_date])
+    if update_existing:
+        for day, patch in plan.changes.race_results.items():
+            _update_fields(plan.race_results[day], patch)
 
 
 def _import_reports(db: Session, uid: int, backup: AccountBackup, plan: ImportPlan, update_existing: bool) -> None:

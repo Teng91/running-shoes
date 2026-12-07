@@ -6,7 +6,9 @@ wipes the last one. One race per account and day; a full history refuses a new r
 pruning.
 """
 
+from collections.abc import Mapping
 from datetime import date
+from typing import Any
 
 from sqlalchemy import func
 from sqlalchemy.dialects.sqlite import insert as sqlite_insert
@@ -82,20 +84,32 @@ def record_result(db: Session, user_id: int, payload: schemas.RaceResultCreate, 
         return row.id
 
 
+def goal_edit_patch(row: models.RaceResult, goal: Mapping[str, Any]) -> dict[str, Any]:
+    """The fields an edit of the goal (same race day) writes into that day's race; empty when unchanged.
+
+    The time stays, unless it gives no plausible pace over the new distance (a 5K time on a
+    marathon): it is cleared, so the race can always be archived again
+    (`BackupRaceResult.validate_finish`). Restores use the same rule (SPEC-162).
+    """
+    if all(getattr(row, name) == goal[name] for name in models.RACE_GOAL_COLUMNS):
+        return {}
+    patch: dict[str, Any] = {name: goal[name] for name in models.RACE_GOAL_COLUMNS}
+    if row.finish_seconds is not None and not is_plausible_duration(row.finish_seconds, goal["distance_km"]):
+        patch["finish_seconds"] = None
+    return patch
+
+
 def follow_goal_edit(db: Session, user_id: int, goal: dict) -> None:
     """An edit of the goal (same race day) reaches the race already recorded for that day (SPEC-157).
 
-    Runs in the goal's transaction; the time stays, and an unchanged race keeps its version.
-    A time that gives no plausible pace over the new distance (a 5K time on a marathon) is
-    cleared, so the race can always be archived again (`BackupRaceResult.validate_finish`).
+    Runs in the goal's transaction; an unchanged race keeps its version.
     """
     row = db.query(models.RaceResult).filter_by(user_id=user_id, race_date=goal["race_date"]).one_or_none()
-    if row is None or all(getattr(row, name) == goal[name] for name in models.RACE_GOAL_COLUMNS):
+    patch = goal_edit_patch(row, goal) if row is not None else {}
+    if row is None or not patch:
         return
-    for name in models.RACE_GOAL_COLUMNS:
-        setattr(row, name, goal[name])
-    if row.finish_seconds is not None and not is_plausible_duration(row.finish_seconds, row.distance_km):
-        row.finish_seconds = None
+    for name, value in patch.items():
+        setattr(row, name, value)
     row.version += 1
 
 

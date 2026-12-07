@@ -12,6 +12,8 @@ from backend.services.errors import Conflict
 from backend.services.race_results import follow_goal_edit, keep_finished_goal
 from backend.services.transactions import write_transaction
 
+DELETED_GOAL = "比賽目標已被刪除，請重新載入後再設定"
+
 
 def save_race_goal(db: Session, user_id: int, payload: schemas.RaceGoalUpdate, today: date) -> dict:
     with write_transaction(db, user_id, reason="race_goal.update"):
@@ -22,6 +24,9 @@ def save_race_goal(db: Session, user_id: int, payload: schemas.RaceGoalUpdate, t
             values["plan_weeks"] = suggested_plan_weeks(
                 values["distance_km"], date.fromisoformat(values["race_date"]), today)
         current = db.query(models.RaceGoal).filter(models.RaceGoal.user_id == user_id).one_or_none()
+        if current is None and expected_version:
+            # SPEC-162: a form opened on a goal that was deleted since never brings it back.
+            raise Conflict(DELETED_GOAL)
         if expected_version is None:
             expected_version = current.version if current else 0
         previous_day = current.race_date if current is not None else None
