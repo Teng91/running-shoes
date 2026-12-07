@@ -2,6 +2,15 @@
 
 ## [Unreleased]
 
+## [5.6.6] - 2026-12-07
+
+### Fixed
+- **異地備份的下載重試真的會重來**（SPEC-163）：下載中途斷線時，重試前先刪掉留下的半個檔案（`flyctl ssh sftp get` 不覆寫既有檔案，原本後面兩次重試都會失敗）。
+
+### Changed
+- 同一天修改目標時寫進比賽紀錄的規則移到不碰資料庫的 `backend/race_result_rules.py`，還原的欄位計算不再依賴任何 service；行為不變。
+- 文件補齊：架構文件補上 v5.6.3～v5.6.6 的演進紀錄並更正 router 檢查範圍；測試策略補上 SPEC-159～163 並更正測試 job 數；CHANGELOG 與版本說明補上 SPEC-159；README 寫明驗證碼用過即失效、更新模式還原也會更新比賽紀錄。Asset 5.6.6／shell v161，schema 16 不變。
+
 ## [5.6.5] - 2026-12-07
 
 ### Fixed
@@ -18,6 +27,7 @@
 
 ### Changed
 - 只改開發依賴（`requirements-dev.*`、`pyproject.toml`）的 PR 不跑瀏覽器測試、合併後不部署；測試用的 `httpx2` 與正式版同為 2.13.1；E2E 伺服器放寬登入速率上限。移除零引用的程式碼與被 `release_check.py` 取代的 `scripts/smoke_test.py`，頁面載入只呼叫一次 `GET /auth/me`；架構檢查涵蓋所有 router，stop hook 涵蓋所有前端來源（SPEC-160）。Asset 5.6.3／shell v158，schema 16 不變。
+- **CI 再加速並合併 job**（SPEC-159）：測試以 4 rounds bcrypt 加速（正式環境仍是 12 rounds）；三個瀏覽器套件與診斷往返合併成一個 `frontend-browser` job，只裝執行期依賴並快取 pip／npm；檔案分類併入 `verify`，純後端改動只跑 E2E、不影響正式映像的改動不部署；合併後 `main` 的程式碼和 PR 測過的完全相同（同一個 tree SHA）時跳過重複測試，沒有新版號時跳過 `release`。PR 的必要檢查改為 `verify` 與 `frontend-browser` 兩個。
 - **私人 repo 的 CI 少跑一點**（SPEC-158）：repo 改回私人後，Actions 分鐘數計入每月額度。分支 push 不再跑 CI，pull request 與合併後的 `main` 各測一次（GitHub 免費方案的私人 repo 不能用 ruleset，所以 `main` 照舊先測再部署）；拿掉每週一的排程，以及異地備份每天重新啟用排程的 job（只有公開 repo 需要）。draft PR 不跑 CI，按「Ready for review」才跑；只改 Markdown 或 `docs/` 的 PR 與 push 不跑瀏覽器測試（這樣的 push 不部署）。版面矩陣暗色只測 3 種尺寸（40 → 26 組）並放寬每個瀏覽器的時限，`diagnostics-roundtrip` 併進 `frontend-pwa`（測試 job 5 → 4 個）。一次測試從 20 分鐘降到約 16 分鐘（只改文件約 5 分鐘），一個 PR 從約 57 分鐘降到約 37 分鐘，每月另省約 100 分鐘。
 
 ### Fixed

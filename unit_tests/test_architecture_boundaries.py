@@ -262,3 +262,14 @@ def test_backend_modules_have_no_import_cycle_even_for_type_checking():
     cycles = sorted(f"{a} <-> {b}" for a, targets in edges.items() for b in targets
                     if a < b and a in edges.get(b, set()))
     assert cycles == []
+
+
+def test_pure_race_rules_and_import_patches_need_no_service():
+    """SPEC-163: the same-day goal rule is a pure module, so the import patches depend on no service."""
+    import ast
+
+    for relative in ("backend/race_result_rules.py", "backend/services/account_import_changes.py"):
+        tree = ast.parse((check_architecture.ROOT / relative).read_text(encoding="utf-8"))
+        modules = {node.module for node in ast.walk(tree) if isinstance(node, ast.ImportFrom) and node.module}
+        modules |= {alias.name for node in ast.walk(tree) if isinstance(node, ast.Import) for alias in node.names}
+        assert not [name for name in modules if name.startswith(("backend.services", "sqlalchemy", "fastapi"))], relative
