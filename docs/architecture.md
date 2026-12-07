@@ -507,8 +507,11 @@ flowchart LR
 下載失敗不發布；演練只能還原至工具建立的隨機 OS 暫存目錄，沒有 production destination 參數。
 `database_backup.logical_summary` 比較所有資料表的 ordered row digest、schema objects、筆數與 schema version，
 manifest 只保存摘要，不包含資料列／密碼 hash。完成的 DB 副本仍含完整帳號資料，必須存於 Git 外 private directory。
-不自動刪除本地備份、不自動還原正式 DB；排程與其他異地供應商需另行設定。這台電腦與 Fly 分屬不同故障域，
-但不是多份獨立雲端備援，也不是新的一份同步開發 DB。
+不自動刪除本地備份、不自動還原正式 DB。每天的排程由 `.github/workflows/offsite-backup.yml` 執行（SPEC-078、SPEC-148）：
+在 GitHub runner 上跑同一支工具，再以 age 公鑰加密成保留 30 天的 artifact；手動執行則下載到操作者 Git 以外的私人目錄。
+Fly 與 GitHub（或操作者的電腦）分屬不同故障域，但不是多份獨立雲端備援，也不是新的一份同步開發 DB。
+每次 Fly CLI 呼叫最多試 3 次（間隔 10、30 秒，SPEC-160）；下載每次嘗試前先刪掉前一次留下的本機檔案，
+因為 `flyctl ssh sftp get` 不覆寫既有檔案（SPEC-163）。
 
 ## 8. 不可破壞的品質屬性
 
@@ -553,6 +556,7 @@ flowchart LR
 `credentials.py` 不讀 runtime settings、不依賴 FastAPI。`auth.py` 的 token wrapper 保留既有預設設定相容性；
 router 注入 app secret／capacity，services 不可直接或間接依賴 HTTP。認證 CAS、註冊 writer reservation 與 token revocation 行為不變。
 目標寫入服務保留 SQLite upsert／版本衝突與 rollback。Architecture check 對每個 router 模組禁止 transaction／mutation 呼叫（SPEC-160 起掃描整個 `routers/`，不再列舉檔名）。
+SPEC-164 起它也檢查純模組：`race_result_rules.py` 連間接依賴都不碰 service 或 FastAPI；`race_result_rules.py` 與 `services/account_import_changes.py` 自己（含相對 import）不 import service、SQLAlchemy 或 FastAPI。後者只看自己的 import，因為它讀的 `backup_contract` 從 `services.retention` 取上限常數。
 
 Form operations 的 session／epoch／identity 與 snapshot 不依賴 DOM；classic bridge 管理輸入值，run controller 管理 run state。
 Native transitive imports 帶相同 revision，以符合 worker 精確 URL cache。每個資料來源的 ticket 只取消該來源的舊結果；
@@ -660,7 +664,7 @@ v3.10.1／schema 6 將預覽主鍵改為 `(user_id, token)`，交易保留舊預
 `backup_contract.py` 同時擁有匯出／匯入的集合、UTF-8 位元組及結構檢查；export service 在一致快照中以 cap+1 分批讀取並逐筆檢查容量並在產檔前驗證契約。HTTP 僅處理本人 include_history 選項與下載回應，不靜默裁切。
 
 `account_import_plan.py` 保留 user-scoped 來源辨識與配額；query-free `account_import_changes.py` 以快照投影最終跑步、鞋款及月份，產生欄位 patch；preview 由 patch 計數，executor 套用同一 patch，交易／回執仍由 account_restore 擁有。移除 executor 內第二套對帳及欄位比較。
-SPEC-102 起 `execute_import` 與 `build_changes` 只依序呼叫各資料種類的步驟函式（鞋款、跑步、月份、目標、月報、匯入紀錄、稽核歷史），每個函式的複雜度都在 10 以下；步驟共用 caller-owned session，不自行 commit。
+SPEC-102 起 `execute_import` 與 `build_changes` 只依序呼叫各資料種類的步驟函式：`execute_import` 依序處理鞋款、跑步、月份、目標、比賽紀錄、目標賽事、月報、匯入紀錄與稽核歷史，`build_changes` 依序計算跑步、鞋款、月份、目標、比賽（先備份裡的比賽紀錄，再目標賽事與同一天修改帶到的比賽）與月報的欄位修改（SPEC-164 再度拆回步驟函式）。每個函式的複雜度都在 ruff 的上限 9 以下；步驟共用 caller-owned session，不自行 commit。
 
 restore controller 擁有 committed／refreshRequired／refreshing 與原操作身分。bridge 將 loadData 的 resource errors 轉為可重試的讀取失敗，不把提交成功誤報成可再次提交；重新載入檢查 session／revision／owner。詳見 [ADR-0012](adr/0012-account-transfer-contract-and-diffs.md)。
 
@@ -700,6 +704,7 @@ flowchart LR
 - **限流**：`rate_limits.consume()` 把同一請求的所有視窗放在一個交易，滿了就整筆回滾；限額來自 `app.state.settings`，不再保留記憶體桶。SPEC-071 再加上 AI 的每帳號與全站 24 小時視窗，限流桶保留 24 小時。
 - **稽核 trigger**：每次啟動依目前欄位重建，避免舊欄位清單使快照不完整或使寫入失敗。
 - **Strava**：`strava_import.parse_activity_dates()` 把 UTC 時間戳轉為帳號時區的日期（SPEC-147，路由以 `clock.zone_for(current_user)` 傳入）。`date_corrections()` 只修正仍停在舊 UTC 日期的既有活動（只對 `Asia/Taipei` 帳號），`services/strava_imports.py` 在匯入交易中移動日期與月跑量。
+- **v5.6.7**：v5.6.6 檢查的後續（SPEC-164）。`architecture-check` 擁有純模組規則（`pure_module_violations`）；`account_import_changes.build_changes` 拆出 `_goal_changes`、`_race_changes`、`_report_changes`，`race_goals.save_race_goal` 拆出 `_goal_values`、`_expected_version`、`_upsert_goal`，兩者複雜度從上限 9 降到 7 以下，行為不變；備份測試確認下載把自己的目標交給重試清除。第 7.1 節改寫成每日排程與重試的現況。
 - **v5.6.6**：異地備份下載重試與比賽規則純模組（SPEC-163）。`scripts/offsite_backup._fly_command` 的 `partial` 參數讓下載每次嘗試前先刪掉前一次留下的檔案（`flyctl ssh sftp get` 不覆寫既有檔案）。`goal_edit_patch` 從 `services/race_results.py` 移到新的 `backend/race_result_rules.py`，`services/account_import_changes` 不再依賴任何 service（`test_architecture_boundaries` 檢查）。
 - **v5.6.5**：還原時比賽紀錄跟著同一天的目標更新（SPEC-162）。同一天修改目標寫進那天比賽的規則成為 `goal_edit_patch`，`follow_goal_edit` 與 `account_import_changes.build_changes` 共用；備份沒有那天的比賽時，修改放進 `changes.race_results`，由 `account_import._import_race_results` 套用，預覽的 `updated_race_results` 一併計算。`race_goals.save_race_goal` 在目標已不存在卻帶了版本號時回 409。
 - **v5.6.4**：換帳號清空分析頁與帳號設定（SPEC-161）。`app-pace-charts.js`、`app-trend-charts.js` 的重設清空依資料畫出的卡片與說明，新增 `year-review`、`shoe-chart-notes`、`account-settings` 重設，`account-export` 重設關閉匯出對話框；`app-dates.js` 以 `lastResultsDay` 和日期上限分開記住畫面結果的日期。模組邊界不變。

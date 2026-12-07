@@ -2,6 +2,14 @@
 
 ## [Unreleased]
 
+## [5.6.7] - 2026-12-07
+
+### Changed
+- **架構檢查接手比賽規則純模組的依賴規則**（SPEC-164）：`race_result_rules.py` 連間接依賴都不能碰 service 或 FastAPI；它與還原的欄位修改模組自己（含相對 import）不 import service、SQLAlchemy 或 FastAPI。原本只在單元測試裡看直接 import。
+- 還原的欄位修改（`build_changes`）與儲存比賽目標（`save_race_goal`）拆成步驟函式，複雜度從 ruff 上限 9 降到 7 以下；行為不變。
+- 異地備份的測試確認快照與 checksum 下載都把自己的本機檔案交給重試清除。
+- 文件：架構文件更正還原步驟清單，異地備份一節改寫成每日排程與重試的現況；README 寫明 Fly CLI 重試與 GitHub 排程常延後數小時。Asset 5.6.7／shell v162，schema 16 不變。
+
 ## [5.6.6] - 2026-12-07
 
 ### Fixed

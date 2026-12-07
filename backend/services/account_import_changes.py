@@ -60,10 +60,21 @@ def build_changes(plan: ImportTargets, backup: AccountBackup) -> ImportChanges:
     by_shoe, by_month = _projected_totals(final_runs)
     _shoe_changes(plan, backup, by_shoe, changes)
     _month_changes(plan, backup, by_month, changes)
+    _goal_changes(plan, backup, changes)
+    _race_changes(plan, backup, changes)
+    _report_changes(plan, backup, changes)
+    return changes
+
+
+def _goal_changes(plan: ImportTargets, backup: AccountBackup, changes: ImportChanges) -> None:
     if backup.running_goal and plan.goal:
         goal = backup.running_goal
         changes.goal = changed_fields(plan.goal, {'start_year': goal.start_year, 'monthly_km': goal.monthly_km,
                                                   'yearly_km': round(goal.monthly_km * 12, 2)})
+
+
+def _race_changes(plan: ImportTargets, backup: AccountBackup, changes: ImportChanges) -> None:
+    """Archived races first, then the race goal, whose same-day edit reaches a race the archive lacks."""
     for race in backup.race_results:
         if race.race_date in plan.race_results:
             patch = changed_fields(plan.race_results[race.race_date], race.model_dump())
@@ -72,13 +83,15 @@ def build_changes(plan: ImportTargets, backup: AccountBackup) -> ImportChanges:
     if backup.race_goal and plan.race_goal:
         changes.race_goal = changed_fields(plan.race_goal, backup.race_goal.model_dump())
         _follow_goal_edit(plan, plan.race_goal, backup, changes)
+
+
+def _report_changes(plan: ImportTargets, backup: AccountBackup, changes: ImportChanges) -> None:
     for report_item in backup.monthly_reports:
         period = (report_item.year, report_item.month)
         if period in plan.reports:
             patch = changed_fields(plan.reports[period], report_item.model_dump(exclude_none=True))
             if patch:
                 changes.reports[period] = patch
-    return changes
 
 
 def _follow_goal_edit(plan: ImportTargets, goal: models.RaceGoal, backup: AccountBackup, changes: ImportChanges) -> None:

@@ -13,6 +13,12 @@ ROUTERS = ROOT / "backend" / "routers"
 SERVICES = ROOT / "backend" / "services"
 API_CONTRACT = ROOT / "unit_tests" / "api_contract.json"
 MAIN_ROUTE_BUDGET = 0
+# SPEC-163, SPEC-164: the same-day goal rule is pure all the way down. The import field patches
+# themselves import no service, database or HTTP module; the archive contract they read takes its
+# caps from services.retention, so their check stops at their own imports.
+PURE_RULE_MODULES = ("backend/race_result_rules.py",)
+QUERY_FREE_MODULES = ("backend/race_result_rules.py", "backend/services/account_import_changes.py")
+QUERY_LAYERS = ("backend.services", "sqlalchemy", "fastapi", "starlette")
 sys.path.insert(0, str(ROOT))
 
 
@@ -93,6 +99,19 @@ def forbidden_dependency_chain(start: Path, forbidden: tuple[str, ...]) -> list[
             if dependency is not None:
                 queue.append((dependency, [*chain, name]))
     return None
+
+
+def pure_module_violations() -> list[str]:
+    """Pure rules reach no service even transitively; query-free modules import none themselves."""
+    offenders = []
+    for relative in PURE_RULE_MODULES:
+        chain = forbidden_dependency_chain(ROOT / relative, ("backend.services", "fastapi", "starlette"))
+        if chain:
+            offenders.append(" -> ".join(chain))
+    for relative in QUERY_FREE_MODULES:
+        offenders += [f"{relative} imports {name}" for name in sorted(project_dependencies(ROOT / relative))
+                      if any(name == layer or name.startswith(layer + ".") for layer in QUERY_LAYERS)]
+    return offenders
 
 
 def _is_private(name: str) -> bool:
@@ -375,6 +394,8 @@ def check_feature_boundaries() -> None:
     """Backend layering, then the frontend rules and the ratchet (SPEC-100)."""
     _check_router_mutations()
     _check_domain_dependencies()
+    for offender in pure_module_violations():
+        fail(f"pure rules and import patches reach no service, database or HTTP module (SPEC-164): {offender}")
     frontend = ROOT / "frontend"
     manifest = json.loads((frontend / "assets.json").read_text(encoding="utf-8"))
     _check_frontend_ownership(frontend, manifest)
