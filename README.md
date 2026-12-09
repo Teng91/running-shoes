@@ -220,7 +220,7 @@ merge 到 main ─▶ 精確 tree SHA 已在 PR 全綠時跳過重複測試 → 
 
 - repo 是私人的，每個 job 的分鐘數都計入 GitHub Actions 每月額度，所以盡量少跑（SPEC-158、SPEC-159）：分支 push 與 draft PR 不跑、變更分類併入 `verify`、三個瀏覽器套件合併成單一容器、`main` 驗證精確 tree SHA 免重測、無新版號跳過 `release`，沒有排程。
 
-- 只有部署、回滾與異地備份 job 引用 `FLY_API_TOKEN`，它們在只允許 `main` 的 `production` environment 中執行；測試 job 沒有任何 secret，fork 的 PR 也拿不到。token 目前是 repository secret（見維運手冊「一次性設定」）。
+- 只有部署、回滾與異地備份 job 引用 `FLY_API_TOKEN`，它們在只允許 `main` 的 `production` environment 中執行；測試 job 沒有任何 secret，fork 的 PR 也拿不到。token 是 `production` environment secret，分支上改過的 workflow 也拿不到（見維運手冊「一次性設定」）。
 - 瀏覽器 job 失敗會重跑一次；重跑後通過時仍留下警告、run summary 的一行說明與第一次的診斷 artifact，不穩定的測試不會被藏起來（SPEC-144）。
 - 資料庫：每次部署前在 volume 上快照；另有異地備份、checksum 驗證與隔離還原演練工具（見下方維運手冊）。
 - 每次 schema 升級都有守衛的回滾腳本，回到舊映像時舊程式仍能讀資料。
@@ -1170,7 +1170,7 @@ unset MIGRATION_PASSWORD_VALUE
 
 #### 一次性設定：production environment 與 FLY_API_TOKEN
 
-部署、回滾與異地備份 job 宣告 `environment: production`，這個 environment 只允許 `main`，所以它們只能在 `main` 上執行（SPEC-148）。`FLY_API_TOKEN` 目前是 **repository secret**：GitHub 會把它交給任何分支上引用它的 workflow，所以能推分支的人改了 workflow 就讀得到。改放成 environment secret 可以補上這一點，但 2026-11-29 試過一把新的 deploy token 存進 environment 後，CI 的 `fly ssh console` 失敗（同樣的 token 在本機可以 SSH，原因待查），所以先維持 repository secret。
+部署、回滾與異地備份 job 宣告 `environment: production`，這個 environment 只允許 `main`，所以它們只能在 `main` 上執行（SPEC-148）。`FLY_API_TOKEN` 是這個 environment 的 **environment secret**，沒有 repository 層級的同名 secret：GitHub 只把它交給宣告 `production` 且 ref 符合分支規則的 job，分支上改過的 workflow 宣告 `production` 也會在開始前被拒絕，所以能推分支的人讀不到它。
 
 1. 建立 environment：GitHub repo → **Settings → Environments → New environment**，名稱 `production`；**Deployment branches and tags** 選 **Selected branches and tags**，只加 `main`。用 GitHub CLI 也可以：
 
@@ -1182,17 +1182,18 @@ unset MIGRATION_PASSWORD_VALUE
      -f name=main -f type=branch
    ```
 
-2. 建立只能部署這個 app 的 deploy token，存成 repository secret，token 不會出現在畫面上：
+2. 建立只能部署這個 app 的 deploy token，存成 `production` 的 environment secret，token 不會出現在畫面上：
 
    ```bash
-   fly tokens create deploy -a running-shoes -n github-actions -x 8760h | gh secret set FLY_API_TOKEN
+   fly tokens create deploy -a running-shoes -n github-actions-env -x 8760h | gh secret set FLY_API_TOKEN --env production
    ```
 
-   也可以在 Fly 網頁 → `running-shoes` → **Tokens** 建立 deploy token，再到 **Settings → Secrets and variables → Actions → New repository secret** 新增 `FLY_API_TOKEN`，值貼上整串（以 `FlyV1 ` 開頭）。
-3. 記下到期日（上例 8760h 為一年）。到期後部署 job 會在快照步驟失敗；照第 2 步重新產生並覆蓋這個 secret 即可。
-4. `production` environment 裡不要放同名的 `FLY_API_TOKEN`：environment secret 會蓋過 repository secret。之後要改放 environment 時，先用手動觸發的 `offsite-backup` 確認新 token 能 SSH，再刪除 repository secret；失敗就刪掉 environment 裡的那一個，立刻回到 repository secret。
+   也可以在 Fly 網頁 → `running-shoes` → **Tokens** 建立 deploy token，再到 **Settings → Environments → production → Environment secrets → Add secret** 新增 `FLY_API_TOKEN`，值貼上整串（以 `FlyV1 ` 開頭）。
+3. 記下到期日（上例 8760h 為一年）。到期後部署 job 會在快照步驟失敗；照第 2 步重新產生並覆蓋這個 secret，再手動觸發一次 `offsite-backup` 確認新 token 能 SSH，最後以 `fly tokens list -a running-shoes` 找出舊 token 並 `fly tokens revoke <ID>`。
+4. 不要再新增 repository 層級的 `FLY_API_TOKEN`：它會交給任何分支上的 workflow，等於取消這層保護。
+5. `fly ssh console` 只能連到執行中的機器。正式站閒置時會休眠（`auto_stop_machines = "suspend"`），SSH 會回 `app running-shoes has no started VMs`，這和 token 無關；workflow 會先打 `/health/ready` 把機器叫醒，手動 SSH 前也要先這樣做。
 
-目前的 token（名稱 `github-actions`）建立於 2026-11-11，**2027-11-11 到期**。
+目前的 token（名稱 `github-actions-env`）建立於 2026-12-09，**2027-12-09 到期**。
 
 沒有設定這個 secret 時，部署 job 會在第一步明確失敗，測試照常執行。
 
