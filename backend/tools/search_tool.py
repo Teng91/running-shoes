@@ -157,7 +157,7 @@ def _normalize_results(results) -> list[dict[str, str]]:
 
     def clean_text(value, limit: int) -> str:
         text = " ".join(str(value or "").split())
-        text = "".join(char for char in text if char >= " " or char == "\n")
+        text = "".join(char for char in text if char >= " ")
         return text[:limit]
 
     for position, item in enumerate(results or []):

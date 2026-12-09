@@ -93,7 +93,6 @@ _MODELS_CACHE_TTL = 900  # 15 分鐘；讓「今日免費」清單保持新鮮
 # grace period we fail closed: an old model may no longer be free.
 _MODELS_CACHE_MAX_STALE = 3600
 
-_DEFAULT_MODEL: str | None = None
 _REMOVED_MODELS = {"openrouter/free"}
 
 _MODELS_URL = "https://openrouter.ai/api/v1/models?supported_parameters=tools"
@@ -250,9 +249,8 @@ def _get_models(provider: LLMProvider, force: bool = False) -> list[dict[str, st
             models = _fetch_free_models()
             if not models:
                 raise LLMError("OpenRouter 沒有回傳可用的免費工具模型。")
-            # A local preference may move a model to the front only when it is
-            # present in today's live free list; it can never add a stale/paid ID.
-            # The optional OR_MODEL preference can only reorder today's live free list.
+            # The optional OR_MODEL preference may move a model to the front only when
+            # it is present in today's live free list; it can never add a stale/paid ID.
             preferred = current_config().default_model
             if preferred in {model["id"] for model in models}:
                 models = sorted(models, key=lambda m: 0 if m["id"] == preferred else 1)

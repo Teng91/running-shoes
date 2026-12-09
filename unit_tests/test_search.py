@@ -214,6 +214,7 @@ def test_search_results_are_sanitized_and_bounded():
     assert len(results[0]["title"]) <= search_tool.MAX_TITLE_CHARS
     assert len(results[0]["snippet"]) <= search_tool.MAX_SNIPPET_CHARS
     assert "\x00" not in results[0]["title"] + results[0]["snippet"]
+    assert "\n" not in results[0]["title"] + results[0]["snippet"]
 
 
 def test_web_search_handles_missing_ddgs_package(monkeypatch):
