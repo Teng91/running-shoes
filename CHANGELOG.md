@@ -7,6 +7,7 @@
 
 ### Fixed
 - 統一跑鞋壽命使用率取位（1 位小數四捨五入）與 80%／90% 門檻判定至 `backend/shoe_metrics.py`（`lifecycle_usage_percent`、`shoe_lifecycle`），讓 `list_my_shoes`、`nearing_end_of_life`（含月報）、`dashboard_analytics` 提醒、`shoe_analytics` 與 `highlights.shoe_suggestion` 在 79.96%／89.96% 等邊界值完全一致（TENG-2，#148）。
+- Agent `tool_done` 事件依工具回傳的 `status`／已知 `error` 代碼顯示訊息：資料庫工具的 `shoe_not_found`、`ambiguous_shoe`、`same_shoe_selected` 與 `duplicate_call_blocked`、`search_call_limit_reached` 改顯示對應中文說明，非 `web_search` 工具的未知失敗改為「資料工具執行失敗」，不再誤報為「搜尋服務暫時無法連線」（TENG-3，#149）。
 - AI 串流收尾時，關閉 provider stream 失敗不再跳過關閉 client（連線池不再洩漏），也不再蓋掉已轉成使用者訊息的 `LLMError`（TENG-1，#147）。
 
 ## [5.6.8] - 2026-12-09

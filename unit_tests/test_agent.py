@@ -443,6 +443,29 @@ def test_tool_done_event_marks_structured_search_failure():
     }
 
 
+@pytest.mark.parametrize(("name", "output", "status", "message"), [
+    ("compare_shoes", '{"ok":false,"error":"shoe_not_found"}', "shoe_not_found", "找不到符合的鞋款"),
+    ("shoe_usage_analytics", '{"ok":false,"error":"ambiguous_shoe"}', "ambiguous_shoe",
+     "符合的鞋款不只一雙，需要更明確的名稱"),
+    ("compare_shoes", '{"ok":false,"error":"same_shoe_selected"}', "same_shoe_selected",
+     "兩個條件對應到同一雙鞋"),
+    ("list_my_shoes", '{"ok":false,"status":"duplicate_call_blocked","error":"Do not call again"}',
+     "duplicate_call_blocked", "已略過重複的工具呼叫"),
+    ("web_search", '{"tool":"web_search","ok":false,"status":"search_call_limit_reached","error":"stop"}',
+     "search_call_limit_reached", "已達本次搜尋次數上限"),
+    ("shoe_summary", '{"ok":false,"error":"something_new"}', "tool_execution_failed", "資料工具執行失敗"),
+    ("shoe_summary", '{"ok":false,"status":"unknown_status"}', "unknown_status", "資料工具執行失敗"),
+    ("web_search", '{"tool":"web_search","ok":false,"status":"unknown_status"}', "unknown_status", "搜尋失敗"),
+])
+def test_tool_done_event_reports_database_and_throttle_failures(name, output, status, message):
+    """TENG-3: database tool errors and blocked calls must not be shown as web search outages."""
+    event = _events([agent_protocol.tool_done_event(name, output)])[0]
+
+    assert event["ok"] is False
+    assert event["status"] == status
+    assert event["message"] == message
+
+
 def test_invalid_provider_emits_error_then_done():
     events = _events(agent.run_agent_stream("hello", provider="invalid"))
 

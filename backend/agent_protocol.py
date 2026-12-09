@@ -77,6 +77,20 @@ def source_summary_event(
     })
 
 
+_TOOL_FAILURE_MESSAGES = {
+    "dependency_missing": "搜尋套件未安裝", "missing_query": "缺少搜尋關鍵字",
+    "invalid_query": "搜尋關鍵字格式不正確", "no_results": "找不到相關搜尋結果",
+    "no_valid_results": "搜尋結果沒有可安全使用的網址",
+    "request_failed": "搜尋服務暫時無法連線",
+    "invalid_arguments": "模型提供的工具參數格式不正確",
+    "tool_execution_failed": "資料工具執行失敗",
+    "shoe_not_found": "找不到符合的鞋款", "ambiguous_shoe": "符合的鞋款不只一雙，需要更明確的名稱",
+    "same_shoe_selected": "兩個條件對應到同一雙鞋",
+    "duplicate_call_blocked": "已略過重複的工具呼叫",
+    "search_call_limit_reached": "已達本次搜尋次數上限",
+}
+
+
 def tool_done_event(name: str, output: str) -> str:
     event: dict[str, Any] = {"type": "tool_done", "name": name, "ok": True}
     try:
@@ -92,16 +106,15 @@ def tool_done_event(name: str, output: str) -> str:
     if not isinstance(payload, dict):
         event.update({"status": "request_failed", "message": "搜尋服務暫時無法使用"})
         return sse(event)
-    status = str(payload.get("status") or "request_failed")
-    messages = {
-        "dependency_missing": "搜尋套件未安裝", "missing_query": "缺少搜尋關鍵字",
-        "invalid_query": "搜尋關鍵字格式不正確", "no_results": "找不到相關搜尋結果",
-        "no_valid_results": "搜尋結果沒有可安全使用的網址",
-        "request_failed": "搜尋服務暫時無法連線",
-        "invalid_arguments": "模型提供的工具參數格式不正確",
-        "tool_execution_failed": "資料工具執行失敗",
-    }
-    event.update({"status": status, "message": messages.get(status, "搜尋失敗")})
+    error_code = str(payload.get("error") or "")
+    if payload.get("status"):
+        status = str(payload["status"])
+    elif error_code in _TOOL_FAILURE_MESSAGES:
+        status = error_code
+    else:
+        status = "request_failed" if name == "web_search" else "tool_execution_failed"
+    fallback = "搜尋失敗" if name == "web_search" else "資料工具執行失敗"
+    event.update({"status": status, "message": _TOOL_FAILURE_MESSAGES.get(status, fallback)})
     if payload.get("error"):
         event["error"] = str(payload["error"])
     return sse(event)
