@@ -6,6 +6,7 @@
 - repo 重新公開：`FLY_API_TOKEN` 改為 `production` environment secret（SPEC-148），`main` 由 ruleset 保護；`offsite-backup.yml` 加回每天重新啟用排程的 `keep-schedules-enabled` job（SPEC-116），避免公開 repo 60 天沒有 commit 時停用每日備份。
 
 ### Fixed
+- 統一跑鞋壽命使用率取位（1 位小數四捨五入）與 80%／90% 門檻判定至 `backend/shoe_metrics.py`（`lifecycle_usage_percent`、`shoe_lifecycle`），讓 `list_my_shoes`、`nearing_end_of_life`（含月報）、`dashboard_analytics` 提醒、`shoe_analytics` 與 `highlights.shoe_suggestion` 在 79.96%／89.96% 等邊界值完全一致（TENG-2，#148）。
 - AI 串流收尾時，關閉 provider stream 失敗不再跳過關閉 client（連線池不再洩漏），也不再蓋掉已轉成使用者訊息的 `LLMError`（TENG-1，#147）。
 
 ## [5.6.8] - 2026-12-09

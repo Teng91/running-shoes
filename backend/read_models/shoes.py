@@ -7,28 +7,22 @@ from backend.read_models import insights
 from backend.read_models.rounding import round_metric
 from backend.read_models.shoe_matching import resolve_shoe
 from backend.schemas import SHOE_CATEGORIES
-from backend.shoe_metrics import MONITOR_USAGE_PERCENT, REPLACE_SOON_USAGE_PERCENT, shoe_metrics
+from backend.shoe_metrics import lifecycle_usage_percent, shoe_lifecycle, shoe_metrics
 
 
 def _lifecycle(shoe: models.Shoe) -> dict:
     mileage = round_metric(shoe.mileage)
-    expected = round_metric(shoe.expected_mileage)
-    if expected <= 0:
+    usage_percent, lifecycle_status = shoe_lifecycle(shoe)
+    if usage_percent is None:
         return {
             "mileage_km": mileage,
             "expected_lifespan_km": None,
             "remaining_mileage_km": None,
             "usage_percent": None,
-            "lifecycle_status": "lifespan_not_configured",
+            "lifecycle_status": lifecycle_status,
         }
 
-    usage_percent = round_metric(shoe_metrics(shoe)["usage_percent"], 1)
-    if usage_percent >= REPLACE_SOON_USAGE_PERCENT:
-        lifecycle_status = "replace_soon"
-    elif usage_percent >= MONITOR_USAGE_PERCENT:
-        lifecycle_status = "monitor"
-    else:
-        lifecycle_status = "healthy"
+    expected = round_metric(shoe.expected_mileage)
     return {
         "mileage_km": mileage,
         "expected_lifespan_km": expected,
@@ -132,17 +126,17 @@ def nearing_end_of_life(db: Session, user_id: int, threshold: float = 0.8) -> di
         )
         .all()
     )
+    threshold_percent = round_metric(threshold * 100, 1)
     candidates = []
     for s in shoes:
         # Guard against expected_mileage = 0 (user-editable) to avoid division by zero
-        if s.expected_mileage and s.expected_mileage > 0:
-            pct = s.mileage / s.expected_mileage
-            if pct >= threshold:
-                candidates.append((pct, s))
+        usage_percent = lifecycle_usage_percent(s)
+        if usage_percent is not None and usage_percent >= threshold_percent:
+            candidates.append((usage_percent, s.mileage / s.expected_mileage, s))
 
-    candidates.sort(key=lambda item: item[0], reverse=True)
+    candidates.sort(key=lambda item: (item[0], item[1]), reverse=True)
     results = []
-    for _pct, s in candidates:
+    for _usage_percent, _raw_pct, s in candidates:
         target_categories = [
             category for category in (s.categories or []) if category in SHOE_CATEGORIES
         ]
@@ -179,7 +173,7 @@ def nearing_end_of_life(db: Session, user_id: int, threshold: float = 0.8) -> di
     return dict(
         ok=True,
         threshold_fraction=round_metric(threshold, 3),
-        threshold_percent=round_metric(threshold * 100, 1),
+        threshold_percent=threshold_percent,
         matching_shoe_count=len(results),
         shoes=results,
     )
