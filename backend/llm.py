@@ -480,10 +480,18 @@ def _stream_request(model: str, messages: list[dict[str, Any]], tools: list[dict
 
 
 def _close_quietly(resource: Any) -> None:
-    """Close the provider stream or client if it was opened and can be closed."""
+    """Close the provider stream or client if it was opened; a failing close never escapes.
+
+    The caller closes the stream and then the client in a ``finally``: a close error must neither
+    skip the client's close (leaking its connection pool) nor replace the user-facing ``LLMError``.
+    """
     close = getattr(resource, "close", None)
-    if close is not None:
+    if close is None:
+        return
+    try:
         close()
+    except Exception as exc:  # noqa: BLE001 - a close failure must not mask the real error
+        logger.debug("Ignoring LLM resource close failure (%s): %r", type(resource).__name__, exc)
 
 
 def _merge_tool_call_deltas(parts: dict[int, dict[str, str]], tool_calls: list) -> None:

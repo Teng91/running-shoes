@@ -684,6 +684,32 @@ def test_call_llm_stream_closes_provider_stream_when_consumer_stops_early(monkey
     assert provider_stream.closed is True
 
 
+def test_call_llm_stream_close_failure_still_closes_client_and_keeps_llm_error(monkeypatch):
+    import httpx
+    import openai
+
+    closed = []
+
+    class FailingStream:
+        def __iter__(self):
+            request = httpx.Request("POST", "https://openrouter.ai/api/v1/chat/completions")
+            raise openai.APITimeoutError(request=request)
+
+        def close(self):
+            closed.append("stream")
+            raise RuntimeError("close failed")
+
+    client = SimpleNamespace(
+        chat=SimpleNamespace(completions=SimpleNamespace(create=MagicMock(return_value=FailingStream()))),
+        close=lambda: closed.append("client"),
+    )
+    monkeypatch.setattr(llm, "_build_client", MagicMock(return_value=client))
+
+    with pytest.raises(llm.LLMError, match="逾時"):
+        list(llm.call_llm_stream(llm.LLMProvider.openrouter, "openrouter/free", []))
+    assert closed == ["stream", "client"]
+
+
 def test_call_llm_stream_reassembles_native_tool_call_fragments(monkeypatch):
     first_call = SimpleNamespace(
         index=0,

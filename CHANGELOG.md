@@ -2,6 +2,9 @@
 
 ## [Unreleased]
 
+### Fixed
+- AI 串流收尾時，關閉 provider stream 失敗不再跳過關閉 client（連線池不再洩漏），也不再蓋掉已轉成使用者訊息的 `LLMError`（TENG-1，#147）。
+
 ## [5.6.8] - 2026-12-09
 
 ### Changed
