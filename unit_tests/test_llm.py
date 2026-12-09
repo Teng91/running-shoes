@@ -53,7 +53,8 @@ def _consume(generator):
 
 
 def test_model_catalog_has_no_stale_static_default():
-    assert llm._DEFAULT_MODEL is None
+    assert not hasattr(llm, "_DEFAULT_MODEL")
+    assert llm.LLMConfig().default_model is None
     assert llm.MODELS["openrouter"] == []
 
 

@@ -347,8 +347,6 @@ def _chunk_event(turn: _Turn, chunk: Any, is_last_turn: bool) -> str | None:
         # tool parsing or the history.
         return agent_protocol.sse({"type": "thinking", "text": str(chunk)})
     turn.content += chunk
-    if turn.wants_tools:
-        return None
     parsed = db_tools.parse_tool_calls(turn.content)
     if parsed and not is_last_turn:
         turn.tool_calls = parsed

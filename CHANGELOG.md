@@ -3,6 +3,7 @@
 ## [Unreleased]
 
 ### Changed
+- 清理 AI／LLM 模組死碼與冗餘：移除未使用的 `backend/llm.py` `_DEFAULT_MODEL` 常數與 `backend/agent.py` `_chunk_event` 不可達的 `if turn.wants_tools` 分支，並精簡 `backend/llm.py` 重複註解與 `backend/tools/search_tool.py` 無效的 `\n` 過濾條件（TENG-4，#150）。
 - repo 重新公開：`FLY_API_TOKEN` 改為 `production` environment secret（SPEC-148），`main` 由 ruleset 保護；`offsite-backup.yml` 加回每天重新啟用排程的 `keep-schedules-enabled` job（SPEC-116），避免公開 repo 60 天沒有 commit 時停用每日備份。
 
 ### Fixed
