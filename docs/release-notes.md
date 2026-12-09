@@ -4,6 +4,13 @@
 每版的摘要見 [CHANGELOG.md](../CHANGELOG.md)；目前的功能與操作方式以 [README](../README.md) 為準。
 這裡保留當時的文字，後續版本可能已調整其中的行為。
 
+### 跑鞋壽命門檻統一、AI 工具與串流收尾修復及活文件同步（v5.6.9）
+
+- `backend/shoe_metrics.py` 新增 `lifecycle_usage_percent` 與 `shoe_lifecycle`，讓各 read model 在 80%／90% 門檻與 1 位小數取位一致（PR #154、TENG-2）。
+- `backend/agent_protocol.py` 的 `tool_done_event` 改依工具 `status`／`error` 代碼區分資料庫與搜尋工具錯誤（PR #156、TENG-3）；`backend/llm.py` 的 `_close_quietly` 攔截關閉例外以避免 client 連線池洩漏並保留原 `LLMError`（PR #152、TENG-1）。
+- 清理 AI／LLM 死碼與冗餘（PR #157、TENG-4）、同步 `docs/user-guide.md` v7 備份與比賽紀錄及 `README.md` CI 說明（PR #158、TENG-5），以及 repo 重新公開後 `FLY_API_TOKEN` 切回 `production` environment 與恢復排程保活（PR #153、PR #155）。
+- 回滾：直接部署 v5.6.8 image；Asset 5.6.9／shell v164，schema 16、備份 v7 與 API 形狀不變。
+
 ### CI 部署允許清單與只跑在 verify 的腳本（SPEC-165，v5.6.8）
 
 - `verify.yml` 的檔案分類以 `deploy_re` 允許清單決定 `deploy_needed`，取代原本的不部署清單；沒有檔案清單或出現 `(too many files)` 時仍是 `browser_scope=all`、`deploy_needed=true`。`verify_only` 列出的檢查、備份腳本與回滾 SQL 不觸發瀏覽器測試。

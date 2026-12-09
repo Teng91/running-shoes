@@ -2,15 +2,17 @@
 
 ## [Unreleased]
 
-### Changed
-- 同步 `docs/user-guide.md` 與 `README.md` 活文件：更新備份格式說明為 v7（v1–v7 相容）並補齊比賽紀錄（`race_results`）於備份、還原與異動復原的說明；更正 `README.md` 仍稱三個 browser jobs 及目錄樹註解的過時敘述（`README.md` 公開 repo 與 `Protect main` 段落已於 PR #153 重新公開後與現況一致）（TENG-5，#151）。
-- 清理 AI／LLM 模組死碼與冗餘：移除未使用的 `backend/llm.py` `_DEFAULT_MODEL` 常數與 `backend/agent.py` `_chunk_event` 不可達的 `if turn.wants_tools` 分支，並精簡 `backend/llm.py` 重複註解與 `backend/tools/search_tool.py` 無效的 `\n` 過濾條件（TENG-4，#150）。
-- repo 重新公開：`FLY_API_TOKEN` 改為 `production` environment secret（SPEC-148），`main` 由 ruleset 保護；`offsite-backup.yml` 加回每天重新啟用排程的 `keep-schedules-enabled` job（SPEC-116），避免公開 repo 60 天沒有 commit 時停用每日備份。
+## [5.6.9] - 2026-12-09
 
 ### Fixed
-- 統一跑鞋壽命使用率取位（1 位小數四捨五入）與 80%／90% 門檻判定至 `backend/shoe_metrics.py`（`lifecycle_usage_percent`、`shoe_lifecycle`），讓 `list_my_shoes`、`nearing_end_of_life`（含月報）、`dashboard_analytics` 提醒、`shoe_analytics` 與 `highlights.shoe_suggestion` 在 79.96%／89.96% 等邊界值完全一致（TENG-2，#148）。
-- Agent `tool_done` 事件依工具回傳的 `status`／已知 `error` 代碼顯示訊息：資料庫工具的 `shoe_not_found`、`ambiguous_shoe`、`same_shoe_selected` 與 `duplicate_call_blocked`、`search_call_limit_reached` 改顯示對應中文說明，非 `web_search` 工具的未知失敗改為「資料工具執行失敗」，不再誤報為「搜尋服務暫時無法連線」（TENG-3，#149）。
-- AI 串流收尾時，關閉 provider stream 失敗不再跳過關閉 client（連線池不再洩漏），也不再蓋掉已轉成使用者訊息的 `LLMError`（TENG-1，#147）。
+- **跑鞋壽命門檻判定統一**：將跑鞋壽命使用率取位（四捨五入至小數點後 1 位）與 80%／90% 門檻判定統一至 `backend/shoe_metrics.py`（`lifecycle_usage_percent`、`shoe_lifecycle`），讓 `list_my_shoes`、`nearing_end_of_life`（含月報）、`dashboard_analytics` 提醒、`shoe_analytics` 與 `highlights.shoe_suggestion` 在 79.96%／89.96% 等邊界值結果一致，不再出現矛盾提醒（PR #154、#148、TENG-2）。
+- **AI 工具錯誤訊息精準化**：Agent `tool_done` 事件改依工具回傳的 `status` 與已知 `error` 代碼呈現訊息；資料庫工具的 `shoe_not_found`、`ambiguous_shoe`、`same_shoe_selected` 與 `duplicate_call_blocked`、`search_call_limit_reached` 改顯示對應中文說明，非 `web_search` 工具的未知失敗改報「資料工具執行失敗」，不再一律誤報為「搜尋服務暫時無法連線」（PR #156、#149、TENG-3）。
+- **LLM 串流收尾防洩漏與保留錯誤訊息**：`backend/llm.py` 的 `_close_quietly()` 補上例外攔截，關閉 provider stream 失敗時不再跳過關閉 client（避免 HTTP 連線池洩漏），也不再蓋掉原本已轉譯為友善提示的 `LLMError`（PR #152、#147、TENG-1）。
+
+### Changed
+- **AI／LLM 模組死碼清理**：移除 `backend/llm.py` 未使用的 `_DEFAULT_MODEL` 常數與 `backend/agent.py` `_chunk_event` 不可達的 `if turn.wants_tools` 分支，並精簡重複註解與 `backend/tools/search_tool.py` 無效的 `\n` 過濾條件（PR #157、#150、TENG-4）。
+- **活文件同步更新**：更新 `docs/user-guide.md` 備份格式版本說明至 `v7`（相容 `v1–v6`），補齊比賽紀錄（`race_results`）於備份、還原與異動復原的說明；更正 `README.md` 過時的 browser jobs 數量與目錄樹註解（PR #158、#151、TENG-5）。
+- **公開 Repo 安全設定與排程保活**：repo 重新公開後，`FLY_API_TOKEN` 改存於 `production` environment secret、`main` 恢復由 ruleset 保護（PR #153、SPEC-148）；`.github/workflows/offsite-backup.yml` 加回每日 `keep-schedules-enabled` job，避免公開 repo 60 天無 commit 時被停用每日備份排程（PR #155、SPEC-116）。Asset 5.6.9／shell v164，schema 16 不變。
 
 ## [5.6.8] - 2026-12-09
 
