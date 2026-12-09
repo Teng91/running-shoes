@@ -2,6 +2,9 @@
 
 ## [Unreleased]
 
+### Changed
+- repo 重新公開：`FLY_API_TOKEN` 改為 `production` environment secret（SPEC-148），`main` 由 ruleset 保護；`offsite-backup.yml` 加回每天重新啟用排程的 `keep-schedules-enabled` job（SPEC-116），避免公開 repo 60 天沒有 commit 時停用每日備份。
+
 ### Fixed
 - AI 串流收尾時，關閉 provider stream 失敗不再跳過關閉 client（連線池不再洩漏），也不再蓋掉已轉成使用者訊息的 `LLMError`（TENG-1，#147）。
 

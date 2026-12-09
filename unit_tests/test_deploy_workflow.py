@@ -409,8 +409,8 @@ def test_fly_token_jobs_run_in_the_production_environment():
     job never runs with production's secrets.
     """
     offsite = "\n".join(line for line in OFFSITE.splitlines() if not line.lstrip().startswith("#"))
-    backup = offsite.split("\n  backup:\n", 1)[1]
-    blocks = {**jobs(), "offsite-backup": backup}
+    backup, keepalive = offsite.split("\n  backup:\n", 1)[1].split("\n  keep-schedules-enabled:\n", 1)
+    blocks = {**jobs(), "offsite-backup": backup, "keep-schedules-enabled": keepalive}
     holders = {name for name, block in blocks.items() if "secrets.FLY_API_TOKEN" in block}
     assert holders == {"deploy", "rollback", "offsite-backup"}
     production = re.compile(r"^    environment:(?: production|\n      name: production\n      url: \S+)$", re.M)
@@ -419,17 +419,23 @@ def test_fly_token_jobs_run_in_the_production_environment():
         assert ("environment:" in block) == (name in holders), name
 
 
-def test_the_private_repository_runs_only_the_daily_backup_on_a_schedule():
-    """SPEC-158 (ending SPEC-116's daily re-enable): GitHub disables the schedules of a public
-    repository after 60 days without a commit, not of a private one, so no job keeps them
-    alive and no workflow grants actions: write; the backup is the only scheduled workflow."""
-    workflows = {path.name: path.read_text(encoding="utf-8") for path in (ROOT / ".github" / "workflows").glob("*.yml")}
-    scheduled = {name for name, text in workflows.items() if re.search(r"^  schedule:$", text, re.M)}
-    assert scheduled == {"offsite-backup.yml"}
+def test_offsite_backup_keeps_every_scheduled_workflow_enabled():
+    """SPEC-116: GitHub disables schedules after 60 days without a commit; re-enable them daily."""
     code = "\n".join(line for line in OFFSITE.splitlines() if not line.lstrip().startswith("#"))
-    assert re.findall(r"^  ([a-z][a-z0-9-]*):$", code.split("\njobs:\n", 1)[1], re.M) == ["backup"]
-    for name, text in workflows.items():
-        assert "actions: write" not in text and "/enable" not in text, name
+    backup, keepalive = code.split("\n  keep-schedules-enabled:\n", 1)
+    assert "actions: write" not in backup, "the job that touches production keeps read-only permissions"
+    assert re.search(r"^    permissions:\n      actions: write$", keepalive, re.M)
+    assert "needs:" not in keepalive, "the re-enable runs even when the backup fails"
+    assert "GH_TOKEN: ${{ github.token }}" in keepalive and "secrets." not in keepalive
+    assert 'gh api -X PUT "repos/$GITHUB_REPOSITORY/actions/workflows/$workflow/enable"' in keepalive
+    assert "::warning::" in keepalive and "exit 1" not in keepalive, "a failed re-enable only warns"
+    enabled = set(re.search(r"for workflow in ([^;]+);", keepalive).group(1).split())
+    scheduled = {
+        path.name
+        for path in (ROOT / ".github" / "workflows").glob("*.yml")
+        if re.search(r"^  schedule:$", path.read_text(encoding="utf-8"), re.M)
+    }
+    assert scheduled == enabled == {"offsite-backup.yml"}
 
 
 def test_every_action_from_another_repository_is_pinned_to_a_commit():

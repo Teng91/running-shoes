@@ -69,7 +69,7 @@
 | --- | --- |
 | AC-1 | `unit_tests/test_deploy_workflow.py::test_ci_tests_each_commit_once_including_docs` |
 | AC-2 | `unit_tests/test_deploy_workflow.py::test_main_push_checks_tree_verification_and_release_gate`（SPEC-159 改為比對精確 tree SHA 才跳過重複測試）、`unit_tests/test_deploy_workflow.py::test_deploy_runs_only_for_main_after_every_test_job` |
-| AC-3 | `unit_tests/test_deploy_workflow.py::test_the_private_repository_runs_only_the_daily_backup_on_a_schedule` |
+| AC-3 | `unit_tests/test_deploy_workflow.py::test_offsite_backup_keeps_every_scheduled_workflow_enabled`（2026-12-09 repo 重新公開後，續命 job 依 SPEC-116 加回） |
 | AC-4 | `unit_tests/test_deploy_workflow.py::test_drafts_run_nothing_and_change_classification_scopes_browser_and_deploy`（SPEC-159 併入 `verify` 並細分範圍）、`unit_tests/test_task_runner.py::test_browser_jobs_are_independent_and_keep_timeout_diagnostics` |
 | AC-5 | `unit_tests/test_task_runner.py::test_diagnostics_roundtrip_requires_capture_upload_download_and_content_verification` |
 | AC-6 | `unit_tests/test_docs_harness.py::test_docs_harness_reads_layout_matrix_count` |
