@@ -3,6 +3,7 @@
 ## [Unreleased]
 
 ### Changed
+- 同步 `docs/user-guide.md` 與 `README.md` 活文件：更新備份格式說明為 v7（v1–v7 相容）並補齊比賽紀錄（`race_results`）於備份、還原與異動復原的說明；更正 `README.md` 仍稱三個 browser jobs 及目錄樹註解的過時敘述（`README.md` 公開 repo 與 `Protect main` 段落已於 PR #153 重新公開後與現況一致）（TENG-5，#151）。
 - 清理 AI／LLM 模組死碼與冗餘：移除未使用的 `backend/llm.py` `_DEFAULT_MODEL` 常數與 `backend/agent.py` `_chunk_event` 不可達的 `if turn.wants_tools` 分支，並精簡 `backend/llm.py` 重複註解與 `backend/tools/search_tool.py` 無效的 `\n` 過濾條件（TENG-4，#150）。
 - repo 重新公開：`FLY_API_TOKEN` 改為 `production` environment secret（SPEC-148），`main` 由 ruleset 保護；`offsite-backup.yml` 加回每天重新啟用排程的 `keep-schedules-enabled` job（SPEC-116），避免公開 repo 60 天沒有 commit 時停用每日備份。
 
