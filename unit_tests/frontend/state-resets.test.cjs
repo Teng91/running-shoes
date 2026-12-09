@@ -8,6 +8,7 @@ function nodes() {
     id, value: '', textContent: '', hidden: false, disabled: false, children: ['stale'],
     classList: { removed: [], remove(name) { this.removed.push(name); } },
     replaceChildren() { this.children = []; this.textContent = ''; },
+    setAttribute(name, value) { this[name] = value; },
   } });
 }
 
@@ -58,6 +59,42 @@ test('SPEC-161 a sign-out closes the export dialog and clears its error', () => 
   const { elements } = runResets(['account-export'], {}, extract('closeExportModal'));
   assert.deepEqual(elements['export-modal'].classList.removed, ['active']);
   assert.equal(elements['export-error'].textContent, '');
+});
+
+// SPEC-160: the next account can never see, or save, the previous account's race or admin codes.
+test('SPEC-160 a sign-out closes the race goal form and empties its fields', () => {
+  const elements = new Proxy({}, { get: (target, id) => target[id] ||= {
+    id, value: 'previous', textContent: 'previous', hidden: false, setAttribute(name, value) { this[name] = value; } } });
+  const resets = new Map();
+  const context = nodeVm.createContext({ document: { getElementById: id => elements[id] },
+    registerFeatureReset: (name, reset) => resets.set(name, reset), raceGoalSaving: true, raceGoal: { race_name: 'A' } });
+  nodeVm.runInContext(`${extract('raceFormValues')}\n${extract('setRaceSettingsOpen')}\n`
+    + featureRegistrations(/^registerFeatureReset\('race-goal-form'/gm), context);
+  resets.get('race-goal-form')();
+  assert.equal(elements['race-settings'].hidden, true, 'the form is closed, so prepareRaceForm fills it again');
+  assert.equal(elements['race-edit-toggle'].hidden, false);
+  for (const id of ['race-name', 'race-date', 'race-target', 'race-ref-distance', 'race-ref-time', 'race-ref-temp', 'race-plan-weeks']) {
+    assert.equal(elements[id].value, '', id);
+  }
+  assert.equal(elements['race-distance'].value, '21.0975', 'the default distance');
+  assert.equal(elements['race-goal-summary'].textContent, '');
+});
+
+test('SPEC-160 a sign-out closes the admin panel and drops every code it showed', () => {
+  const { elements } = runResets(['admin-panel'], {}, extract('closeAdminModal'));
+  assert.deepEqual(elements['admin-modal'].classList.removed, ['active']);
+  for (const id of ['invite-result', 'reset-result']) assert.equal(elements[id].textContent, '', id);
+  assert.deepEqual(elements['invite-list'].children, []);
+  for (const id of ['invite-code', 'invite-note', 'reset-username']) assert.equal(elements[id].value, '', id);
+});
+
+test('SPEC-160 a storage error stays with the account that met it, unless storage never opened', () => {
+  for (const [ready, kept] of [[true, ''], [false, 'unavailable']]) {
+    const localWorkspace = { ready, error: ready ? 'quota' : 'unavailable', readFailed: true, fresh: new Set(), editors: {},
+      controller: { detach() {} } };
+    runResets(['local-workspace'], { localWorkspace, persistWorkspaceDrafts() {}, setWorkspaceSyncState() {} });
+    assert.equal(localWorkspace.error, kept);
+  }
 });
 
 function calendarPage() {

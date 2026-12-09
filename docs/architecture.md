@@ -704,6 +704,7 @@ flowchart LR
 - **限流**：`rate_limits.consume()` 把同一請求的所有視窗放在一個交易，滿了就整筆回滾；限額來自 `app.state.settings`，不再保留記憶體桶。SPEC-071 再加上 AI 的每帳號與全站 24 小時視窗，限流桶保留 24 小時。
 - **稽核 trigger**：每次啟動依目前欄位重建，避免舊欄位清單使快照不完整或使寫入失敗。
 - **Strava**：`strava_import.parse_activity_dates()` 把 UTC 時間戳轉為帳號時區的日期（SPEC-147，路由以 `clock.zone_for(current_user)` 傳入）。`date_corrections()` 只修正仍停在舊 UTC 日期的既有活動（只對 `Asia/Taipei` 帳號），`services/strava_imports.py` 在匯入交易中移動日期與月跑量。
+- **v5.6.8**：CI 部署允許清單（SPEC-165）。`verify.yml` 的分類以 `deploy_re` 允許清單決定是否部署，只在 `verify` 跑的腳本不觸發 `frontend-browser`；模組邊界與依賴方向不變。
 - **v5.6.7**：v5.6.6 檢查的後續（SPEC-164）。`architecture-check` 擁有純模組規則（`pure_module_violations`）；`account_import_changes.build_changes` 拆出 `_goal_changes`、`_race_changes`、`_report_changes`，`race_goals.save_race_goal` 拆出 `_goal_values`、`_expected_version`、`_upsert_goal`，兩者複雜度從上限 9 降到 7 以下，行為不變；備份測試確認下載把自己的目標交給重試清除。第 7.1 節改寫成每日排程與重試的現況。
 - **v5.6.6**：異地備份下載重試與比賽規則純模組（SPEC-163）。`scripts/offsite_backup._fly_command` 的 `partial` 參數讓下載每次嘗試前先刪掉前一次留下的檔案（`flyctl ssh sftp get` 不覆寫既有檔案）。`goal_edit_patch` 從 `services/race_results.py` 移到新的 `backend/race_result_rules.py`，`services/account_import_changes` 不再依賴任何 service（`test_architecture_boundaries` 檢查）。
 - **v5.6.5**：還原時比賽紀錄跟著同一天的目標更新（SPEC-162）。同一天修改目標寫進那天比賽的規則成為 `goal_edit_patch`，`follow_goal_edit` 與 `account_import_changes.build_changes` 共用；備份沒有那天的比賽時，修改放進 `changes.race_results`，由 `account_import._import_race_results` 套用，預覽的 `updated_race_results` 一併計算。`race_goals.save_race_goal` 在目標已不存在卻帶了版本號時回 409。

@@ -118,9 +118,21 @@ def test_drafts_run_nothing_and_change_classification_scopes_browser_and_deploy(
         (["unit_tests/api_contract.json"], "all", "true"),
         (["backend/routers/runs.py", "unit_tests/test_api.py"], "e2e_only", "true"),
         (["README.md", "frontend/app.js"], "all", "true"),
-        ([".github/pull_request_template.md"], "all", "true"),
+        ([".github/pull_request_template.md"], "all", "false"),
+        # SPEC-165: check-only scripts skip browsers; only image and pipeline inputs deploy.
+        (["scripts/check_architecture.py", "unit_tests/test_architecture_boundaries.py", "AGENTS.md"], "none", "false"),
+        (["scripts/architecture_ratchet.json", "scripts/check_docs.py", "scripts/offsite_backup.py"], "none", "false"),
+        (["scripts/database_backup.py"], "none", "true"),
+        (["scripts/rollback_schema_sixteen.sql", "backend/migrations.py"], "e2e_only", "true"),
+        (["scripts/build_frontend.py"], "all", "false"),
+        (["scripts/release_check.py"], "all", "true"),
+        ([".github/workflows/offsite-backup.yml"], "all", "false"),
+        ([".github/workflows/verify.yml"], "all", "true"),
+        (["package.json", "CHANGELOG.md"], "all", "true"),
+        (["requirements.txt"], "e2e_only", "true"),
         (["docs/moved.js", "frontend/moved.js"], "all", "true"),
         ([], "all", "true"),
+        (["(too many files)"], "all", "true"),
     )
     for files, scope, deploy_needed in cases:
         for event in ("pull_request", "push"):

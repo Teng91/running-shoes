@@ -2,6 +2,15 @@
 
 ## [Unreleased]
 
+## [5.6.8] - 2026-12-09
+
+### Changed
+- **只為正式映像的輸入部署**（SPEC-165）：CI 是否部署改看允許清單（`backend/`、`frontend/`、`Dockerfile`、`fly.toml`、`requirements.txt`、版號、API 契約、映像內的備份與回滾腳本、release-check 與部署流程本身），只改檢查腳本、PR 範本或其他 workflow 時不再重新部署同一份程式碼；檔案清單取不到或被截斷時照常部署。只在 `verify` 跑的腳本（架構、文件、密鑰檢查、ratchet、stop hook、備份與回滾 SQL）不再觸發約 10 分鐘的瀏覽器測試。README 改寫實測的 CI 時間（完整 PR 約 12–13 分鐘）。
+- 架構檢查遇到改名或刪除的純模組時寫出模組名稱，不再因 `FileNotFoundError` 中斷；AGENTS、README 與測試策略的文字更正（原 PR #145）。
+
+### Fixed
+- 補上 SPEC-160 帳號切換重設的回歸測試：目標賽事表單、管理員面板與本機工作區錯誤。Asset 5.6.8／shell v163，schema 16 不變。
+
 ## [5.6.7] - 2026-12-07
 
 ### Changed

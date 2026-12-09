@@ -56,8 +56,8 @@ Python 3.13 · FastAPI · SQLAlchemy · SQLite · 原生 JavaScript（不需要�
 | 項目 | 數量 |
 | --- | --- |
 | 正式版本 | 2026-06 開始，目前 v5.6；每個版本都有 tag 與 GitHub Release |
-| 自動化測試 | Python 932 項、前端 Node 回歸 303 項、26 組版面設定（WebKit／Chromium × 亮色 10 種、暗色 3 種尺寸）、真實 CRUD E2E 與 PWA 升級／離線測試 |
-| 功能規格 | 163 份 SPEC，每份含 Goals、帳號隔離、migration／rollback 與 AC 追蹤 |
+| 自動化測試 | Python 932 項、前端 Node 回歸 306 項、26 組版面設定（WebKit／Chromium × 亮色 10 種、暗色 3 種尺寸）、真實 CRUD E2E 與 PWA 升級／離線測試 |
+| 功能規格 | 164 份 SPEC，每份含 Goals、帳號隔離、migration／rollback 與 AC 追蹤 |
 | API | 74 個端點，與 `unit_tests/api_contract.json` 及下方 API 表自動比對 |
 | 資料庫 | SQLite schema 16，每一版都有守衛的回滾腳本 |
 | 部署 | Fly.io 1 台 256MB 機器＋加密 volume，閒置自動休眠 |
@@ -201,7 +201,7 @@ flowchart LR
 ## 品質：測試與規格
 
 - **Python 932 項**：API、交易與並行、migration 與回滾、備份往返、帳號隔離、Agent 規劃與工具（外部 LLM 與搜尋一律 mock），一律使用暫存或記憶體資料庫，不碰正式 `shoes.db`。
-- **前端 Node 回歸 303 項**：以 `vm` 載入實際前端程式，驗證狀態、競態、草稿、串流與圖表資料。
+- **前端 Node 回歸 306 項**：以 `vm` 載入實際前端程式，驗證狀態、競態、草稿、串流與圖表資料。
 - **瀏覽器**：Playwright 在 WebKit 與 Chromium 跑 26 組版面設定（含幾何對齊與無溢出）、真實 FastAPI＋暫存 SQLite 的 CRUD E2E、Service Worker 升級與離線；失敗時保存截圖與 trace。
 - **修 bug 先寫重現測試**：例如 v4.17.0 的 CI 抓到新圖表檔案重複宣告全域常數，修正時同時加上掃描所有 script 的測試。
 - **文件也被測**：`docs-check` 比對 README 的測試數、工具數、API 表、目錄樹與規格的 AC 追蹤，數字對不上 CI 就失敗。
@@ -263,6 +263,7 @@ merge 到 main ─▶ 精確 tree SHA 已在 PR 全綠時跳過重複測試 → 
 | 2026-12-07 | v5.6.5 | 更新模式還原在同一天改了目標時，那天的比賽紀錄跟著更新；其他分頁刪除的目標賽事不會被舊表單復活 |
 | 2026-12-07 | v5.6.6 | 異地備份下載中途斷線時重試會從乾淨的檔案重來；比賽規則移到純計算模組；架構、測試策略與 README 補齊 v5.6.3 以來的說明 |
 | 2026-12-07 | v5.6.7 | 架構檢查接手比賽規則純模組的依賴規則（連間接依賴一起看）；還原與儲存比賽目標的兩個函式拆小，行為不變；異地備份文件寫明重試與排程延後 |
+| 2026-12-09 | v5.6.8 | CI 只在正式映像或部署流程有改動時才部署，只改檢查腳本不再跑瀏覽器測試；README 寫實測的 CI 時間；補上帳號切換重設的測試 |
 
 ---
 
@@ -996,7 +997,7 @@ Playwright／Chromium／WebKit 齊全時，也會執行版面測試。
 避免每次停止都重跑。Hook 不會呼叫其他模型、外部 API，或傳送提示、diff、原始碼與測試輸出。
 GitHub Actions 會在 pull request 執行 `verify`，並以三個可獨立重跑的 browser jobs 執行完整版面矩陣、真實 CRUD E2E 與 PWA 升級／離線測試；push 到 main 時再依序快照、部署、檢查並發版（見「日常開發流程、自動部署與發版」）；Dependabot 每月以單一 PR 合併 GitHub Actions 更新；Python 只接收安全性更新 PR，例行升級依下方 `uv pip compile --universal` 步驟手動重編鎖定檔（Dependabot 產生的鎖定檔會遺失 Windows 條件）。
 
-本次驗證基線為 Python **932 passed**、前端回歸測試 **303 passed**；測試數量會隨功能與修正持續增加，實際結果以 `python3 scripts/task.py verify` 與 CI 當次輸出為準。
+本次驗證基線為 Python **932 passed**、前端回歸測試 **306 passed**；測試數量會隨功能與修正持續增加，實際結果以 `python3 scripts/task.py verify` 與 CI 當次輸出為準。
 版面檢查涵蓋 WebKit／Chromium、亮色模式的 10 組直橫向尺寸與暗色模式的 3 組（320、768、1440 寬；暗色只換顏色、不改版面），共 26 組設定，檢查四個功能分頁與月報、三個認證表單、圖表、全部彈窗、行內編輯、停用／錯誤及空資料狀態。
 
 主要表單、工具列與彈窗操作統一為 44px 控制項；桌面表格內的緊湊操作為 36px，手機至少 44px。
@@ -1156,9 +1157,9 @@ unset MIGRATION_PASSWORD_VALUE
 其他行為：
 
 - 只有 pull request 跑完整測試，測的是「分支合併進目前 `main`」後的結果，不部署；推到分支但還沒開 PR 時不跑；draft PR 也不跑，按「Ready for review」才跑，改到一半先開 draft 不花分鐘數。同一個 PR 有更新的 push 時，舊的那次會被取消。
-- 合併到 `main` 後先比對精確 Git `tree.sha` 是否已在近期成功的 PR run 通過所有必要步驟（SPEC-159）：吻合才略過重複測試直接部署；直接 push、草稿 PR、落後 `main` 或手動執行仍會完整重測。非正式映像檔案（含 `requirements-dev.*` 與 `pyproject.toml`）改動不部署。
-- `verify` 內建檔案變更分類（不另開 job）：純 Markdown／`docs/`／Python 測試／開發依賴（`requirements-dev.*`、`pyproject.toml`）跳過 `frontend-browser`；純後端改動只跑 `frontend-e2e`；其他改動或分類異常時跑完整瀏覽器測試。
-- repo 是私人的，每個 job 至少算 1 分鐘，計入每月的 Actions 額度；完整 PR 測試約 8–9 分鐘（純後端約 5 分鐘、純文件約 2 分鐘），已綠燈 PR 合併後 `main` 部署約 3–5 分鐘，一個 PR 合計約 12–14 分鐘。
+- 合併到 `main` 後先比對精確 Git `tree.sha` 是否已在近期成功的 PR run 通過所有必要步驟（SPEC-159）：吻合才略過重複測試直接部署；直接 push、草稿 PR、落後 `main` 或手動執行仍會完整重測。只有正式映像與部署流程的輸入（`backend/`、`frontend/`、`Dockerfile`、`fly.toml`、`requirements.txt`、版號、`unit_tests/api_contract.json`、映像內的備份與回滾腳本、release-check 腳本、`verify.yml` 與 `.github/actions/`）改動才部署；清單外的改動不部署，檔案清單取不到或被截斷時照常部署（SPEC-165）。
+- `verify` 內建檔案變更分類（不另開 job）：純 Markdown／`docs/`／Python 測試／開發依賴（`requirements-dev.*`、`pyproject.toml`）／只在 `verify` 跑的腳本（架構、文件、密鑰檢查、ratchet、stop hook、備份與回滾 SQL）跳過 `frontend-browser`；純後端改動只跑 `frontend-e2e`；其他改動或分類異常時跑完整瀏覽器測試。
+- repo 是私人的，每個 job 至少算 1 分鐘，計入每月的 Actions 額度；實測（v5.6.3）完整 PR 測試約 12–13 分鐘（`verify` 約 2.5 分鐘，`frontend-browser` 約 10 分鐘：版面矩陣 5 分鐘、E2E 3.5 分鐘、PWA 與診斷約 1 分鐘，瀏覽器套件依序跑），E2E 重跑一次再加約 3.5 分鐘；純後端約 7 分鐘、純文件或只改檢查腳本約 2.5 分鐘；已綠燈 PR 合併後 `main` 部署約 3–4 分鐘。
 - 沒有排程執行；依賴弱點掃描在每個 PR 的 `verify` 裡執行，Dependabot 另外會開升級 PR。
 - commit 訊息含 `[skip ci]` 時整個 workflow 都不跑；PR 會因為缺少必要檢查而無法合併。
 - main 的執行一次跑一個，正在部署的不會被取消；排隊時 GitHub 只保留最新的一個，中間那次會被跳過，最後部署的一定是最新的 main。
