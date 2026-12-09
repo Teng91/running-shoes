@@ -218,7 +218,7 @@ merge 到 main ─▶ 精確 tree SHA 已在 PR 全綠時跳過重複測試 → 
                （release-check 失敗且 schema 沒變 ─▶ 自動回到上一版映像）
 ```
 
-- repo 是私人的，每個 job 的分鐘數都計入 GitHub Actions 每月額度，所以盡量少跑（SPEC-158、SPEC-159）：分支 push 與 draft PR 不跑、變更分類併入 `verify`、三個瀏覽器套件合併成單一容器、`main` 驗證精確 tree SHA 免重測、無新版號跳過 `release`，沒有排程。
+- CI 盡量少跑（SPEC-158、SPEC-159，repo 私人時為了省 Actions 額度而訂，公開後沿用以縮短等待）：分支 push 與 draft PR 不跑、變更分類併入 `verify`、三個瀏覽器套件合併成單一容器、`main` 驗證精確 tree SHA 免重測、無新版號跳過 `release`，沒有排程。
 
 - 只有部署、回滾與異地備份 job 引用 `FLY_API_TOKEN`，它們在只允許 `main` 的 `production` environment 中執行；測試 job 沒有任何 secret，fork 的 PR 也拿不到。token 是 `production` environment secret，分支上改過的 workflow 也拿不到（見維運手冊「一次性設定」）。
 - 瀏覽器 job 失敗會重跑一次；重跑後通過時仍留下警告、run summary 的一行說明與第一次的診斷 artifact，不穩定的測試不會被藏起來（SPEC-144）。
@@ -1144,7 +1144,7 @@ unset MIGRATION_PASSWORD_VALUE
 
 ### 日常開發流程、自動部署與發版（SPEC-048）
 
-之後不必在本機執行 `fly deploy`：**PR 合併進 `main` 就會自動部署**。repo 是私人的，GitHub 免費方案不能用 ruleset 或 branch protection，所以 `main` 沒有強制保護：請只透過 PR 合併，等 PR 的 `verify` 與 `frontend-browser` 全部通過再按 merge（`.github/rulesets/main.json` 是 repo 公開時用的設定，現在不生效）。合併後 `main` 會檢查精確 Git tree SHA 是否已在 PR 通過所有必要步驟，通過才省略重複測試直接部署；未測過或落後 `main` 仍會完整重測。`.github/workflows/verify.yml` 依序執行，前一步沒過，後面就不跑：
+之後不必在本機執行 `fly deploy`：**PR 合併進 `main` 就會自動部署**。repo 是公開的，`main` 受 ruleset `Protect main`（`.github/rulesets/main.json`）保護：只能透過 PR 合併，PR 要跟上 `main`，且 `verify` 與 `frontend-browser` 都通過（被跳過也算通過）；不能 force push 或刪除 `main`。合併後 `main` 會檢查精確 Git tree SHA 是否已在 PR 通過所有必要步驟，通過才省略重複測試直接部署；未測過或落後 `main` 仍會完整重測。`.github/workflows/verify.yml` 依序執行，前一步沒過，後面就不跑：
 
 1. **測試**：`verify`（變更分類、後端、前端、文件與安全檢查）通過後跑 `frontend-browser`（合併版面矩陣、CRUD E2E、PWA 與 diagnostics 往返）。三個瀏覽器套件與部署後檢查遇到失敗會自動重跑一次，因為 CI 的 WebKit 偶爾回報內部錯誤；重跑通過仍會留下黃色警告，真正的錯誤兩次都會失敗。
 2. **部署前快照**：在 Fly 主機上用 `scripts/database_backup.py create` 建立並驗證一份資料庫快照（`/data/backups/predeploy`，保留最新 10 份）。快照失敗就不部署。快照留在 Fly 的 volume 上，不會下載到 GitHub。
@@ -1159,7 +1159,7 @@ unset MIGRATION_PASSWORD_VALUE
 - 只有 pull request 跑完整測試，測的是「分支合併進目前 `main`」後的結果，不部署；推到分支但還沒開 PR 時不跑；draft PR 也不跑，按「Ready for review」才跑，改到一半先開 draft 不花分鐘數。同一個 PR 有更新的 push 時，舊的那次會被取消。
 - 合併到 `main` 後先比對精確 Git `tree.sha` 是否已在近期成功的 PR run 通過所有必要步驟（SPEC-159）：吻合才略過重複測試直接部署；直接 push、草稿 PR、落後 `main` 或手動執行仍會完整重測。只有正式映像與部署流程的輸入（`backend/`、`frontend/`、`Dockerfile`、`fly.toml`、`requirements.txt`、版號、`unit_tests/api_contract.json`、映像內的備份與回滾腳本、release-check 腳本、`verify.yml` 與 `.github/actions/`）改動才部署；清單外的改動不部署，檔案清單取不到或被截斷時照常部署（SPEC-165）。
 - `verify` 內建檔案變更分類（不另開 job）：純 Markdown／`docs/`／Python 測試／開發依賴（`requirements-dev.*`、`pyproject.toml`）／只在 `verify` 跑的腳本（架構、文件、密鑰檢查、ratchet、stop hook、備份與回滾 SQL）跳過 `frontend-browser`；純後端改動只跑 `frontend-e2e`；其他改動或分類異常時跑完整瀏覽器測試。
-- repo 是私人的，每個 job 至少算 1 分鐘，計入每月的 Actions 額度；實測（v5.6.3）完整 PR 測試約 12–13 分鐘（`verify` 約 2.5 分鐘，`frontend-browser` 約 10 分鐘：版面矩陣 5 分鐘、E2E 3.5 分鐘、PWA 與診斷約 1 分鐘，瀏覽器套件依序跑），E2E 重跑一次再加約 3.5 分鐘；純後端約 7 分鐘、純文件或只改檢查腳本約 2.5 分鐘；已綠燈 PR 合併後 `main` 部署約 3–4 分鐘。
+- 公開 repo 的 Actions 分鐘數不計費；實測（v5.6.3）完整 PR 測試約 12–13 分鐘（`verify` 約 2.5 分鐘，`frontend-browser` 約 10 分鐘：版面矩陣 5 分鐘、E2E 3.5 分鐘、PWA 與診斷約 1 分鐘，瀏覽器套件依序跑），E2E 重跑一次再加約 3.5 分鐘；純後端約 7 分鐘、純文件或只改檢查腳本約 2.5 分鐘；已綠燈 PR 合併後 `main` 部署約 3–4 分鐘。
 - 沒有排程執行；依賴弱點掃描在每個 PR 的 `verify` 裡執行，Dependabot 另外會開升級 PR。
 - commit 訊息含 `[skip ci]` 時整個 workflow 都不跑；PR 會因為缺少必要檢查而無法合併。
 - main 的執行一次跑一個，正在部署的不會被取消；排隊時 GitHub 只保留最新的一個，中間那次會被跳過，最後部署的一定是最新的 main。
@@ -1318,7 +1318,7 @@ Machine 若已停止，先用 `fly machine start <id> -a running-shoes` 啟動�
 2. 把 `.db`、`.sha256`、`manifest.json` 打包並確認三個檔案都在，再用 [age](https://age-encryption.org) 以公鑰 `BACKUP_AGE_RECIPIENT` 加密；明文不論成功或失敗都會刪除，輸出不是 age 格式就不上傳（SPEC-148）。
 3. 只上傳 `.tar.gz.age` 為 artifact，保留 30 天。
 
-這套設計是在 repo 公開時訂的（任何登入 GitHub 的人都看得到 artifact 和 log），repo 改回私人後照舊：只上傳加密檔，log 只印檔名與大小。CI 只有公鑰，整個 workflow 沒有能解密備份的東西：就算 CI 的 secret 外洩，備份也解不開。私鑰只在你手上。私人 repo 的 Actions 分鐘數與 artifact 儲存空間計入 GitHub 的免費額度，每天的備份約 2 分鐘。
+repo 是公開的，任何登入 GitHub 的人都看得到 artifact 和 log，所以只上傳加密檔，log 只印檔名與大小。CI 只有公鑰，整個 workflow 沒有能解密備份的東西：就算 CI 的 secret 外洩，備份也解不開。私鑰只在你手上。公開前已刪除 2026-11-29 以前以通行碼加密的舊 artifact，現存的備份都是 age 公鑰加密。
 
 設定（只需一次）：
 
@@ -1334,7 +1334,7 @@ Machine 若已停止，先用 `fly machine start <id> -a running-shoes` 啟動�
 
 換金鑰：產生新的一組、更新 `BACKUP_AGE_RECIPIENT`；舊私鑰保留到用它加密的最後一份 artifact 到期（30 天）為止。
 
-排程續命：repo 公開時，`keep-schedules-enabled` job 每天重新啟用排程，避免 GitHub 在 60 天沒有 commit 時停用（SPEC-116）。私人 repo 不會被這樣停用，所以 SPEC-158 移除了這個 job。
+排程續命：公開 repo 連續 60 天沒有 commit 時，GitHub 會停用排程。SPEC-158（私人 repo 時期）移除了每天重新啟用排程的 `keep-schedules-enabled` job，所以長時間沒有 commit 時，要到 Actions 頁面確認 `offsite-backup` 仍啟用（`gh workflow enable offsite-backup.yml`）。
 
 還原：從 Actions 執行頁下載 artifact（zip 解開後是 `.tar.gz.age`），把私鑰從密碼管理器暫存到 Git 以外的私人位置，然後：
 
