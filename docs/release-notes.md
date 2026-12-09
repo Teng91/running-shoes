@@ -4,6 +4,12 @@
 每版的摘要見 [CHANGELOG.md](../CHANGELOG.md)；目前的功能與操作方式以 [README](../README.md) 為準。
 這裡保留當時的文字，後續版本可能已調整其中的行為。
 
+### CI 部署允許清單與只跑在 verify 的腳本（SPEC-165，v5.6.8）
+
+- `verify.yml` 的檔案分類以 `deploy_re` 允許清單決定 `deploy_needed`，取代原本的不部署清單；沒有檔案清單或出現 `(too many files)` 時仍是 `browser_scope=all`、`deploy_needed=true`。`verify_only` 列出的檢查、備份腳本與回滾 SQL 不觸發瀏覽器測試。
+- `scripts/check_architecture.pure_module_violations()` 對不存在的純模組回報名稱（原 PR #145）。
+- 回滾：revert workflow 變更或直接部署 v5.6.7 image；沒有資料、schema 或 API 相依。
+
 ### 備份下載測試、純模組檢查、函式複雜度與文件更正（SPEC-164，v5.6.7）
 
 - `scripts/check_architecture.pure_module_violations()`：`race_result_rules.py` 追到間接依賴都不碰 `backend.services`、FastAPI 或 Starlette；`race_result_rules.py` 與 `services/account_import_changes.py` 自己的 import（含相對 import）不含 service、SQLAlchemy、FastAPI 或 Starlette。`account_import_changes` 只看自己的 import，因為 `backup_contract` 從 `services.retention` 取上限常數（v5.6.6 說它「不再依賴任何 service」指的是直接依賴）。

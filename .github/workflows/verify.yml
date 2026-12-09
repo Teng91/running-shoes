@@ -70,12 +70,17 @@ jobs:
             files=$(gh api "repos/$GITHUB_REPOSITORY/compare/$BEFORE...$GITHUB_SHA" \
               --jq 'if (.files | length) < 300 then .files[] | .filename, (.previous_filename // empty) else "(too many files)" end' 2>/dev/null || true)
           fi
-          # Dev-only inputs (requirements-dev.*, pyproject.toml tool settings) never reach the
-          # browser container (runtime requirements.txt only) or the Docker image.
-          non_browser_re='^(docs/.+|[^/]+\.md|unit_tests/(test_.+\.py|conftest\.py|token_helpers\.py|agent_eval_cases\.json)|requirements-dev\.(in|txt)|pyproject\.toml)$'
-          backend_only_re='^(docs/.+|[^/]+\.md|unit_tests/(test_.+\.py|conftest\.py|token_helpers\.py|agent_eval_cases\.json)|backend/.+|requirements(-dev)?\.(in|txt)|pyproject\.toml)$'
-          non_deploy_re='^(docs/.+|[^/]+\.md|unit_tests/.+|requirements-dev\.(in|txt)|pyproject\.toml)$'
-          if [ -z "$files" ]; then
+          # Dev-only inputs (requirements-dev.*, pyproject.toml tool settings) and the scripts that
+          # only verify runs (repository checks, backups, rollback SQL; SPEC-165) never reach a browser.
+          verify_only='scripts/(architecture_ratchet\.json|check_architecture\.py|check_docs\.py|check_secrets\.py|claude_stop_hook\.py|claude_stop_hook_launcher\.cjs|document_contracts\.py|offsite_backup\.py|database_backup\.py|[^/]+\.sql)'
+          non_browser_re="^(docs/.+|[^/]+\\.md|unit_tests/(test_.+\\.py|conftest\\.py|token_helpers\\.py|agent_eval_cases\\.json)|requirements-dev\\.(in|txt)|pyproject\\.toml|$verify_only)\$"
+          backend_only_re="^(docs/.+|[^/]+\\.md|unit_tests/(test_.+\\.py|conftest\\.py|token_helpers\\.py|agent_eval_cases\\.json)|backend/.+|requirements(-dev)?\\.(in|txt)|pyproject\\.toml|$verify_only)\$"
+          # SPEC-165: deploy only for what the image or the deploy pipeline is built from (an
+          # allowlist): the image's own files, the version, the API contract release-check reads,
+          # release-check itself and this workflow's deploy path.
+          deploy_re='^(backend/.+|frontend/.+|Dockerfile|fly\.toml|requirements\.txt|package(-lock)?\.json|scripts/(database_backup\.py|[^/]+\.sql|release_check\.py|release_browser\.cjs)|unit_tests/api_contract\.json|\.github/workflows/verify\.yml|\.github/actions/.+)$'
+          # An allowlist must fail closed: no list, or a truncated one, runs and deploys everything.
+          if [ -z "$files" ] || printf '%s\n' "$files" | grep -qx '(too many files)'; then
             browser_scope=all
             deploy_needed=true
           else
@@ -86,10 +91,10 @@ jobs:
             else
               browser_scope=all
             fi
-            if ! printf '%s\n' "$files" | grep -Evq "$non_deploy_re" && ! printf '%s\n' "$files" | grep -Eq '^unit_tests/api_contract\.json$'; then
-              deploy_needed=false
-            else
+            if printf '%s\n' "$files" | grep -Eq "$deploy_re"; then
               deploy_needed=true
+            else
+              deploy_needed=false
             fi
           fi
           echo "browser_scope=$browser_scope" >> "$GITHUB_OUTPUT"

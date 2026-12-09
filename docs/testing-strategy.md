@@ -58,7 +58,7 @@ flowchart BT
 | 月報時區一致性 | Python UTC serializer / GET / history + browser local formatting | SQLite 無時區值誤作本地時間，讀取與完成時間相差 8 小時 |
 | Strava worker 隔離 | `test_strava_worker_keeps_event_loop_responsive` + 原 transaction tests | parse/service 在 event loop 執行、worker 停頓時 loop 也停頓，或交易／隔離回歸 |
 | 前端責任拆分 | Node single-responsibility / HTML / SW order + 全分頁 browser matrix | 匯出、目標或圖表函式漏載，或功能重新混合 |
-| 模組依賴方向 | `architecture-check` | circular dependency 或重複 API route |
+| 模組依賴方向 | `architecture-check` | circular dependency、重複 API route，或純規則／還原欄位修改碰到 service、SQLAlchemy、FastAPI（SPEC-164） |
 | App composition 隔離 | app factory tests | lifespan 誤用正式 database globals 或設定漂移 |
 | API contract | method/path snapshot | endpoint 被意外新增、刪除或改名 |
 | Runtime module boundary | architecture check + frontend asset/order regressions | router/service 或 plain-script dependency 再次混合 |
@@ -317,6 +317,10 @@ SPEC-032：合成資料驗證歷史筆數上限（v4.7.3 起 10,000／10,001）�
 ## SPEC-161 換帳號清空分析頁與帳號設定，跨午夜的點擊不吃掉重新整理
 
 [規格與具名案例](specs/161-frontend-state-resets.md) 以 `vm` 執行各功能實際的 `registerFeatureReset` 敘述：登出後個人最佳、比賽卡片、課表、熱力圖、年度回顧與各圖說明清空，進行中的載入作廢；帳號設定的 email、驗證碼與六個狀態文字清空，「移除 email」隱藏；匯出對話框關閉、錯誤清除。跨午夜後先點擊或打開表單，下一次 focus 仍作廢依今天計算的資源並重畫一次。
+
+## SPEC-165 CI 部署允許清單
+
+[規格與具名案例](specs/165-ci-scope-allowlist.md) 以替身 `gh` 執行 `verify.yml` 的分類腳本：檢查腳本、備份腳本、回滾 SQL、建置腳本、release-check、其他 workflow、版號、`requirements.txt` 與截斷的檔案清單各得到預期的 `browser_scope` 與 `deploy_needed`；Node 測試執行目標賽事表單、管理員面板與本機工作區的重設。
 
 ## SPEC-160 全面稽核的修正與清理
 

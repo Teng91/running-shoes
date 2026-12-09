@@ -48,7 +48,7 @@
 ## Acceptance criteria
 
 - [x] AC-1：Given 從 Fly 拉一份備份，When `pull_backup` 建立快照並下載快照與 checksum，Then 兩次下載都把自己的本機目標交給 `_fly_command` 清除，快照指令沒有。
-- [x] AC-2：Given 純規則透過另一個模組碰到 service，或還原欄位修改以相對 import 引用 service，When 執行架構檢查，Then 兩者都被列出；目前的程式沒有任何違規。
+- [x] AC-2：Given 純規則透過另一個模組碰到 service，或還原欄位修改以相對 import 引用 service，When 執行架構檢查，Then 兩者都被列出；清單上的模組改名或刪除時寫出是哪一個，而不是丟出 traceback；目前的程式沒有任何違規。
 - [x] AC-3：Given 拆分後的 `build_changes` 與 `save_race_goal`，When 儲存目標與更新模式還原，Then 舊表單仍不能讓已刪除的目標復活，同一天的目標修改仍帶到那天的比賽。
 
 ## Test traceability
@@ -56,5 +56,5 @@
 | Acceptance criterion | Named test / command |
 | --- | --- |
 | AC-1 | `unit_tests/test_offsite_backup.py::test_offsite_pull_publishes_only_verified_restore_drilled_private_copy` |
-| AC-2 | `unit_tests/test_architecture_boundaries.py::test_pure_rules_are_checked_transitively_and_patches_by_their_own_imports`、`unit_tests/test_architecture_boundaries.py::test_pure_race_rules_and_import_patches_need_no_service`、`python3 scripts/task.py architecture-check` |
+| AC-2 | `unit_tests/test_architecture_boundaries.py::test_pure_rules_are_checked_transitively_and_patches_by_their_own_imports`、`unit_tests/test_architecture_boundaries.py::test_a_renamed_pure_module_is_named_instead_of_crashing`、`unit_tests/test_architecture_boundaries.py::test_pure_race_rules_and_import_patches_need_no_service`、`python3 scripts/task.py architecture-check` |
 | AC-3 | `unit_tests/test_race_readiness.py::test_a_stale_form_never_brings_back_a_deleted_race_goal`、`unit_tests/test_account_restore.py::test_an_update_restore_carries_a_same_day_goal_change_to_its_race` |
