@@ -1334,7 +1334,7 @@ repo 是公開的，任何登入 GitHub 的人都看得到 artifact 和 log，�
 
 換金鑰：產生新的一組、更新 `BACKUP_AGE_RECIPIENT`；舊私鑰保留到用它加密的最後一份 artifact 到期（30 天）為止。
 
-排程續命：公開 repo 連續 60 天沒有 commit 時，GitHub 會停用排程。SPEC-158（私人 repo 時期）移除了每天重新啟用排程的 `keep-schedules-enabled` job，所以長時間沒有 commit 時，要到 Actions 頁面確認 `offsite-backup` 仍啟用（`gh workflow enable offsite-backup.yml`）。
+排程續命（SPEC-116）：公開 repo 連續 60 天沒有 commit 時，GitHub 會悄悄停用所有排程 workflow。同一個 workflow 的 `keep-schedules-enabled` job 每天以 `GITHUB_TOKEN` 重新啟用 `offsite-backup.yml`（唯一有排程的 workflow），不產生 commit；只有這個 job 有 `actions: write`，失敗只發警告，不影響備份。repo 私人時 SPEC-158 移除過它，2026-12-09 repo 重新公開時加回。GitHub 沒有文件保證這會重設 60 天計時；若仍收到排程停用的通知信，執行 `gh workflow enable offsite-backup.yml`。
 
 還原：從 Actions 執行頁下載 artifact（zip 解開後是 `.tar.gz.age`），把私鑰從密碼管理器暫存到 Git 以外的私人位置，然後：
 

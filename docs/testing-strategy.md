@@ -300,7 +300,7 @@ SPEC-032：合成資料驗證歷史筆數上限（v4.7.3 起 10,000／10,001）�
 
 ## SPEC-116 排程 workflow 每天續命
 
-[規格與具名案例](specs/116-keep-scheduled-workflows-enabled.md) 以文字解析 `offsite-backup.yml`：續命 job 不依賴備份 job、只有它有 `actions: write`、只用 `GITHUB_TOKEN` 不用 secret、失敗只發警告，且 repo 裡每個有 `schedule` 的 workflow 都在它的重新啟用清單中。SPEC-158 移除續命 job 後，同一 AC 改由確認私人 repo 不再需要它的測試覆蓋。
+[規格與具名案例](specs/116-keep-scheduled-workflows-enabled.md) 以文字解析 `offsite-backup.yml`：續命 job 不依賴備份 job、只有它有 `actions: write`、只用 `GITHUB_TOKEN` 不用 secret、失敗只發警告，且 repo 裡每個有 `schedule` 的 workflow 都在它的重新啟用清單中。SPEC-158 在 repo 私人時移除過續命 job，2026-12-09 repo 重新公開時加回，同一測試再次覆蓋。
 
 ## SPEC-164 備份下載測試、純模組檢查、函式複雜度與文件更正
 
@@ -332,7 +332,7 @@ SPEC-032：合成資料驗證歷史筆數上限（v4.7.3 起 10,000／10,001）�
 
 ## SPEC-158 私人 repo 的 CI 每個 commit 只測一次
 
-[規格與具名案例](specs/158-private-repo-ci-minutes.md) 以文字解析 `verify.yml`：觸發條件只有 main 的 push、pull request（含 ready for review）與手動執行，沒有排程；沒有測試 job 因為是 push 而跳過（私人 repo 的 ruleset 不生效，main 部署前要自己測過），`deploy` 需要 4 個測試 job 全部通過，`deploy`、`release-check` 與 `release` 明確寫出條件（GitHub 預設會跳過祖先被跳過的 job）。另一個測試確認有排程的 workflow 只剩異地備份、它只有 `backup` 一個 job，且沒有 workflow 授予 `actions: write` 或呼叫重新啟用 API。draft PR 不跑任何 job、按 ready for review 才跑；`changes` job 以替身 `gh` 對 PR 與 push 各執行一次實際的分類腳本，確認只改 Markdown／`docs/` 才判定為文件變更（`.github` 裡的 Markdown、改名前是程式碼的檔案與空清單都不算，push 的比較超過 300 個檔案也不算），瀏覽器 job 只依賴它，且它失敗時仍執行。diagnostics 往返併入 `frontend-pwa`：上傳後先刪除本機副本再下載驗證。`docs-check` 依每個主題自己的尺寸清單計算版面組數（26）。實際的跳過與部署由合併後 main 上的 GitHub Actions 驗證。SPEC-159 起 `changes` 併入 `verify`、三個瀏覽器 job 合併為 `frontend-browser`，`deploy` 改為需要 `verify` 通過且 `frontend-browser` 通過或合法跳過（見上一節）。
+[規格與具名案例](specs/158-private-repo-ci-minutes.md) 以文字解析 `verify.yml`：觸發條件只有 main 的 push、pull request（含 ready for review）與手動執行，沒有排程；沒有測試 job 因為是 push 而跳過（私人 repo 的 ruleset 不生效，main 部署前要自己測過），`deploy` 需要 4 個測試 job 全部通過，`deploy`、`release-check` 與 `release` 明確寫出條件（GitHub 預設會跳過祖先被跳過的 job）。repo 私人時另一個測試確認沒有續命 job；2026-12-09 repo 重新公開後，SPEC-116 的續命測試恢復。draft PR 不跑任何 job、按 ready for review 才跑；`changes` job 以替身 `gh` 對 PR 與 push 各執行一次實際的分類腳本，確認只改 Markdown／`docs/` 才判定為文件變更（`.github` 裡的 Markdown、改名前是程式碼的檔案與空清單都不算，push 的比較超過 300 個檔案也不算），瀏覽器 job 只依賴它，且它失敗時仍執行。diagnostics 往返併入 `frontend-pwa`：上傳後先刪除本機副本再下載驗證。`docs-check` 依每個主題自己的尺寸清單計算版面組數（26）。實際的跳過與部署由合併後 main 上的 GitHub Actions 驗證。SPEC-159 起 `changes` 併入 `verify`、三個瀏覽器 job 合併為 `frontend-browser`，`deploy` 改為需要 `verify` 通過且 `frontend-browser` 通過或合法跳過（見上一節）。
 
 ## SPEC-157 比賽紀錄的審查修正
 
