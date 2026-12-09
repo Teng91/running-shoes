@@ -15,7 +15,7 @@ from backend.read_models.account_clock import account_today
 from backend.read_models.rounding import round_metric
 from backend.read_models.run_statistics import TRAINING_RUN, month_bounds, run_period
 from backend.read_models.shoe_statistics import shoe_run_statistics
-from backend.shoe_metrics import MONITOR_USAGE_PERCENT, REPLACE_SOON_USAGE_PERCENT, shoe_metrics
+from backend.shoe_metrics import lifecycle_usage_percent, shoe_lifecycle, shoe_metrics
 
 
 def _shift_month(year: int, month: int, delta: int) -> tuple[int, int]:
@@ -96,10 +96,7 @@ def _shoe_analytics(shoe: models.Shoe, statistics: dict, as_of: date) -> dict:
             "historical_adjustment_km": round_metric(shoe.baseline_mileage),
             "expected_mileage_km": round_metric(shoe.expected_mileage),
             "remaining_mileage_km": forecast["remaining_mileage_km"],
-            "usage_percent": (
-                round_metric(costs["usage_percent"], 1)
-                if shoe.expected_mileage > 0 else None
-            ),
+            "usage_percent": lifecycle_usage_percent(shoe),
             "forecast_retirement_date": forecast["forecast_retirement_date"],
             "forecast_monthly_km": forecast["forecast_monthly_km"],
             "forecast_source": forecast["forecast_source"],
@@ -241,15 +238,13 @@ def _lifecycle_alerts(db: Session, user_id: int) -> list[dict]:
     ).all()
     alerts: list[dict] = []
     for shoe in active_shoes:
-        if shoe.expected_mileage <= 0:
-            continue
-        pct = shoe.mileage / shoe.expected_mileage * 100
-        if pct >= MONITOR_USAGE_PERCENT:
+        usage_percent, status = shoe_lifecycle(shoe)
+        if usage_percent is not None and status in ("monitor", "replace_soon"):
             alerts.append({
                 "type": "lifecycle",
-                "severity": "urgent" if pct >= REPLACE_SOON_USAGE_PERCENT else "warning",
+                "severity": "urgent" if status == "replace_soon" else "warning",
                 "shoe_id": shoe.id,
-                "message": f"{shoe.brand} {shoe.model} 已使用 {pct:.1f}% 預期壽命",
+                "message": f"{shoe.brand} {shoe.model} 已使用 {usage_percent:.1f}% 預期壽命",
             })
     return alerts
 

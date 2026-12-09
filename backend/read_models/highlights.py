@@ -12,9 +12,8 @@ from backend.read_models import goal_progress
 from backend.read_models.rounding import round_metric
 from backend.read_models.run_statistics import TRAINING_RUN, sum_run_distance
 from backend.read_models.trends import run_streaks, trends_end
-from backend.shoe_metrics import REPLACE_SOON_USAGE_PERCENT, shoe_metrics
+from backend.shoe_metrics import shoe_lifecycle, shoe_metrics
 
-NEAR_END_PERCENT = REPLACE_SOON_USAGE_PERCENT
 # Distance buckets (km) in 5 km steps; 20 km and longer share the last bucket.
 DISTANCE_BUCKETS = ((0.0, 5.0, "<5"), (5.0, 10.0, "5–10"), (10.0, 15.0, "10–15"),
                     (15.0, 20.0, "15–20"), (20.0, None, "≥20"))
@@ -42,11 +41,12 @@ def shoe_suggestion(db: Session, user_id: int, as_of: date) -> list[dict]:
     candidates: list[tuple[tuple[bool, int, float, int], dict]] = []
     for shoe in shoes:
         metrics = shoe_metrics(shoe)
+        usage_percent, status = shoe_lifecycle(shoe)
         last = last_runs.get(shoe.id)
         rest = max(0, (as_of - date.fromisoformat(last)).days) if last else None
-        usage = float(metrics["usage_percent"] or 0)
+        usage = float(usage_percent or 0)
         remaining = float(metrics["remaining_mileage_km"] or 0)
-        near_end = usage >= NEAR_END_PERCENT
+        near_end = status == "replace_soon"
         # Never-worn pairs count as fully rested; worn-out pairs are only suggested last.
         key = (near_end, -(rest if rest is not None else 10**6), -remaining, shoe.id)
         candidates.append((key, {

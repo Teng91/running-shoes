@@ -251,3 +251,94 @@ def test_shoe_metrics_agree_across_list_analysis_tools_and_export(
         == exported["生命進度(%)"]
         == 12.5
     )
+
+
+def test_lifecycle_thresholds_agree_at_rounding_boundaries(db, user_with_token):
+    from backend.read_models import highlights, insights, report_snapshot
+    from backend.read_models import shoes as shoe_reads
+
+    user, _ = user_with_token
+    near_monitor = models.Shoe(
+        user_id=user.id, brand="A", model="Near80", date="2026-01-01", mileage=639.7, expected_mileage=800
+    )
+    near_replace = models.Shoe(
+        user_id=user.id, brand="A", model="Near90", date="2026-01-01", mileage=719.7, expected_mileage=800
+    )
+    below_monitor = models.Shoe(
+        user_id=user.id, brand="A", model="Below80", date="2026-01-01", mileage=639.568, expected_mileage=800
+    )
+    below_replace = models.Shoe(
+        user_id=user.id, brand="A", model="Below90", date="2026-01-01", mileage=719.5, expected_mileage=800
+    )
+    no_lifespan = models.Shoe(
+        user_id=user.id, brand="A", model="NoCap", date="2026-01-01", mileage=100, expected_mileage=0
+    )
+    db.add_all([near_monitor, near_replace, below_monitor, below_replace, no_lifespan])
+    db.flush()
+    # Give Near90 the longest rest so it only drops behind others when flagged near_end.
+    db.add_all(
+        [
+            models.Run(user_id=user.id, shoe_id=near_replace.id, date="2026-04-01", km=5),
+            models.Run(user_id=user.id, shoe_id=near_monitor.id, date="2026-05-09", km=5),
+            models.Run(user_id=user.id, shoe_id=below_monitor.id, date="2026-05-08", km=5),
+            models.Run(user_id=user.id, shoe_id=below_replace.id, date="2026-05-07", km=5),
+            models.Run(user_id=user.id, shoe_id=no_lifespan.id, date="2026-05-09", km=5),
+        ]
+    )
+    db.commit()
+
+    listed = {row["model"]: row for row in shoe_reads.list_my_shoes(db, user.id)["shoes"]}
+    assert (listed["Near80"]["usage_percent"], listed["Near80"]["lifecycle_status"]) == (80.0, "monitor")
+    assert (listed["Near90"]["usage_percent"], listed["Near90"]["lifecycle_status"]) == (90.0, "replace_soon")
+    assert (listed["Below80"]["usage_percent"], listed["Below80"]["lifecycle_status"]) == (79.9, "healthy")
+    assert (listed["Below90"]["usage_percent"], listed["Below90"]["lifecycle_status"]) == (89.9, "monitor")
+    assert (listed["NoCap"]["usage_percent"], listed["NoCap"]["lifecycle_status"]) == (
+        None,
+        "lifespan_not_configured",
+    )
+
+    eol_80 = {row["model"] for row in shoe_reads.nearing_end_of_life(db, user.id, threshold=0.8)["shoes"]}
+    assert eol_80 == {"Near80", "Below90", "Near90"}
+    eol_90 = {row["model"] for row in shoe_reads.nearing_end_of_life(db, user.id, threshold=0.9)["shoes"]}
+    assert eol_90 == {"Near90"}
+    eol_0 = {row["model"] for row in shoe_reads.nearing_end_of_life(db, user.id, threshold=0.0)["shoes"]}
+    assert "NoCap" not in eol_0
+
+    snapshot = report_snapshot.build_report_stats(db, user.id, 2026, 5, today=date(2026, 5, 10))
+    assert {row["model"] for row in snapshot["nearing_end_of_life"]} == {"Near80", "Below90", "Near90"}
+
+    alerts = {
+        alert["shoe_id"]: alert
+        for alert in insights.dashboard_analytics(db, user.id, 2026, 5, today=date(2026, 5, 10))["alerts"]
+    }
+    assert set(alerts) == {near_monitor.id, below_replace.id, near_replace.id}
+    assert alerts[near_monitor.id]["severity"] == "warning"
+    assert "80.0%" in alerts[near_monitor.id]["message"]
+    assert alerts[below_replace.id]["severity"] == "warning"
+    assert "89.9%" in alerts[below_replace.id]["message"]
+    assert alerts[near_replace.id]["severity"] == "urgent"
+    assert "90.0%" in alerts[near_replace.id]["message"]
+
+    assert insights.shoe_analytics(db, user.id, near_monitor.id, today=date(2026, 5, 10))["lifecycle"][
+        "usage_percent"
+    ] == 80.0
+    assert insights.shoe_analytics(db, user.id, near_replace.id, today=date(2026, 5, 10))["lifecycle"][
+        "usage_percent"
+    ] == 90.0
+
+    # Near90 (89.9625% -> 90.0%) is demoted past the top-3 suggestions even though it rested longest.
+    top_suggestions = highlights.shoe_suggestion(db, user.id, date(2026, 5, 10))
+    assert near_replace.id not in [row["shoe_id"] for row in top_suggestions]
+    by_id = {row["shoe_id"]: row for row in top_suggestions}
+    assert (by_id[below_replace.id]["usage_percent"], by_id[below_replace.id]["near_end"]) == (89.9, False)
+
+    # When only Near80 and Near90 remain active, Near90 is flagged near_end and ranked after Near80.
+    db.query(models.Shoe).filter(
+        models.Shoe.id.in_([below_monitor.id, below_replace.id, no_lifespan.id])
+    ).update({"is_retired": True})
+    db.commit()
+    pair_suggestions = highlights.shoe_suggestion(db, user.id, date(2026, 5, 10))
+    assert [(row["shoe_id"], row["usage_percent"], row["near_end"]) for row in pair_suggestions] == [
+        (near_monitor.id, 80.0, False),
+        (near_replace.id, 90.0, True),
+    ]
