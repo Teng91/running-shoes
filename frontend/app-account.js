@@ -192,14 +192,18 @@ async function loadInvites() {
   const target = document.getElementById('invite-list');
   try {
     const invites = await appApi.apiGet('/admin/invites');
-    target.innerHTML = invites.length ? `<div class="table-wrap" tabindex="0" role="region" aria-label="邀請碼"><table>
+    const inactiveCount = invites.filter(invite => !invite.active).length;
+    const cleanup = inactiveCount
+      ? `<div class="invite-list-actions"><button class="btn btn-sm btn-delete" data-click="delete-inactive-invites">清除失效邀請碼（${inactiveCount}）</button></div>`
+      : '';
+    target.innerHTML = invites.length ? `${cleanup}<div class="table-wrap" tabindex="0" role="region" aria-label="邀請碼"><table>
       <thead><tr><th>備註</th><th class="numeric">已用</th><th>到期</th><th>狀態</th><th></th></tr></thead>
       <tbody>${invites.map(invite => `<tr>
         <td>${esc(invite.note || '—')}</td>
         <td class="numeric">${Number(invite.used_count)}／${Number(invite.max_uses)}</td>
         <td>${esc(String(invite.expires_at || '').slice(0, 10))}</td>
         <td>${inviteStatus(invite)}</td>
-        <td class="invite-actions">${invite.active ? `<button class="btn btn-sm btn-delete" data-click="revoke-invite" data-invite-id="${Number(invite.id)}">停用</button>` : ''}</td>
+        <td class="invite-actions">${invite.active ? `<button class="btn btn-sm btn-edit" data-click="revoke-invite" data-invite-id="${Number(invite.id)}">停用</button>` : ''}<button class="btn btn-sm btn-delete" data-click="delete-invite" data-invite-id="${Number(invite.id)}" data-invite-active="${invite.active ? 'true' : 'false'}">刪除</button></td>
       </tr>`).join('')}</tbody></table></div>` : '<p class="workspace-help">還沒有邀請碼。</p>';
   } catch (error) {
     target.textContent = '邀請碼載入失敗：' + translateError(error.message);
@@ -232,6 +236,29 @@ async function revokeInvite(id) {
     await appApi.apiDelete('/admin/invites/' + id);
   } catch (error) {
     document.getElementById('invite-result').textContent = '停用失敗：' + translateError(error.message);
+  }
+  await loadInvites();
+}
+
+async function deleteInvite(id, active = false) {
+  const message = active
+    ? '這組邀請碼目前還能使用，刪除後立刻失效且無法復原。已用它註冊的帳號不受影響。'
+    : '刪除後無法復原，已用它註冊的帳號不受影響。';
+  if (!Number.isInteger(id) || !confirm(message)) return;
+  try {
+    await appApi.apiPost('/admin/invites/' + id + '/delete', {});
+  } catch (error) {
+    document.getElementById('invite-result').textContent = '刪除失敗：' + translateError(error.message);
+  }
+  await loadInvites();
+}
+
+async function deleteInactiveInvites() {
+  if (!confirm('刪除後無法復原，已用它註冊的帳號不受影響。')) return;
+  try {
+    await appApi.apiPost('/admin/invites/delete-inactive', {});
+  } catch (error) {
+    document.getElementById('invite-result').textContent = '刪除失敗：' + translateError(error.message);
   }
   await loadInvites();
 }
@@ -484,6 +511,8 @@ registerUiActions({
     'close-admin': () => closeAdminModal(),
     'create-invite': () => createInvite(),
     'revoke-invite': element => revokeInvite(Number(element.dataset.inviteId)),
+    'delete-invite': element => deleteInvite(Number(element.dataset.inviteId), element.dataset.inviteActive === 'true'),
+    'delete-inactive-invites': () => deleteInactiveInvites(),
     'admin-reset-password': () => adminResetPassword(),
     'delete-account': () => deleteAccount(),
     'logout-everywhere': () => logoutEverywhere(),

@@ -14,7 +14,7 @@ function accountContext(elements, globals = {}) {
     confirm: () => true, currentUser: 'Demo', ...globals,
   });
   vm.runInContext(`let registrationMode = null;\nlet adminRequestId = 0;\nlet logoutEverywhereRunning = false;\n${['loadRegistrationMode', 'refreshAdminEntry', 'openAdminModal', 'closeAdminModal', 'inviteStatus',
-    'loadInvites', 'createInvite', 'revokeInvite', 'adminResetPassword', 'deleteAccount', 'logoutEverywhere'].map(extract).join('\n')}`, context);
+    'loadInvites', 'createInvite', 'revokeInvite', 'deleteInvite', 'deleteInactiveInvites', 'adminResetPassword', 'deleteAccount', 'logoutEverywhere'].map(extract).join('\n')}`, context);
   return { context, submit };
 }
 
@@ -178,4 +178,67 @@ test('SPEC-092 a second click while logging out everywhere sends nothing', async
   assert.equal(posts, 1); assert.equal(confirms, 1, 'the second click does not ask again');
   release({ ok: true }); await first;
   assert.equal(vm.runInContext('logoutEverywhereRunning', context), false);
+});
+
+test('SPEC-166 admins can delete individual invites or clear inactive ones with confirmation', async () => {
+  const admin = nodes();
+  let listed = [
+    { id: 3, note: 'active', max_uses: 2, used_count: 0, expires_at: '2026-12-30T00:00:00Z', revoked: false, active: true },
+    { id: 2, note: 'revoked', max_uses: 2, used_count: 0, expires_at: '2026-12-30T00:00:00Z', revoked: true, active: false },
+    { id: 1, note: 'spent', max_uses: 1, used_count: 1, expires_at: '2026-12-30T00:00:00Z', revoked: false, active: false },
+  ];
+  const prompts = [];
+  const posts = [];
+  let allowConfirm = false;
+  let failError = null;
+  let reloads = 0;
+  const { context } = accountContext(admin, {
+    confirm: message => { prompts.push(message); return allowConfirm; },
+    translateError: value => (value === 'Invite not found' ? '找不到這組邀請碼' : value),
+    apiGet: async () => { reloads++; return listed; },
+    apiPost: async (url, body) => {
+      posts.push([url, body]);
+      if (failError) throw new Error(failError);
+      return { deleted: 1 };
+    },
+  });
+
+  await context.loadInvites();
+  const mixedHtml = admin['invite-list'].innerHTML;
+  assert.equal((mixedHtml.match(/data-click="delete-invite"/g) || []).length, 3, 'every row shows delete');
+  assert.equal((mixedHtml.match(/data-click="revoke-invite"/g) || []).length, 1, 'active row keeps revoke');
+  assert.match(mixedHtml, /data-click="delete-invite" data-invite-id="3" data-invite-active="true"/);
+  assert.match(mixedHtml, /data-click="delete-invite" data-invite-id="2" data-invite-active="false"/);
+  assert.match(mixedHtml, /data-click="delete-inactive-invites">清除失效邀請碼（2）</);
+
+  await context.deleteInvite(3, true);
+  await context.deleteInvite(2, false);
+  await context.deleteInactiveInvites();
+  assert.deepEqual(posts, [], 'cancelling confirmation sends no request');
+  assert.equal(prompts[0], '這組邀請碼目前還能使用，刪除後立刻失效且無法復原。已用它註冊的帳號不受影響。');
+  assert.equal(prompts[1], '刪除後無法復原，已用它註冊的帳號不受影響。');
+  assert.equal(prompts[2], '刪除後無法復原，已用它註冊的帳號不受影響。');
+
+  allowConfirm = true;
+  await context.deleteInvite(3, true);
+  await context.deleteInactiveInvites();
+  assert.deepEqual(JSON.parse(JSON.stringify(posts)), [
+    ['/admin/invites/3/delete', {}],
+    ['/admin/invites/delete-inactive', {}],
+  ]);
+  assert.equal(reloads, 3, 'successful deletes reload the list');
+
+  failError = 'Invite not found';
+  await context.deleteInvite(999, false);
+  assert.equal(admin['invite-result'].textContent, '刪除失敗：找不到這組邀請碼');
+
+  failError = 'Admin only';
+  await context.deleteInactiveInvites();
+  assert.equal(admin['invite-result'].textContent, '刪除失敗：Admin only');
+
+  listed = [listed[0]];
+  await context.loadInvites();
+  assert.doesNotMatch(admin['invite-list'].innerHTML, /data-click="delete-inactive-invites"/, 'bulk button hides when no inactive invites exist');
+  assert.match(source, /'delete-invite':/);
+  assert.match(source, /'delete-inactive-invites':/);
 });

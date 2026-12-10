@@ -42,6 +42,18 @@ def revoke_invite(invite_id: int, _admin: models.User = Depends(require_admin), 
         return invites.revoke_invite(db, invite_id)
 
 
+@router.post("/invites/delete-inactive")
+def delete_inactive_invites(_admin: models.User = Depends(require_admin), db: Session = Depends(get_db)):
+    with service_errors():
+        return invites.delete_inactive_invites(db)
+
+
+@router.post("/invites/{invite_id}/delete")
+def delete_invite(invite_id: int, _admin: models.User = Depends(require_admin), db: Session = Depends(get_db)):
+    with service_errors():
+        return invites.delete_invite(db, invite_id)
+
+
 @router.post("/reset-password")
 def reset_password(request: Request, payload: schemas.AdminPasswordReset, background: BackgroundTasks,
                    _admin: models.User = Depends(require_admin), db: Session = Depends(get_db)):

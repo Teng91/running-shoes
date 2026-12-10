@@ -4,6 +4,12 @@
 每版的摘要見 [CHANGELOG.md](../CHANGELOG.md)；目前的功能與操作方式以 [README](../README.md) 為準。
 這裡保留當時的文字，後續版本可能已調整其中的行為。
 
+### 邀請碼管理支援永久刪除與一鍵清除失效邀請碼（SPEC-166，Unreleased）
+
+- `backend/services/invites.py` 抽出共用有效判斷條件（`_active_expression`／`_is_active`），新增 `delete_invite`（不限狀態永久刪除單筆）與 `delete_inactive_invites`（同一寫入交易內條件式刪除全部失效碼）；`backend/routers/admin.py` 新增 `POST /api/admin/invites/{invite_id}/delete` 與 `POST /api/admin/invites/delete-inactive`（僅管理員可用），保留原 `DELETE /api/admin/invites/{invite_id}` 停用語意不變（#160、TENG-6）。
+- `frontend/app-account.js` 於每列 `.invite-actions` 顯示「刪除」（可使用列同時保留「停用」），清單上方在有失效碼時顯示「清除失效邀請碼（N）」；刪除前皆先跳確認視窗（可使用碼額外提醒目前仍可使用），取消不送出，失敗時於 `#invite-result` 顯示錯誤訊息。
+- 回滾：無 schema 或資料相依，直接部署上一版映像即可；已註冊帳號不受影響。
+
 ### 跑鞋壽命門檻統一、AI 工具與串流收尾修復及活文件同步（v5.6.9）
 
 - `backend/shoe_metrics.py` 新增 `lifecycle_usage_percent` 與 `shoe_lifecycle`，讓各 read model 在 80%／90% 門檻與 1 位小數取位一致（PR #154、TENG-2）。
