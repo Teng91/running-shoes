@@ -127,6 +127,39 @@ test('a session that ends while the lease is written gives the lease back', asyn
   await again.flush(); assert.equal(sends, 1, 'the next sign-in sends the run at once');
 });
 
+test('TENG-8 a flush requested mid-flush also sends runs queued after the first scan', async () => {
+  const sent = [], gate = deferred();
+  const fixture = await setup(memoryStore(), async operation => {
+    sent.push(operation.operation_id);
+    if (operation.operation_id === 'op-1') await gate.promise;
+  });
+  const controller = fixture.create(); await controller.attach('A');
+  await controller.enqueue({ date: '2026-10-20', km: 1 }, 'op-1');
+  const background = controller.flush(); await new Promise(resolve => setImmediate(resolve));
+  assert.deepEqual(sent, ['op-1']);
+  await controller.enqueue({ date: '2026-10-21', km: 2 }, 'op-2');
+  const submit = controller.flush();
+  gate.resolve();
+  const [first, second] = await Promise.all([background, submit]);
+  assert.deepEqual(sent, ['op-1', 'op-2']);
+  assert.deepEqual(await controller.read('queue'), []);
+  assert.equal(first.synced, 2); assert.equal(second.synced, 2);
+});
+
+test('TENG-8 a retryable failure ends the flush instead of rescanning', async () => {
+  const sent = [], gate = deferred();
+  const fixture = await setup(memoryStore(), async operation => {
+    sent.push(operation.operation_id); await gate.promise; throw Object.assign(Error('offline'), { status: 503 });
+  });
+  const controller = fixture.create(); await controller.attach('A');
+  await controller.enqueue({ date: '2026-10-20', km: 1 }, 'op-1');
+  const background = controller.flush(); await new Promise(resolve => setImmediate(resolve));
+  const again = controller.flush(); gate.resolve();
+  await Promise.all([background, again]);
+  assert.deepEqual(sent, ['op-1']);
+  assert.equal((await controller.read('queue'))[0].status, 'pending');
+});
+
 test('SPEC-027 missing shoes block until explicit reassignment with a fresh identity', async () => {
   const sent = []; let missing = true;
   const fixture = await setup(undefined, async operation => { sent.push(operation); if (missing) throw Object.assign(Error('Shoe deleted'), { status: 404 }); });
@@ -274,7 +307,7 @@ test('SPEC-028 manual sync explains empty offline and unavailable states', async
 test('SPEC-028 sync shares pending work and reports uploaded runs', async () => {
   const fixture = workspaceSyncContext(), { context, elements, controller } = fixture;
   const gate = deferred(); let calls = 0;
-  controller.flush = () => { calls++; return gate.promise; };
+  controller.flush = () => { calls++; return calls === 1 ? gate.promise : Promise.resolve({ synced: 0 }); };
   const automatic = context.syncWorkspace();
   const manual = context.syncWorkspace({ manual: true });
   assert.equal(elements['workspace-sync'].disabled, true);
@@ -285,6 +318,21 @@ test('SPEC-028 sync shares pending work and reports uploaded runs', async () => 
   assert.match(elements['workspace-sync-status'].textContent, /已同步 2 筆.*沒有待送跑步/);
   assert.equal(elements['workspace-sync'].disabled, false);
   assert.equal(fixture.loads(), 1);
+});
+
+test('TENG-8 sync requested during a cloud refresh flushes again for a re-paired run', async () => {
+  const fixture = workspaceSyncContext(), { context, elements, controller } = fixture;
+  const refresh = deferred(); let flushes = 0, loads = 0;
+  controller.flush = async () => ({ synced: ++flushes === 1 ? 1 : 0 });
+  context.loadData = async () => { loads++; if (loads === 1) await refresh.promise; };
+  const background = context.syncWorkspace();
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(flushes, 1); assert.equal(loads, 1, 'first sync is refreshing cloud data');
+  const retry = context.syncWorkspace();
+  refresh.resolve();
+  await Promise.all([background, retry]);
+  assert.equal(flushes, 2, 'the retry after resolve() flushes the queue again');
+  assert.match(elements['workspace-sync-status'].textContent, /已同步 1 筆.*沒有待送跑步/);
 });
 
 test('SPEC-028 sync reports blocked pending and storage failures', async () => {

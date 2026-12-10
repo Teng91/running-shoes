@@ -13,21 +13,10 @@ export function createWorkspaceController({ storage, session, clock, newKey, sen
     const rows = await storage.list(ticket.account, kind);
     return valid(ticket) ? rows : [];
   }
-  async function flush() {
-    const ticket = owner;
-    if (!valid(ticket)) return { synced: 0 };
-    let synced = 0;
-    for (const item of await storage.list(ticket.account, 'queue')) {
-      if (!valid(ticket)) break;
-      const outcome = await syncQueueItem(deps, ticket, item, valid);
-      if (outcome === 'synced') synced++;
-      if (outcome === 'blocked' || outcome === 'stop') notify(ticket);
-      if (outcome === 'stop') break;
-    }
-    notify(ticket);
-    return { synced };
-  }
-  let flushing = null;
+  let flushing = null, flushRequested = false;
+  // rescan() reports (and clears) a flush() that arrived while a pass ran.
+  const rescan = () => { const again = flushRequested; flushRequested = false; return again; };
+  const flush = async () => valid(owner) ? drainQueue(deps, owner, valid, notify, rescan) : { synced: 0 };
   return Object.freeze({
     get account() { return valid(owner) ? owner.account : null; },
     async attach(account, isLegacy = null) {
@@ -37,7 +26,7 @@ export function createWorkspaceController({ storage, session, clock, newKey, sen
       const records = await storage.list(account);
       return valid(ticket) ? records : [];
     },
-    detach() { owner = null; generation++; flushing = null; },
+    detach() { owner = null; generation++; flushing = null; flushRequested = false; },
     read,
     async save(kind, id, value) {
       const ticket = owner;
@@ -54,7 +43,7 @@ export function createWorkspaceController({ storage, session, clock, newKey, sen
       return operationId;
     },
     flush() {
-      if (flushing) return flushing;
+      if (flushing) { flushRequested = true; return flushing; }
       const promise = flush().finally(() => { if (flushing === promise) flushing = null; });
       flushing = promise;
       return promise;
@@ -84,6 +73,33 @@ export function createWorkspaceController({ storage, session, clock, newKey, sen
 
 // SPEC-114: the controller's record rules and its per-run sync step, outside the factory.
 const BLOCKING_STATUSES = [400, 403, 404, 409, 422];
+
+// A flush() that arrives while a pass runs may carry runs that pass already listed past:
+// scan again, so every caller's await covers what it queued before calling (TENG-8).
+async function drainQueue(deps, ticket, valid, notify, rescan) {
+  let synced = 0;
+  rescan();
+  do {
+    const pass = await flushPass(deps, ticket, valid, notify);
+    synced += pass.synced;
+    if (pass.stopped) break;
+  } while (valid(ticket) && rescan());
+  notify(ticket);
+  return { synced };
+}
+
+// One pass over the queue; reports whether a retryable failure stopped it early.
+async function flushPass(deps, ticket, valid, notify) {
+  let synced = 0, stopped = false;
+  for (const item of await deps.storage.list(ticket.account, 'queue')) {
+    if (!valid(ticket)) break;
+    const outcome = await syncQueueItem(deps, ticket, item, valid);
+    if (outcome === 'synced') synced++;
+    if (outcome === 'blocked' || outcome === 'stop') notify(ticket);
+    if (outcome === 'stop') { stopped = true; break; }
+  }
+  return { synced, stopped };
+}
 
 // Sends one queued run under a lease. Returns 'synced', 'skipped' (leased elsewhere, blocked or
 // stale), 'blocked' (the server refused it; keep going) or 'stop' (try the queue again later).

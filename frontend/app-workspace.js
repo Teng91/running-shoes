@@ -1,6 +1,6 @@
 // DOM bridge for the injected account workspace; persistent records never contain auth tokens.
 const localWorkspace = { controller: null, session: null, account: null, activating: null,
-  runDraftId: null, consumedRunDraftId: null, fresh: new Set(), edited: new Set(), editors: {}, restoring: false, error: '', readFailed: false, ready: false, syncing: null, syncRefreshRequested: false, channel: null };
+  runDraftId: null, consumedRunDraftId: null, fresh: new Set(), edited: new Set(), editors: {}, restoring: false, error: '', readFailed: false, ready: false, syncing: null, syncRefreshRequested: false, syncFlushRequested: false, channel: null };
 const workspaceForms = {
   run: ['run-date', 'run-km', 'run-activity', 'run-duration', 'run-shoe'],
 };
@@ -247,7 +247,8 @@ async function syncWorkspace({ manual = false, refresh = false } = {}) {
     return;
   }
   localWorkspace.syncRefreshRequested ||= manual || refresh;
-  if (localWorkspace.syncing) return localWorkspace.syncing;
+  // A sync arriving mid-run may follow a newly queued or re-paired run: flush again (TENG-8).
+  if (localWorkspace.syncing) { localWorkspace.syncFlushRequested = true; return localWorkspace.syncing; }
   const pending = performWorkspaceSync(captureAuthSession());
   localWorkspace.syncing = pending;
   try { await pending; }
@@ -262,28 +263,33 @@ async function syncWorkspace({ manual = false, refresh = false } = {}) {
 async function performWorkspaceSync(session) {
   setWorkspaceSyncState('正在處理待送跑步並更新雲端資料…', true);
   try {
-    const { synced } = await localWorkspace.controller.flush();
-    if (!isCurrentAuthSession(session)) return;
-    const queue = await localWorkspace.controller.read('queue');
-    if (!isCurrentAuthSession(session)) return;
-    const blocked = queue.filter(row => row.status === 'blocked').length;
-    let message = queue.length
-      ? `本次已同步 ${synced} 筆跑步紀錄；仍有 ${queue.length} 筆留在此裝置。` +
-        (blocked ? `${blocked} 筆需要處理，請查看下方原因並重新配對或移除。` : '') +
-        (queue.length > blocked ? '其餘紀錄等待重試，請確認網路與登入狀態；其他分頁正在同步時請稍候。' : '')
-      : synced ? `已同步 ${synced} 筆跑步紀錄，沒有待送跑步。`
-        : '沒有待送跑步；新增成功的紀錄會直接存到雲端。';
-    if (synced || localWorkspace.syncRefreshRequested) {
-      try {
-        do {
-          localWorkspace.syncRefreshRequested = false;
-          await appShell.refreshCoreData({ mutation: 'run' });
-        } while (isCurrentAuthSession(session) && localWorkspace.syncRefreshRequested);
-        if (!synced) message += ' 已重新載入雲端資料。';
-      } catch {
-        message += synced ? ' 紀錄已送出，但畫面更新失敗，請重新整理頁面。' : ' 雲端資料載入失敗，請按「更新雲端資料」重試。';
+    let total = 0, message;
+    do {
+      localWorkspace.syncFlushRequested = false;
+      const { synced } = await localWorkspace.controller.flush();
+      total += synced;
+      if (!isCurrentAuthSession(session)) return;
+      const queue = await localWorkspace.controller.read('queue');
+      if (!isCurrentAuthSession(session)) return;
+      const blocked = queue.filter(row => row.status === 'blocked').length;
+      message = queue.length
+        ? `本次已同步 ${total} 筆跑步紀錄；仍有 ${queue.length} 筆留在此裝置。` +
+          (blocked ? `${blocked} 筆需要處理，請查看下方原因並重新配對或移除。` : '') +
+          (queue.length > blocked ? '其餘紀錄等待重試，請確認網路與登入狀態；其他分頁正在同步時請稍候。' : '')
+        : total ? `已同步 ${total} 筆跑步紀錄，沒有待送跑步。`
+          : '沒有待送跑步；新增成功的紀錄會直接存到雲端。';
+      if (synced || localWorkspace.syncRefreshRequested) {
+        try {
+          do {
+            localWorkspace.syncRefreshRequested = false;
+            await appShell.refreshCoreData({ mutation: 'run' });
+          } while (isCurrentAuthSession(session) && localWorkspace.syncRefreshRequested);
+          if (!total) message += ' 已重新載入雲端資料。';
+        } catch {
+          message += total ? ' 紀錄已送出，但畫面更新失敗，請重新整理頁面。' : ' 雲端資料載入失敗，請按「更新雲端資料」重試。';
+        }
       }
-    }
+    } while (isCurrentAuthSession(session) && localWorkspace.syncFlushRequested);
     if (isCurrentAuthSession(session)) setWorkspaceSyncState(message);
   } catch (error) {
     if (isCurrentAuthSession(session)) setWorkspaceSyncState('同步未完成，請重試：' + error.message);
@@ -407,7 +413,7 @@ registerFeatureReset('local-workspace', () => {
   localWorkspace.controller?.detach();
   localWorkspace.runDraftId = null; localWorkspace.consumedRunDraftId = null;
   localWorkspace.session = null; localWorkspace.account = null; localWorkspace.activating = null; localWorkspace.editors = {};
-  localWorkspace.syncing = null; localWorkspace.syncRefreshRequested = false;
+  localWorkspace.syncing = null; localWorkspace.syncRefreshRequested = false; localWorkspace.syncFlushRequested = false;
   // A storage error belongs to the account that met it; only unavailable storage (never ready) stays.
   if (localWorkspace.ready) { localWorkspace.error = ''; localWorkspace.readFailed = false; }
   setWorkspaceSyncState('');
