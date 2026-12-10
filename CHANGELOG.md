@@ -2,13 +2,18 @@
 
 ## [Unreleased]
 
+## [5.7.0] - 2026-12-10
+
 ### Added
-- **邀請碼管理支援逐列永久刪除與一鍵清除失效邀請碼**（SPEC-166、#160、TENG-6）：新增 `POST /api/admin/invites/{invite_id}/delete` 與 `POST /api/admin/invites/delete-inactive` 管理員端點，可永久刪除任意邀請碼（含仍可使用的碼，外洩時立即作廢）或單一交易一鍵清除所有已停用／已用完／已過期的邀請碼，不影響已註冊帳號並釋放自訂碼名稱；前端於清單每列新增「刪除」（可使用列保留「停用」）、於有失效碼時顯示「清除失效邀請碼（N）」，兩者皆須先確認才送出。
+- **邀請碼管理支援逐列永久刪除與一鍵清除失效邀請碼**（SPEC-166、PR #161、#160、TENG-6）：新增 `POST /api/admin/invites/{invite_id}/delete` 與 `POST /api/admin/invites/delete-inactive` 管理員端點，可永久刪除任意邀請碼（含仍可使用的碼，外洩時立即作廢）或單一交易一鍵清除所有已停用／已用完／已過期的邀請碼，不影響已註冊帳號並釋放自訂碼名稱；前端於清單每列新增「刪除」（可使用列保留「停用」）、於有失效碼時顯示「清除失效邀請碼（N）」，兩者皆須先確認才送出。
 
 ### Fixed
-- **背景同步進行中新增或重新配對的跑步不再漏送**（#164、TENG-8）：`frontend/runtime/workspace-controller.mjs` 的 `flush()` 在執行中再次被呼叫時會於本輪結束後重掃佇列（遇可重試失敗則停止），確保呼叫者等待完成時涵蓋呼叫前已排入的紀錄；`frontend/app-workspace.js` 的 `syncWorkspace()` 在同步／刷新期間收到新請求時，會回到迴圈再執行一次 `flush()`，使「重新配對並重試」不再被既有同步吞掉。
-- **本機工作區非同步儲存錯誤檢查 auth session，不再跨帳號污染狀態列**（SPEC-160、#165、TENG-9）：`frontend/app-workspace.js` 的 `activateLocalWorkspace()` `.catch` 與 `workspaceStorageError(error, session)`（涵蓋 `workspaceDataArrived`、`persistWorkspaceDrafts` 與佇列重新配對／移除操作）改比對呼叫當下的 `isCurrentAuthSession(session)`，舊帳號晚到的 IndexedDB 失敗不再覆寫新帳號的 `localWorkspace.error` 或卡住 `#workspace-status`；並移除 `registerFeatureReset('local-workspace')` 中於 `authGeneration` 遞增後恆為無效的重複 `persistWorkspaceDrafts()` 呼叫，由 `sessionEnding` hook 單一負責。
-- **跨月邊界切換帳號／套用帳號時區時同步更新月份與重繪順序**（SPEC-147、#163、TENG-7）：`frontend/app-auth.js` 的 `showAppView()` 改為先執行 `runAuthViewHooks('appShown', { me })` 套用帳號時區再呼叫 `appShell.refreshPanels()`；`frontend/app-dates.js` 的 `account-timezone` 監聽器改於 `resumeCalendarDay()` 重繪前同步更新未經手動修改的 `#run-date` 與 `#run-month`；若時區在初次資料載入後或於設定中跨月更新，`frontend/app-runs.js` 亦會自動重新載入新月份的跑步紀錄。
+- **背景同步進行中新增或重新配對的跑步不再漏送**（PR #167、#164、TENG-8）：`frontend/runtime/workspace-controller.mjs` 的 `flush()` 在執行中再次被呼叫時會於本輪結束後重掃佇列（遇可重試失敗則停止），確保呼叫者等待完成時涵蓋呼叫前已排入的紀錄；`frontend/app-workspace.js` 的 `syncWorkspace()` 在同步／刷新期間收到新請求時會回到迴圈再執行一次 `flush()`，並於再次 flush 時保留前次刷新失敗提示，使「重新配對並重試」不再被既有同步吞掉。
+- **本機工作區非同步儲存錯誤檢查 auth session，不再跨帳號污染狀態列**（SPEC-160、PR #168、#165、TENG-9）：`frontend/app-workspace.js` 的 `activateLocalWorkspace()` `.catch` 與 `workspaceStorageError(error, session)`（涵蓋 `workspaceDataArrived`、`persistWorkspaceDrafts` 與佇列重新配對／移除操作）改比對呼叫當下的 `isCurrentAuthSession(session)`，舊帳號晚到的 IndexedDB 失敗不再覆寫新帳號的 `localWorkspace.error` 或卡住 `#workspace-status`；並移除 `registerFeatureReset('local-workspace')` 中於 `authGeneration` 遞增後恆為無效的重複 `persistWorkspaceDrafts()` 呼叫，由 `sessionEnding` hook 單一負責。
+- **跨月邊界切換帳號／套用帳號時區時同步更新月份與重繪順序**（SPEC-147、PR #166、#163、TENG-7）：`frontend/app-auth.js` 的 `showAppView()` 改為先執行 `runAuthViewHooks('appShown', { me })` 套用帳號時區再呼叫 `appShell.refreshPanels()`；`frontend/app-dates.js` 的 `account-timezone` 監聽器改於 `resumeCalendarDay()` 重繪前同步更新未經手動修改的 `#run-date` 與 `#run-month`；若時區在初次資料載入後或於設定中跨月更新，`frontend/app-runs.js` 亦會自動重新載入新月份的跑步紀錄。
+
+### Security
+- **升級 Node.js 至 `24.24.0` 安全版本**（PR #162）：同步更新 `package.json`、`package-lock.json`、CI workflows 與 `README.md` 的 Node.js 版本需求至 `>=24.24.0`。Asset 5.7.0／shell v165，schema 16 不變。
 
 ## [5.6.9] - 2026-12-09
 

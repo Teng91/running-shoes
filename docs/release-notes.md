@@ -4,11 +4,13 @@
 每版的摘要見 [CHANGELOG.md](../CHANGELOG.md)；目前的功能與操作方式以 [README](../README.md) 為準。
 這裡保留當時的文字，後續版本可能已調整其中的行為。
 
-### 邀請碼管理支援永久刪除與一鍵清除失效邀請碼（SPEC-166，Unreleased）
+### 邀請碼永久刪除與清除、本機工作區與時區修復及 Node.js 24.24.0 升級（SPEC-166，v5.7.0）
 
-- `backend/services/invites.py` 抽出共用有效判斷條件（`_active_expression`／`_is_active`），新增 `delete_invite`（不限狀態永久刪除單筆）與 `delete_inactive_invites`（同一寫入交易內條件式刪除全部失效碼）；`backend/routers/admin.py` 新增 `POST /api/admin/invites/{invite_id}/delete` 與 `POST /api/admin/invites/delete-inactive`（僅管理員可用），保留原 `DELETE /api/admin/invites/{invite_id}` 停用語意不變（#160、TENG-6）。
+- `backend/services/invites.py` 抽出共用有效判斷條件（`_active_expression`／`_is_active`），新增 `delete_invite`（不限狀態永久刪除單筆）與 `delete_inactive_invites`（同一寫入交易內條件式刪除全部失效碼）；`backend/routers/admin.py` 新增 `POST /api/admin/invites/{invite_id}/delete` 與 `POST /api/admin/invites/delete-inactive`（僅管理員可用），保留原 `DELETE /api/admin/invites/{invite_id}` 停用語意不變（PR #161、#160、TENG-6）。
 - `frontend/app-account.js` 於每列 `.invite-actions` 顯示「刪除」（可使用列同時保留「停用」），清單上方在有失效碼時顯示「清除失效邀請碼（N）」；刪除前皆先跳確認視窗（可使用碼額外提醒目前仍可使用），取消不送出，失敗時於 `#invite-result` 顯示錯誤訊息。
-- 回滾：無 schema 或資料相依，直接部署上一版映像即可；已註冊帳號不受影響。
+- 前端可靠性修復：`workspace-controller.mjs` `flush()` 與 `app-workspace.js` `syncWorkspace()` 支援併發重掃與保留刷新失敗提示（PR #167、TENG-8）；`app-workspace.js` 非同步儲存錯誤改檢查 `isCurrentAuthSession` 防跨帳號污染（PR #168、TENG-9）；`app-auth.js`／`app-dates.js`／`app-runs.js` 改為先套用帳號時區再重繪並於跨月時自動重載跑步紀錄（PR #166、TENG-7）。
+- 安全更新：升級 Node.js 至 `24.24.0`（PR #162）。
+- 回滾：無 schema 或資料相依，直接部署 v5.6.9 image 即可；Asset 5.7.0／shell v165，schema 16、備份 v7 與既有 API 相容，已註冊帳號不受影響。
 
 ### 跑鞋壽命門檻統一、AI 工具與串流收尾修復及活文件同步（v5.6.9）
 
