@@ -335,6 +335,20 @@ test('TENG-8 sync requested during a cloud refresh flushes again for a re-paired
   assert.match(elements['workspace-sync-status'].textContent, /已同步 1 筆.*沒有待送跑步/);
 });
 
+test('TENG-8 a refresh failure stays visible after a sync requested mid-run flushes again', async () => {
+  const { context, elements, controller } = workspaceSyncContext();
+  const refresh = deferred(); let flushes = 0;
+  controller.flush = async () => ({ synced: ++flushes === 1 ? 1 : 0 });
+  context.loadData = async () => { await refresh.promise; throw Error('refresh failed'); };
+  const background = context.syncWorkspace();
+  await new Promise(resolve => setImmediate(resolve));
+  const online = context.syncWorkspace();
+  refresh.resolve();
+  await Promise.all([background, online]);
+  assert.equal(flushes, 2);
+  assert.match(elements['workspace-sync-status'].textContent, /已同步 1 筆.*紀錄已送出，但畫面更新失敗/);
+});
+
 test('SPEC-028 sync reports blocked pending and storage failures', async () => {
   const { context, elements, controller } = workspaceSyncContext();
   controller.flush = async () => ({ synced: 1 });

@@ -263,7 +263,8 @@ async function syncWorkspace({ manual = false, refresh = false } = {}) {
 async function performWorkspaceSync(session) {
   setWorkspaceSyncState('正在處理待送跑步並更新雲端資料…', true);
   try {
-    let total = 0, message;
+    // The refresh note outlives passes that do not refresh again, so a later pass keeps a failure visible.
+    let total = 0, message, note = '';
     do {
       localWorkspace.syncFlushRequested = false;
       const { synced } = await localWorkspace.controller.flush();
@@ -284,13 +285,13 @@ async function performWorkspaceSync(session) {
             localWorkspace.syncRefreshRequested = false;
             await appShell.refreshCoreData({ mutation: 'run' });
           } while (isCurrentAuthSession(session) && localWorkspace.syncRefreshRequested);
-          if (!total) message += ' 已重新載入雲端資料。';
+          note = total ? '' : ' 已重新載入雲端資料。';
         } catch {
-          message += total ? ' 紀錄已送出，但畫面更新失敗，請重新整理頁面。' : ' 雲端資料載入失敗，請按「更新雲端資料」重試。';
+          note = total ? ' 紀錄已送出，但畫面更新失敗，請重新整理頁面。' : ' 雲端資料載入失敗，請按「更新雲端資料」重試。';
         }
       }
     } while (isCurrentAuthSession(session) && localWorkspace.syncFlushRequested);
-    if (isCurrentAuthSession(session)) setWorkspaceSyncState(message);
+    if (isCurrentAuthSession(session)) setWorkspaceSyncState(message + note);
   } catch (error) {
     if (isCurrentAuthSession(session)) setWorkspaceSyncState('同步未完成，請重試：' + error.message);
   }
