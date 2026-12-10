@@ -7,6 +7,7 @@ import hashlib
 import secrets
 from datetime import UTC, datetime, timedelta
 
+from sqlalchemy import and_, not_
 from sqlalchemy.orm import Session
 
 from backend import models
@@ -42,11 +43,25 @@ def _iso(value: datetime | None) -> str | None:
     return value.isoformat(timespec="seconds") + "Z" if value else None
 
 
+def _active_expression(now: datetime):
+    """Single SQL predicate for an invite that can still be redeemed at ``now`` (SPEC-166)."""
+    return and_(
+        models.Invite.revoked.is_(False),
+        models.Invite.used_count < models.Invite.max_uses,
+        models.Invite.expires_at > now,
+    )
+
+
+def _is_active(invite: models.Invite, now: datetime) -> bool:
+    """In-memory counterpart of :func:`_active_expression`."""
+    return not invite.revoked and invite.used_count < invite.max_uses and invite.expires_at > now
+
+
 def _out(invite: models.Invite, now: datetime) -> dict:
     return {
         "id": invite.id, "note": invite.note, "max_uses": invite.max_uses, "used_count": invite.used_count,
         "expires_at": _iso(invite.expires_at), "created_at": _iso(invite.created_at), "revoked": invite.revoked,
-        "active": not invite.revoked and invite.used_count < invite.max_uses and invite.expires_at > now,
+        "active": _is_active(invite, now),
     }
 
 
@@ -107,15 +122,35 @@ def revoke_invite(db: Session, invite_id: int) -> dict:
     return result
 
 
+def delete_invite(db: Session, invite_id: int) -> dict:
+    """Permanently remove any invite regardless of status (SPEC-166)."""
+    with write_transaction(db):
+        invite = db.query(models.Invite).filter(models.Invite.id == invite_id).first()
+        if invite is None:
+            raise NotFound("Invite not found")
+        db.delete(invite)
+        db.flush()
+    return {"id": invite_id, "deleted": True}
+
+
+def delete_inactive_invites(db: Session) -> dict:
+    """Permanently remove every inactive invite in one transaction (SPEC-166)."""
+    with write_transaction(db):
+        deleted = (
+            db.query(models.Invite)
+            .filter(not_(_active_expression(_now())))
+            .delete(synchronize_session=False)
+        )
+    return {"deleted": int(deleted)}
+
+
 def redeem_invite(db: Session, code: str) -> None:
     """Spend one use inside the caller's registration transaction; every problem is the same error."""
     if not CUSTOM_CODE_LENGTH[0] <= len(normalize_code(code)) <= CUSTOM_CODE_LENGTH[1]:
         raise Invalid(INVALID_INVITE)
     changed = db.query(models.Invite).filter(
         models.Invite.code_hash == code_hash(code),
-        models.Invite.revoked.is_(False),
-        models.Invite.used_count < models.Invite.max_uses,
-        models.Invite.expires_at > _now(),
+        _active_expression(_now()),
     ).update({models.Invite.used_count: models.Invite.used_count + 1}, synchronize_session=False)
     if not changed:
         raise Invalid(INVALID_INVITE)

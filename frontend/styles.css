@@ -357,6 +357,8 @@ h1 { font-size: 28px; font-weight: 800; letter-spacing: .01em; margin-bottom: 4p
 .auth-privacy summary { cursor: pointer; text-align: center; }
 .auth-privacy p { margin: 8px 0 0; overflow-wrap: anywhere; }
 .invite-actions { white-space: nowrap; }
+.invite-actions .btn + .btn { margin-left: 6px; }
+.invite-list-actions { margin-bottom: 10px; }
 /* SPEC-137: the sign-in forms' buttons and links, formerly inline styles. */
 .btn-block { width: 100%; }
 .auth-submit { margin-top: 8px; }

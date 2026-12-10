@@ -330,3 +330,119 @@ def test_logging_out_everywhere_ends_every_session_and_keeps_the_password(client
         assert refused.status_code == 401 and refused.json()["detail"] == "Session expired; please log in again"
     assert client.get("/api/auth/me", headers=_login(client, "traveller")).status_code == 200, "same password"
     assert client.post("/api/auth/logout-all").status_code == 401, "needs a signed-in account"
+
+
+def test_admin_can_delete_revoked_spent_and_expired_invites(client, db, monkeypatch):
+    """SPEC-166 AC-1: admins can permanently delete revoked, spent, or expired invites."""
+    headers = _admin(client, db, monkeypatch)
+    _settings(monkeypatch, registration_mode="invite")
+
+    revoked = client.post("/api/admin/invites", headers=headers, json={"note": "revoked", "max_uses": 2}).json()
+    assert client.delete(f"/api/admin/invites/{revoked['id']}", headers=headers).status_code == 200
+
+    spent = client.post("/api/admin/invites", headers=headers, json={"note": "spent", "max_uses": 1}).json()
+    assert _register(client, "runner_spent", spent["code"]).status_code == 200
+
+    expired = client.post("/api/admin/invites", headers=headers, json={"note": "expired", "max_uses": 2}).json()
+    db.query(models.Invite).filter_by(id=expired["id"]).update(
+        {"expires_at": datetime.now(UTC).replace(tzinfo=None) - timedelta(minutes=1)}
+    )
+    db.commit()
+
+    for invite_id in (revoked["id"], spent["id"], expired["id"]):
+        response = client.post(f"/api/admin/invites/{invite_id}/delete", headers=headers)
+        assert response.status_code == 200
+        assert response.json() == {"id": invite_id, "deleted": True}
+
+    assert client.get("/api/admin/invites", headers=headers).json() == []
+
+
+def test_admin_can_delete_active_invite_and_it_immediately_stops_working(client, db, monkeypatch):
+    """SPEC-166 AC-2: deleting an active invite removes it immediately and blocks sign-up."""
+    headers = _admin(client, db, monkeypatch)
+    _settings(monkeypatch, registration_mode="invite")
+
+    active = client.post("/api/admin/invites", headers=headers, json={"note": "leaked", "max_uses": 5}).json()
+    response = client.post(f"/api/admin/invites/{active['id']}/delete", headers=headers)
+    assert response.status_code == 200
+    assert response.json() == {"id": active["id"], "deleted": True}
+    assert client.get("/api/admin/invites", headers=headers).json() == []
+
+    refused = _register(client, "latecomer", active["code"])
+    assert refused.status_code == 400
+    assert refused.json()["detail"] == "Invalid invite code"
+
+
+def test_admin_can_delete_all_inactive_invites_while_keeping_active_ones(client, db, monkeypatch):
+    """SPEC-166 AC-3: bulk cleanup removes only inactive invites and returns 0 when none remain."""
+    headers = _admin(client, db, monkeypatch)
+    _settings(monkeypatch, registration_mode="invite")
+
+    active = client.post("/api/admin/invites", headers=headers, json={"note": "active", "max_uses": 2}).json()
+    revoked = client.post("/api/admin/invites", headers=headers, json={"note": "revoked", "max_uses": 2}).json()
+    assert client.delete(f"/api/admin/invites/{revoked['id']}", headers=headers).status_code == 200
+
+    spent = client.post("/api/admin/invites", headers=headers, json={"note": "spent", "max_uses": 1}).json()
+    assert _register(client, "runner_used", spent["code"]).status_code == 200
+
+    expired = client.post("/api/admin/invites", headers=headers, json={"note": "expired", "max_uses": 2}).json()
+    db.query(models.Invite).filter_by(id=expired["id"]).update(
+        {"expires_at": datetime.now(UTC).replace(tzinfo=None) - timedelta(seconds=1)}
+    )
+    db.commit()
+
+    before = client.get("/api/admin/invites", headers=headers).json()
+    assert sum(1 for item in before if not item["active"]) == 3
+
+    cleaned = client.post("/api/admin/invites/delete-inactive", headers=headers)
+    assert cleaned.status_code == 200
+    assert cleaned.json() == {"deleted": 3}
+
+    remaining = client.get("/api/admin/invites", headers=headers).json()
+    assert [item["id"] for item in remaining] == [active["id"]]
+    assert remaining[0]["active"] is True
+
+    again = client.post("/api/admin/invites/delete-inactive", headers=headers)
+    assert again.status_code == 200
+    assert again.json() == {"deleted": 0}
+    assert _register(client, "still_valid", active["code"]).status_code == 200
+
+
+def test_delete_invite_returns_404_for_missing_id_and_403_for_non_admins(client, db, monkeypatch):
+    """SPEC-166 AC-4: missing invite returns 404; non-admin access to either delete route returns 403."""
+    admin = _admin(client, db, monkeypatch)
+    active = client.post("/api/admin/invites", headers=admin, json={"note": "keep", "max_uses": 2}).json()
+    assert _register(client, "member").status_code == 200
+    member = _login(client, "member")
+
+    missing = client.post("/api/admin/invites/99999/delete", headers=admin)
+    assert missing.status_code == 404
+    assert missing.json()["detail"] == "Invite not found"
+
+    for path in (f"/api/admin/invites/{active['id']}/delete", "/api/admin/invites/delete-inactive"):
+        refused = client.post(path, headers=member)
+        assert refused.status_code == 403, path
+        assert refused.json()["error"] == {"code": "forbidden", "message": "Admin only"}, path
+        assert client.post(path).status_code == 401, path
+
+    assert [item["id"] for item in client.get("/api/admin/invites", headers=admin).json()] == [active["id"]]
+
+
+def test_deleting_invite_preserves_registered_account_and_frees_custom_code(client, db, monkeypatch):
+    """SPEC-166 AC-5: deleting an invite keeps registered accounts working and allows reusing custom codes."""
+    headers = _admin(client, db, monkeypatch)
+    _settings(monkeypatch, registration_mode="invite")
+
+    created = client.post("/api/admin/invites", headers=headers, json={"code": "RUNNER26", "max_uses": 1}).json()
+    assert _register(client, "earlybird", created["code"]).status_code == 200
+
+    deleted = client.post(f"/api/admin/invites/{created['id']}/delete", headers=headers)
+    assert deleted.status_code == 200
+
+    earlybird = _login(client, "earlybird")
+    assert client.get("/api/auth/me", headers=earlybird).json()["username"] == "earlybird"
+
+    recreated = client.post("/api/admin/invites", headers=headers, json={"code": "RUNNER26", "max_uses": 1})
+    assert recreated.status_code == 200
+    assert recreated.json()["code"] == "RUNNER26"
+    assert _register(client, "secondrunner", recreated.json()["code"]).status_code == 200
