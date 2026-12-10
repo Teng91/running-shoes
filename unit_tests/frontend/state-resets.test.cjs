@@ -92,9 +92,153 @@ test('SPEC-160 a storage error stays with the account that met it, unless storag
   for (const [ready, kept] of [[true, ''], [false, 'unavailable']]) {
     const localWorkspace = { ready, error: ready ? 'quota' : 'unavailable', readFailed: true, fresh: new Set(), editors: {},
       controller: { detach() {} } };
-    runResets(['local-workspace'], { localWorkspace, persistWorkspaceDrafts() {}, setWorkspaceSyncState() {} });
+    runResets(['local-workspace'], { localWorkspace, setWorkspaceSyncState() {} });
     assert.equal(localWorkspace.error, kept);
   }
+});
+
+function deferred() {
+  let resolve, reject;
+  const promise = new Promise((res, rej) => { resolve = res; reject = rej; });
+  return { promise, resolve, reject };
+}
+
+function workspaceHarness(controllerFactory) {
+  const elements = new Proxy({}, { get: (target, id) => target[id] ||= {
+    id, value: '', textContent: '', hidden: false, disabled: false, dataset: {}, children: [],
+    classList: { add() {}, remove() {} },
+    append(...items) { this.children.push(...items); },
+    replaceChildren() { this.children = []; this.textContent = ''; },
+    setAttribute(name, value) { this[name] = value; },
+  } });
+  const resets = new Map();
+  let session = { generation: 1, token: 'tok-A', name: 'alice', account: 'aid-A' };
+  const controller = controllerFactory(() => session);
+  const context = nodeVm.createContext({
+    document: {
+      getElementById: id => elements[id],
+      createElement: tag => ({
+        tag, value: '', textContent: '', innerHTML: '', children: [],
+        append(...items) { this.children.push(...items); },
+        setAttribute(name, value) { this[name] = value; },
+      }),
+    },
+    window: { location: { origin: 'https://example.test' } },
+    navigator: { onLine: true },
+    captureAuthSession: () => session,
+    isCurrentAuthSession: value => value.generation === session.generation && value.account === session.account,
+    registerFeatureReset: (name, reset) => resets.set(name, reset),
+    registerDataHooks() {}, onAuthView() {}, registerDialog() {}, registerUiActions() {},
+    appApi: { newOperationKey: () => 'op-key' },
+    appForms: { readForm: ids => Object.fromEntries(ids.map(id => [id, elements[id].value])) },
+    appInlineEdits: { activeInlineDraft: () => null },
+    appShell: { refreshPanels() {} },
+    shoeFormat: { shoeLabel: shoe => shoe.name },
+    esc: text => String(text),
+    confirm: () => true,
+    structuredClone,
+    controller,
+  });
+  nodeVm.runInContext(readText('frontend/app-workspace.js'), context, { filename: 'app-workspace.js' });
+  nodeVm.runInContext('localWorkspace.ready = true; localWorkspace.controller = controller;', context);
+  return {
+    context, elements,
+    switchAccount(next) { resets.get('local-workspace')(); session = next; },
+    errorText: () => nodeVm.runInContext('localWorkspace.error', context),
+    flush: () => new Promise(resolve => setImmediate(resolve)),
+  };
+}
+
+test('SPEC-160 late workspace save and attach rejections never leak into the next account', async () => {
+  const saves = [], attaches = [];
+  const harness = workspaceHarness(getSession => ({
+    get account() { return `https://example.test|aid:${getSession().account}`; },
+    detach() {},
+    read: async () => [],
+    save: () => { const gate = deferred(); saves.push(gate); return gate.promise; },
+    attach: () => { const gate = deferred(); attaches.push(gate); return gate.promise; },
+  }));
+
+  // 1. Late save() rejections from persistWorkspaceDrafts and workspaceDataArrived.
+  harness.context.persistWorkspaceDrafts();
+  harness.context.workspaceDataArrived('shoes', []);
+  harness.switchAccount({ generation: 2, token: 'tok-B', name: 'bob', account: 'aid-B' });
+  assert.equal(harness.errorText(), '');
+  saves[0].reject(new Error('QuotaExceededError from A'));
+  saves[1].reject(new Error('Resource save error from A'));
+  await harness.flush();
+  assert.equal(harness.errorText(), '', 'stale save errors must not overwrite the next account');
+  await harness.context.renderWorkspaceQueue();
+  assert.equal(harness.elements['workspace-status'].textContent, '已連線；新增成功的跑步會直接存到雲端');
+
+  // Same-session save() rejection still reports to the active account.
+  harness.context.persistWorkspaceDrafts();
+  saves[2].reject(new Error('QuotaExceededError from B'));
+  await harness.flush();
+  assert.equal(harness.errorText(), '本機儲存失敗，請保留目前輸入內容：QuotaExceededError from B');
+  assert.equal(harness.elements['workspace-status'].textContent, '本機儲存失敗，請保留目前輸入內容：QuotaExceededError from B');
+
+  // 2. Late attach() rejection from activateLocalWorkspace.
+  harness.switchAccount({ generation: 3, token: 'tok-C', name: 'carol', account: 'aid-C' });
+  const pendingAttachC = harness.context.activateLocalWorkspace();
+  harness.switchAccount({ generation: 4, token: 'tok-D', name: 'dave', account: 'aid-D' });
+  attaches[0].reject(new Error('IndexedDB error from C'));
+  await pendingAttachC;
+  await harness.flush();
+  assert.equal(harness.errorText(), '', 'stale attach error must not leak into account D');
+
+  // Same-session attach() rejection still reports to account D.
+  const pendingAttachD = harness.context.activateLocalWorkspace();
+  attaches[1].reject(new Error('IndexedDB error from D'));
+  await pendingAttachD;
+  await harness.flush();
+  assert.equal(harness.errorText(), '恢復本機資料失敗：IndexedDB error from D');
+});
+
+test('SPEC-160 late workspace queue action rejections never leak into the next account', async () => {
+  const resolves = [], removes = [];
+  let synced = 0;
+  const queue = [{
+    status: 'blocked', message: '找不到鞋款',
+    operation: { operation_id: 'op-1', payload: { date: '2026-12-10', km: 10 } },
+  }];
+  const harness = workspaceHarness(getSession => ({
+    get account() { return `https://example.test|aid:${getSession().account}`; },
+    detach() {},
+    read: async () => queue,
+    resolve: () => { const gate = deferred(); resolves.push(gate); return gate.promise; },
+    remove: () => { const gate = deferred(); removes.push(gate); return gate.promise; },
+  }));
+  harness.context.syncWorkspace = async () => { synced += 1; };
+
+  await harness.context.renderWorkspaceQueue();
+  const card = harness.elements['workspace-queue'].children[0];
+  const [, select, retry, remove] = card.children;
+  select.value = '7';
+
+  // Late resolve() and remove() rejections after switching accounts are ignored.
+  const pendingRetry = retry.onclick();
+  const pendingRemove = remove.onclick();
+  harness.switchAccount({ generation: 2, token: 'tok-B', name: 'bob', account: 'aid-B' });
+  resolves[0].reject(new Error('resolve failed for A'));
+  removes[0].reject(new Error('remove failed for A'));
+  await Promise.all([pendingRetry, pendingRemove]);
+  await harness.flush();
+  assert.equal(harness.errorText(), '', 'stale queue action errors must not leak into account B');
+
+  // Late resolve() completion after switching accounts does not trigger sync for the new account.
+  const staleSuccess = retry.onclick();
+  harness.switchAccount({ generation: 3, token: 'tok-C', name: 'carol', account: 'aid-C' });
+  resolves[1].resolve();
+  await staleSuccess;
+  assert.equal(synced, 0, 'stale resolve completion must not sync the next account');
+
+  // Same-session queue action rejection still surfaces to the current account.
+  const activeFailure = remove.onclick();
+  removes[1].reject(new Error('remove failed for C'));
+  await activeFailure;
+  await harness.flush();
+  assert.equal(harness.errorText(), '本機儲存失敗，請保留目前輸入內容：remove failed for C');
 });
 
 function calendarPage() {
