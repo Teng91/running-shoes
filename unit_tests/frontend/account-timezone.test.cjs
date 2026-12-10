@@ -32,39 +32,58 @@ test('SPEC-147 today follows the account zone at every instant, daylight saving 
 const DAY_RESOURCES = 'dashboard-analytics,goal-progress,home-summary,race-readiness,race-results,training-trends,year-review,shoe-timeline,pace-analysis';
 
 function calendarPage(now) {
-  const elements = Object.fromEntries(['run-date', 'edit-run-date', 'strava-start-date', 'strava-end-date']
+  const elements = Object.fromEntries(['run-date', 'run-month', 'edit-run-date', 'strava-start-date', 'strava-end-date']
     .map(id => [id, { id, value: '', max: '' }]));
   const calls = [];
+  const snapshots = [];
   const context = nodeVm.createContext({
     window: new EventTarget(), console, NOW: now.getTime(),
     document: { getElementById: id => elements[id] || null, addEventListener() {} },
     registerFeatureReset() {}, captureAuthSession: () => ({ token: 'synthetic' }),
-    resourceStore: { invalidate: keys => calls.push(keys.join(',')) }, appShell: { refreshPanels: () => calls.push('refresh') },
+    resourceStore: { invalidate: keys => calls.push(keys.join(',')) },
+    appShell: {
+      refreshPanels: () => {
+        calls.push('refresh');
+        snapshots.push({
+          today: context.localDateISO(),
+          runDate: elements['run-date'].value,
+          runMonth: elements['run-month'].value,
+          max: elements['run-date'].max,
+        });
+      },
+    },
   });
   // The page's clock is fixed; every `new Date()` in the scripts reads it.
   nodeVm.runInContext('Date = class extends Date { constructor(...args) { super(...(args.length ? args : [NOW])); } };', context);
   for (const file of ['app-state.js', 'app-dates.js']) nodeVm.runInContext(readText('frontend/' + file), context, { filename: file });
   const announce = timeZone => context.window.dispatchEvent(new CustomEvent('account-timezone', { detail: { timeZone } }));
-  return { context, elements, calls, announce };
+  return { context, elements, calls, snapshots, announce };
 }
 
 test('SPEC-147 a new account zone moves the run-date limit and the untouched default run date', () => {
   // 16:30 UTC on 31 January: already 1 February in Taipei, still 31 January in Honolulu.
-  const { context, elements, calls, announce } = calendarPage(at(2026, 0, 31, 16, 30));
+  const { context, elements, calls, snapshots, announce } = calendarPage(at(2026, 0, 31, 16, 30));
   context.refreshDateLimits();
   elements['run-date'].value = context.localDateISO();
+  elements['run-month'].value = context.localDateISO().slice(0, 7);
   assert.equal(elements['run-date'].value, '2026-02-01');
+  assert.equal(elements['run-month'].value, '2026-02');
 
   announce('Pacific/Honolulu');
   for (const id of ['run-date', 'edit-run-date', 'strava-start-date', 'strava-end-date']) {
     assert.equal(elements[id].max, '2026-01-31', `${id} cannot pick a day that is the future for the account`);
   }
   assert.equal(elements['run-date'].value, '2026-01-31', 'the default run date follows the new today');
+  assert.equal(elements['run-month'].value, '2026-01', 'the default run month follows the new today');
+  assert.deepEqual(snapshots.splice(0), [{ today: '2026-01-31', runDate: '2026-01-31', runMonth: '2026-01', max: '2026-01-31' }],
+    'run-date and run-month update before panels redraw');
   assert.deepEqual(calls.splice(0), [DAY_RESOURCES, 'refresh'], 'date-based results reload');
 
   elements['run-date'].value = '2026-01-20';
+  elements['run-month'].value = '2025-11';
   announce('Asia/Taipei');
   assert.equal(elements['run-date'].value, '2026-01-20', 'a date the user picked stays');
+  assert.equal(elements['run-month'].value, '2025-11', 'a month the user picked stays');
   assert.equal(elements['run-date'].max, '2026-02-01');
   announce('Asia/Taipei');
   assert.deepEqual(calls.splice(0), [DAY_RESOURCES, 'refresh'], 'the same day twice reloads once');
@@ -165,4 +184,168 @@ test('SPEC-147 the zone section lives in the account panel and uses delegated ac
   const account = readText('frontend/app-account.js');
   assert.match(account, /'save-timezone': \(\) => saveTimeZone\(\)/);
   assert.match(account, /onWorkspaceModalOpen\(\(\) => \{ renderTimeZoneSection\(\);/);
+});
+
+function authTokenFor(name, aid) {
+  const payload = Buffer.from(JSON.stringify({ sub: name, aid, exp: Math.floor(Date.now() / 1000) + 7 * 86400 })).toString('base64url');
+  return `header.${payload}.sig`;
+}
+
+function authCalendarPage(now, { apiGet = async () => null, includeRuns = false } = {}) {
+  const elements = new Proxy({}, {
+    get: (target, id) => target[id] ||= {
+      id, value: '', max: '', textContent: '', innerHTML: '', hidden: false, disabled: false,
+      dataset: {}, style: {},
+      classList: { add() {}, remove() {}, toggle() {}, contains: () => false },
+      replaceChildren() {},
+      insertAdjacentHTML(_, html) { this.innerHTML = html + this.innerHTML; },
+    },
+  });
+  const stored = new Map();
+  const resets = [];
+  const dataHooks = [];
+  const readers = new Map();
+  const refreshes = [];
+  const invalidations = [];
+  const context = nodeVm.createContext({
+    window: new EventTarget(), console, CustomEvent, atob, TextDecoder, Uint8Array, AbortController, URLSearchParams,
+    NOW: now.getTime(),
+    localStorage: {
+      getItem: key => (stored.has(key) ? stored.get(key) : null),
+      setItem: (key, value) => stored.set(key, String(value)),
+      removeItem: key => stored.delete(key),
+    },
+    document: {
+      getElementById: id => elements[id],
+      querySelectorAll: () => [],
+      addEventListener() {},
+    },
+    registerFeatureReset: (_name, fn) => resets.push(fn),
+    resetFeatureLifecycles: () => resets.forEach(fn => fn()),
+    registerBusyCheck() {},
+    registerUiActions() {},
+    registerDialog() {},
+    registerPanel() {},
+    registerResourceReader: (name, reader) => readers.set(name, reader),
+    registerWorkspaceRuns() {},
+    registerWorkspaceEditor() {},
+    registerDataHooks: hook => dataHooks.push(hook),
+    onWorkspaceModalOpen() {},
+    hideAppBoot() {},
+    runFormat: { parseRunDuration: () => null, formatPace: () => '', formatRunDuration: () => '' },
+    shoeFormat: { shoeLabel: () => '' },
+    appApi: { API_BASE: '/api', apiGet, apiPost: async () => ({}) },
+    resourceStore: { invalidate: keys => invalidations.push(keys.join(',')) },
+    appShell: {
+      refreshPanels: (resource = null) => {
+        refreshes.push({
+          resource,
+          today: context.localDateISO(),
+          runDate: elements['run-date'].value,
+          runMonth: elements['run-month'].value,
+          max: elements['run-date'].max,
+        });
+        dataHooks.forEach(hook => hook.refreshed?.(resource));
+      },
+      markPanelStale() {},
+      renderActivePanel() {},
+    },
+  });
+  nodeVm.runInContext('Date = class extends Date { constructor(...args) { super(...(args.length ? args : [NOW])); } };', context);
+  const files = ['app-state.js', 'app-session.js', 'app-auth.js', 'app-account.js'];
+  if (includeRuns) files.push('app-runs.js');
+  files.push('app-dates.js');
+  for (const file of files) nodeVm.runInContext(readText('frontend/' + file), context, { filename: file });
+  return { context, elements, stored, resets, readers, refreshes, invalidations };
+}
+
+test('SPEC-147 showAppView applies account timezone before refreshing panels across a month boundary', () => {
+  // 2026-01-31 16:30 UTC: Asia/Taipei is 2026-02-01, Pacific/Honolulu is 2026-01-31.
+  const { context, elements, refreshes } = authCalendarPage(at(2026, 0, 31, 16, 30));
+  // init() defaults before account timezone is known.
+  elements['run-date'].value = context.localDateISO();
+  context.refreshDateLimits();
+  elements['run-month'].value = context.localDateISO().slice(0, 7);
+  assert.equal(elements['run-date'].value, '2026-02-01');
+  assert.equal(elements['run-month'].value, '2026-02');
+
+  context.startAuthSession(authTokenFor('honolulu-runner', 'aid-hnl'), 'honolulu-runner');
+  context.showAppView({ keepBoot: true, me: { is_admin: false, timezone: 'Pacific/Honolulu' } });
+
+  assert.ok(refreshes.length >= 1, 'showAppView refreshes panels');
+  for (const snap of refreshes) {
+    assert.deepEqual(snap, {
+      resource: null, today: '2026-01-31', runDate: '2026-01-31', runMonth: '2026-01', max: '2026-01-31',
+    }, 'every panel refresh uses the signed-in account timezone and updated run-date/run-month');
+  }
+  assert.equal(elements['run-date'].value, '2026-01-31');
+  assert.equal(elements['run-date'].max, '2026-01-31');
+  assert.equal(elements['run-month'].value, '2026-01');
+});
+
+test('SPEC-147 same-tab account switch and late timezone updates move run-month across month boundaries', async () => {
+  // 2026-01-31 16:30 UTC: Pacific/Honolulu is 2026-01-31, Asia/Taipei is 2026-02-01.
+  let meReply = { is_admin: false, timezone: 'Asia/Taipei' };
+  const runLoads = [];
+  const { context, elements, readers, refreshes } = authCalendarPage(at(2026, 0, 31, 16, 30), {
+    includeRuns: true,
+    apiGet: async url => {
+      if (url === '/auth/me') return meReply;
+      runLoads.push(url);
+      return url.startsWith('/runs/summary') ? { year: 2026, month: 1, total_km: 0, run_count: 0, run_days: 0, shoe_usage: [], calendar: [] } : [];
+    },
+  });
+  const { createRunController } = await import('../../frontend/runtime/run-controller.mjs');
+  context._injectedController = createRunController({
+    transport: { post: async () => ({}), put: async () => ({}), delete: async () => ({}) },
+    session: { capture: () => context.captureAuthSession(), current: s => context.isCurrentAuthSession(s) },
+    newKey: () => 'key',
+  });
+  nodeVm.runInContext('runController = _injectedController;', context);
+
+  // Account A (Pacific/Honolulu) signs in first.
+  elements['run-date'].value = context.localDateISO();
+  context.refreshDateLimits();
+  elements['run-month'].value = context.localDateISO().slice(0, 7);
+  context.startAuthSession(authTokenFor('honolulu-runner', 'aid-hnl'), 'honolulu-runner');
+  context.showAppView({ keepBoot: true, me: { is_admin: false, timezone: 'Pacific/Honolulu' } });
+  assert.equal(elements['run-month'].value, '2026-01');
+
+  // Sign out Account A: app-runs.js reset writes 2026-01 while calendarTimeZone stays on Account A's zone.
+  context.clearAuth();
+  assert.equal(elements['run-month'].value, '2026-01');
+  assert.equal(elements['run-date'].value, '2026-01-31');
+
+  // Same tab logs in Account B (Asia/Taipei) without pre-fetched me.
+  refreshes.length = 0;
+  context.startAuthSession(authTokenFor('taipei-runner', 'aid-tpe'), 'taipei-runner');
+  context.showAppView({ keepBoot: true });
+  assert.ok(refreshes.length >= 1);
+  for (const snap of refreshes) {
+    assert.deepEqual(snap, {
+      resource: null, today: '2026-02-01', runDate: '2026-02-01', runMonth: '2026-02', max: '2026-02-01',
+    }, 'same-tab switch restores new account timezone before panels redraw');
+  }
+  assert.equal(elements['run-month'].value, '2026-02');
+  assert.equal(elements['run-date'].value, '2026-02-01');
+
+  // Simulate loadData() having requested 2026-02, followed by a late timezone switch to Honolulu.
+  runLoads.length = 0;
+  await readers.get('runs').read('2026-02');
+  runLoads.length = 0;
+  context.applyAccountTimeZone('Pacific/Honolulu');
+  await new Promise(setImmediate);
+  assert.equal(elements['run-month'].value, '2026-01', 'late timezone change updates untouched run-month');
+  assert.ok(runLoads.some(url => url.startsWith('/runs?') && url.includes('year=2026&month=1')),
+    'late timezone change reloads runs for the newly selected month');
+  assert.ok(runLoads.some(url => url === '/runs/summary?year=2026&month=1'));
+
+  // A user-selected month stays untouched and does not trigger an extra reload on timezone change.
+  elements['run-month'].value = '2025-11';
+  context._injectedController.state.requestedMonth = '2025-11';
+  runLoads.length = 0;
+  context.applyAccountTimeZone('Asia/Taipei');
+  await new Promise(setImmediate);
+  assert.equal(elements['run-month'].value, '2025-11');
+  assert.deepEqual(runLoads, []);
 });

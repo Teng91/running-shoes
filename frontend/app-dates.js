@@ -49,13 +49,18 @@ function resumeCalendarDay() {
 }
 
 // SPEC-147: the account's zone can move "today" (app-state.js applies it first, since its
-// listener was added earlier). A run date still on the old default follows it; a date the
-// user picked stays, and the input's new limit flags it if it is now in the future.
+// listener was added earlier). A run date or month still on the old default follows it before
+// panels redraw; a value the user picked stays, and the input's new limit flags a future date.
 window.addEventListener('account-timezone', () => {
   const previous = lastCalendarDay;
+  const today = appCalendar.localDateISO();
+  if (previous !== null && today !== previous) {
+    const input = document.getElementById('run-date');
+    if (input && input.value === previous) input.value = today;
+    const month = document.getElementById('run-month');
+    if (month && month.value === previous.slice(0, 7)) month.value = today.slice(0, 7);
+  }
   resumeCalendarDay();
-  const input = document.getElementById('run-date');
-  if (input && previous !== null && input.value === previous) input.value = lastCalendarDay;
 });
 
 window.addEventListener('focus', resumeCalendarDay);

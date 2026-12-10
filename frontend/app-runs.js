@@ -163,6 +163,7 @@ function runsResourceReader() {
     read(month) {
       const [year, monthNumber] = month.split('-').map(Number);
       const requestId = ++runController.state.listRequest;
+      runController.state.requestedMonth = month;
       return Promise.all([fetchRunPage({ year, month: monthNumber }),
         appApi.apiGet(`/runs/summary?year=${year}&month=${monthNumber}`)])
         .then(([page, summary]) => ({ page, summary, requestId }));
@@ -178,6 +179,16 @@ function runsResourceReader() {
 
 registerResourceReader('runs', runsResourceReader());
 registerPanel('runs', { key: () => selectedRunMonth(), render: () => populateRunShoeSelects() });
+// Reload runs when a full refresh (e.g. account-timezone crossing a month boundary after
+// loadData or a timezone change in settings) moved #run-month away from the loaded month.
+registerDataHooks({
+  refreshed: resource => {
+    if (!resource && typeof runController !== 'undefined' && runController?.state?.requestedMonth
+        && runController.state.requestedMonth !== selectedRunMonth()) {
+      void loadRunsForSelectedMonth();
+    }
+  },
+});
 
 const RUN_PAGE_SIZE = 200;
 
@@ -191,7 +202,9 @@ async function fetchRunPage({ year, month, offset = 0, day = null }) {
 async function loadRunsForSelectedMonth({ offset = 0, day = null } = {}) {
   const requestId = ++runController.state.listRequest;
   runController.state.retryOptions = { offset, day };
-  const [year, month] = selectedRunMonth().split('-').map(Number);
+  const selected = selectedRunMonth();
+  runController.state.requestedMonth = selected;
+  const [year, month] = selected.split('-').map(Number);
   try {
     const [page, summary] = await Promise.all([
       fetchRunPage({ year, month, offset, day }),
