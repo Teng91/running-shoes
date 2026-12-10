@@ -127,8 +127,13 @@ function activateLocalWorkspace() {
       }
     } finally { localWorkspace.restoring = false; }
     await renderWorkspaceQueue();
+    if (!isCurrentAuthSession(session)) return;
     void syncWorkspace();
-  })().catch(error => { localWorkspace.error = '恢復本機資料失敗：' + error.message; void renderWorkspaceQueue(); });
+  })().catch(error => {
+    if (!isCurrentAuthSession(session)) return;
+    localWorkspace.error = '恢復本機資料失敗：' + error.message;
+    void renderWorkspaceQueue();
+  });
   return localWorkspace.activating;
 }
 
@@ -141,13 +146,15 @@ function applyLocalResource(resource, value) {
 
 function workspaceDataArrived(resource, value) {
   localWorkspace.fresh.add(resource);
-  if (!localWorkspace.controller?.account || !captureAuthSession().token) return;
+  const session = captureAuthSession();
+  if (!localWorkspace.controller?.account || !session.token) return;
   if (resource === 'runs') value = { month: workspaceRuns?.month(), rows: value.page.rows,
     summary: value.summary, hasMore: value.page.hasMore };
-  void localWorkspace.controller.save('resource', resource, value).catch(workspaceStorageError);
+  void localWorkspace.controller.save('resource', resource, value).catch(error => workspaceStorageError(error, session));
 }
 
-function workspaceStorageError(error) {
+function workspaceStorageError(error, session = null) {
+  if (session && !isCurrentAuthSession(session)) return;
   localWorkspace.error = '本機儲存失敗，請保留目前輸入內容：' + error.message;
   void renderWorkspaceQueue();
 }
@@ -172,6 +179,7 @@ function persistWorkspaceDrafts(event = null) {
     if (workspaceForms.run.includes(event.target.id)) localWorkspace.runDraftId = appApi.newOperationKey();
   }
   if (!localWorkspace.controller?.account || localWorkspace.restoring) return;
+  const session = captureAuthSession();
   const forms = {};
   if (!localWorkspace.runDraftId) localWorkspace.runDraftId = appApi.newOperationKey();
   if (document.getElementById('run-km').value && localWorkspace.runDraftId !== localWorkspace.consumedRunDraftId) forms.run = appForms.readForm(workspaceForms.run);
@@ -182,7 +190,7 @@ function persistWorkspaceDrafts(event = null) {
   const editor = captureWorkspaceEditor();
   if (editor) localWorkspace.editors[`${editor.kind}:${editor.base?.id || 'new'}`] = editor;
   const snapshot = { forms, runDraftId: localWorkspace.runDraftId, editors: structuredClone(localWorkspace.editors) };
-  void localWorkspace.controller.save('drafts', 'forms', snapshot).catch(workspaceStorageError);
+  void localWorkspace.controller.save('drafts', 'forms', snapshot).catch(error => workspaceStorageError(error, session));
 }
 
 function discardWorkspaceEditor(kind, id) {
@@ -328,15 +336,19 @@ async function renderWorkspaceQueue() {
       const retry = document.createElement('button'); retry.className = 'btn btn-edit'; retry.textContent = '重新配對並重試';
       retry.onclick = async () => {
         if (!select.value) return;
-        try { await localWorkspace.controller.resolve(row.operation.operation_id, Number(select.value)); await syncWorkspace(); }
-        catch (error) { workspaceStorageError(error); }
+        const actionSession = captureAuthSession();
+        try {
+          await localWorkspace.controller.resolve(row.operation.operation_id, Number(select.value));
+          if (isCurrentAuthSession(actionSession)) await syncWorkspace();
+        } catch (error) { workspaceStorageError(error, actionSession); }
       };
       card.append(select, retry);
     }
     const remove = document.createElement('button'); remove.className = 'btn btn-delete'; remove.textContent = '移除本機待送出紀錄';
     remove.onclick = async () => {
       if (!confirm('只移除此裝置的待送出紀錄，不會撤銷伺服器已成功儲存的紀錄。確定移除？')) return;
-      try { await localWorkspace.controller.remove(row.operation.operation_id); } catch (error) { workspaceStorageError(error); }
+      const actionSession = captureAuthSession();
+      try { await localWorkspace.controller.remove(row.operation.operation_id); } catch (error) { workspaceStorageError(error, actionSession); }
     };
     card.append(remove); target.append(card);
   }
@@ -392,10 +404,9 @@ async function clearLocalWorkspace() {
 }
 
 registerFeatureReset('local-workspace', () => {
-  persistWorkspaceDrafts();
   localWorkspace.controller?.detach();
   localWorkspace.runDraftId = null; localWorkspace.consumedRunDraftId = null;
-  localWorkspace.session = null; localWorkspace.account = null; localWorkspace.editors = {};
+  localWorkspace.session = null; localWorkspace.account = null; localWorkspace.activating = null; localWorkspace.editors = {};
   localWorkspace.syncing = null; localWorkspace.syncRefreshRequested = false;
   // A storage error belongs to the account that met it; only unavailable storage (never ready) stays.
   if (localWorkspace.ready) { localWorkspace.error = ''; localWorkspace.readFailed = false; }
