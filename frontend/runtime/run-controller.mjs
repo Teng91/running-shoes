@@ -6,7 +6,7 @@ const { createFormOperations } = await import(new URL(
 export function createRunController({ transport, session, newKey }) {
   const state = {
     rows: [], summary: null, offset: 0, hasMore: false, day: null,
-    listRequest: 0, lastCreateResult: null, retryOptions: {},
+    listRequest: 0, requestedMonth: null, lastCreateResult: null, retryOptions: {},
   };
   const operations = createFormOperations(session);
   let pending = null, latest = null, retry = null, editor = null;
@@ -59,7 +59,7 @@ export function createRunController({ transport, session, newKey }) {
     reset() {
       operations.reset();
       pending = latest = retry = editor = null;
-      Object.assign(state, { rows: [], summary: null, offset: 0, hasMore: false, day: null, retryOptions: {} });
+      Object.assign(state, { rows: [], summary: null, offset: 0, hasMore: false, day: null, requestedMonth: null, retryOptions: {} });
       state.lastCreateResult = null;
       state.listRequest++;
     },

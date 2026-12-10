@@ -131,8 +131,8 @@ function showAppView({ keepBoot = false, me = null } = {}) {
   document.getElementById('auth-view').hidden = true;
   document.getElementById('app-view').hidden = false;
   document.getElementById('user-label').textContent = captureAuthSession().name || '';
-  appShell.refreshPanels();
   runAuthViewHooks('appShown', { me });
+  appShell.refreshPanels();
   void renewSessionIfDue();
   if (!keepBoot) hideAppBoot();
 }
