@@ -4,6 +4,13 @@
 每版的摘要見 [CHANGELOG.md](../CHANGELOG.md)；目前的功能與操作方式以 [README](../README.md) 為準。
 這裡保留當時的文字，後續版本可能已調整其中的行為。
 
+### 資料庫備份災難還原、憑證掃描強化、架構守衛與 Stop Hook 修復（v5.7.1）
+
+- `scripts/database_backup.py`：`restore` 支援覆寫已損毀／為空／缺表的資料庫並保留 `*.pre-restore-*.db`，`create` 改先於 `.tmp-shoes-*.db` 驗證通過再原子就位，`verify` 對異常 `.sha256` 一律回報 `ValueError`（PR #174、#170、TENG-10）。
+- `scripts/check_secrets.py` 新增 `age` 私鑰、Fly.io token 與 GitHub fine-grained PAT 掃描規則並補齊 `unit_tests/test_check_secrets.py`（PR #175、#171、TENG-11）。
+- `scripts/check_architecture.py` 的 `private_import_violations()` 改解析完整 `backend...` 模組路徑，涵蓋子套件、別名與相對匯入（PR #176、#172、TENG-12）；`scripts/claude_stop_hook_launcher.cjs` 與 `scripts/claude_stop_hook.py` 修正 Python 回退探測並改經 `browser_runner.py` 回收逾時瀏覽器子程序（PR #177、#173、TENG-13）。
+- 回滾：無 schema、資料或 API 變更，直接部署 v5.7.0 image 即可；Asset 5.7.1／shell v166，schema 16 不變。
+
 ### 邀請碼永久刪除與清除、本機工作區與時區修復及 Node.js 24.24.0 升級（SPEC-166，v5.7.0）
 
 - `backend/services/invites.py` 抽出共用有效判斷條件（`_active_expression`／`_is_active`），新增 `delete_invite`（不限狀態永久刪除單筆）與 `delete_inactive_invites`（同一寫入交易內條件式刪除全部失效碼）；`backend/routers/admin.py` 新增 `POST /api/admin/invites/{invite_id}/delete` 與 `POST /api/admin/invites/delete-inactive`（僅管理員可用），保留原 `DELETE /api/admin/invites/{invite_id}` 停用語意不變（PR #161、#160、TENG-6）。
