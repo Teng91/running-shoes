@@ -248,6 +248,46 @@ def test_private_helpers_stay_in_their_module(tmp_path, monkeypatch):
         "backend/caller.py:4 uses parser._key", "backend/importer.py:1 imports _key"]
 
 
+def test_private_helpers_are_checked_across_subpackages_aliases_and_full_paths(tmp_path, monkeypatch):
+    """SPEC-140: sub-package, relative, aliased and dotted-path calls of another module's underscore name."""
+    monkeypatch.setattr(check_architecture, "ROOT", tmp_path)
+    backend = tmp_path / "backend"
+    services = backend / "services"
+    services.mkdir(parents=True)
+    (services / "accounts.py").write_text("def _secret():\n    return 1\n", encoding="utf-8")
+    (backend / "auth.py").write_text("def _secret():\n    return 2\n", encoding="utf-8")
+    (services / "sibling.py").write_text(
+        "from . import accounts\nfrom .accounts import _secret\n\ndef g():\n    return accounts._secret()\n",
+        encoding="utf-8")
+    (backend / "caller.py").write_text(
+        "from backend.services import accounts\nfrom backend import auth as auth_mod\nimport backend.auth\n"
+        "import backend.services.accounts as acc\n\n"
+        "def f():\n    return accounts._secret(), auth_mod._secret(), backend.auth._secret(), acc._secret()\n",
+        encoding="utf-8")
+    assert check_architecture.private_import_violations(backend) == [
+        "backend/caller.py:7 uses accounts._secret",
+        "backend/caller.py:7 uses auth_mod._secret",
+        "backend/caller.py:7 uses backend.auth._secret",
+        "backend/caller.py:7 uses acc._secret",
+        "backend/services/sibling.py:2 imports _secret",
+        "backend/services/sibling.py:5 uses accounts._secret",
+    ]
+
+
+def test_private_attributes_of_imported_objects_are_not_module_calls(tmp_path, monkeypatch):
+    """SPEC-140: ``from backend.x import bar`` binds an object, even when a ``backend/bar.py`` exists."""
+    monkeypatch.setattr(check_architecture, "ROOT", tmp_path)
+    backend = tmp_path / "backend"
+    services = backend / "services"
+    services.mkdir(parents=True)
+    (backend / "bar.py").write_text("def _hidden():\n    return 0\n", encoding="utf-8")
+    (services / "foo.py").write_text("class bar:\n    _slot = 1\n", encoding="utf-8")
+    (backend / "user.py").write_text(
+        "from backend.services.foo import bar\n\ndef f(self):\n    return bar._slot, self._own\n",
+        encoding="utf-8")
+    assert check_architecture.private_import_violations(backend) == []
+
+
 def test_backend_modules_have_no_import_cycle_even_for_type_checking():
     """SPEC-142: the import field patches read the plan through a Protocol, not the plan module."""
     import ast

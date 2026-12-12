@@ -123,28 +123,76 @@ def _is_private(name: str) -> bool:
     return name.startswith("_") and not name.startswith("__")
 
 
+def _dotted_name(node: ast.expr) -> str | None:
+    """``a.b.c`` for a chain of plain attribute accesses on a name, else ``None``."""
+    parts = []
+    while isinstance(node, ast.Attribute):
+        parts.append(node.attr)
+        node = node.value
+    if not isinstance(node, ast.Name):
+        return None
+    return ".".join([node.id, *reversed(parts)])
+
+
+def _is_backend(name: str) -> bool:
+    return name == "backend" or name.startswith("backend.")
+
+
+def _from_import_bindings(node: ast.ImportFrom, package: list[str]) -> tuple[dict[str, str], list[str]]:
+    """``from backend.x import y [as z]`` (or relative): bound modules, plus underscore names imported."""
+    base = node.module or ""
+    if node.level:
+        base = ".".join(package[:len(package) - node.level + 1] + ([base] if base else []))
+    if not _is_backend(base):
+        return {}, []
+    private = [alias.name for alias in node.names if _is_private(alias.name)]
+    modules = {alias.asname or alias.name: f"{base}.{alias.name}" for alias in node.names
+               if not _is_private(alias.name) and module_path(f"{base}.{alias.name}") is not None}
+    return modules, private
+
+
+def _imported_backend_modules(tree: ast.AST, package: list[str]) -> tuple[dict[str, str], list[tuple[int, str]]]:
+    """Local name -> resolved ``backend...`` path it binds, plus any underscore names imported."""
+    bindings: dict[str, str] = {}
+    private_imports = []
+    for node in ast.walk(tree):
+        if isinstance(node, ast.ImportFrom):
+            modules, private = _from_import_bindings(node, package)
+            bindings.update(modules)
+            private_imports += [(node.lineno, name) for name in private]
+        elif isinstance(node, ast.Import):
+            # ``import backend.auth`` binds ``backend``, so its calls spell the full dotted path.
+            bindings.update((alias.asname, alias.name) if alias.asname else (alias.name.split(".")[0],) * 2
+                            for alias in node.names if _is_backend(alias.name))
+    return bindings, private_imports
+
+
 def private_import_violations(backend: Path) -> list[str]:
-    """SPEC-140: an underscore name is its module's own; another module imports a public one."""
+    """SPEC-140: an underscore name is its module's own; another module imports a public one.
+
+    Imported modules are resolved to their real ``backend...`` path, so sub-packages, relative
+    imports, ``as`` aliases and full dotted calls (``backend.auth._x()``) are all checked.
+    """
     offenders = []
     for path in sorted(backend.rglob("*.py")):
         tree = ast.parse(path.read_text(encoding="utf-8"))
         where = path.relative_to(ROOT).as_posix()
-        project_modules: set[str] = set()
+        package = list(path.relative_to(ROOT).with_suffix("").parts[:-1])
+        bindings, private_imports = _imported_backend_modules(tree, package)
+        found = [(lineno, 0, f"{where}:{lineno} imports {name}") for lineno, name in private_imports]
         for node in ast.walk(tree):
-            if isinstance(node, ast.ImportFrom) and (node.level or (node.module or "").startswith("backend")):
-                for alias in node.names:
-                    if _is_private(alias.name):
-                        offenders.append(f"{where}:{node.lineno} imports {alias.name}")
-                    else:
-                        project_modules.add(alias.asname or alias.name)
-            elif isinstance(node, ast.Import):
-                project_modules.update(alias.asname or alias.name for alias in node.names
-                                       if alias.name.startswith("backend"))
-        for node in ast.walk(tree):
-            if (isinstance(node, ast.Attribute) and _is_private(node.attr)
-                    and isinstance(node.value, ast.Name) and node.value.id in project_modules
-                    and module_path(f"backend.{node.value.id}") is not None):
-                offenders.append(f"{where}:{node.lineno} uses {node.value.id}.{node.attr}")
+            if not (isinstance(node, ast.Attribute) and _is_private(node.attr)):
+                continue
+            dotted = _dotted_name(node.value)
+            if dotted is None:
+                continue
+            head, _, rest = dotted.partition(".")
+            if head not in bindings:
+                continue
+            target = module_path(bindings[head] + (f".{rest}" if rest else ""))
+            if target is not None and target.resolve() != path.resolve():
+                found.append((node.lineno, node.col_offset, f"{where}:{node.lineno} uses {dotted}.{node.attr}"))
+        offenders += [message for *_, message in sorted(found)]
     return offenders
 
 
