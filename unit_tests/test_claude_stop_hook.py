@@ -120,3 +120,62 @@ def test_layout_check_is_skipped_when_browsers_cannot_launch(monkeypatch):
 
     monkeypatch.setattr(claude_stop_hook, "run_check", lambda check: (True, ""))
     assert claude_stop_hook.run_verification({"frontend/styles.css"}) == (True, "")
+
+
+def test_layout_check_runs_through_the_browser_watchdog(monkeypatch):
+    checks = []
+    monkeypatch.setattr(claude_stop_hook, "verification_checks", list)
+    monkeypatch.setattr(claude_stop_hook, "layout_dependencies_available", lambda: True)
+    monkeypatch.setattr(claude_stop_hook, "run_check", lambda check: (checks.append(check) or (True, "")))
+
+    assert claude_stop_hook.run_verification({"frontend/styles.css"}) == (True, "")
+    command = checks[0].command
+    runner = command.index("scripts/browser_runner.py")
+    assert command[runner + 1:runner + 3] == ("--timeout", str(claude_stop_hook.LAYOUT_WATCHDOG_SECONDS))
+    assert command[-3:] == ("--", "node", "unit_tests/frontend_layout.cjs")
+    # The watchdog must fire before run_check's own timeout so it can reap the browser tree.
+    assert claude_stop_hook.LAYOUT_WATCHDOG_SECONDS < claude_stop_hook.CHECK_TIMEOUT_SECONDS
+
+
+def _launcher_find_python(script: str) -> object:
+    import shutil
+    import subprocess
+
+    import pytest
+
+    node = shutil.which("node")
+    if node is None:
+        pytest.skip("node is not installed")
+    launcher = claude_stop_hook.ROOT / "scripts" / "claude_stop_hook_launcher.cjs"
+    program = f"const launcher = require({json.dumps(str(launcher))});\n{script}"
+    result = subprocess.run((node, "-e", program), capture_output=True, text=True, timeout=30, check=True)
+    return json.loads(result.stdout)
+
+
+def test_launcher_falls_back_to_a_python_command_that_runs():
+    found = _launcher_find_python(
+        "const runs = name => name === 'python';\n"
+        "const exists = () => false;\n"
+        "process.stdout.write(JSON.stringify(launcher.findPython("
+        "launcher.pythonCandidates('linux'), { exists, runs }) ?? null));"
+    )
+    assert found == "python"
+
+
+def test_launcher_reports_no_python_when_nothing_runs():
+    found = _launcher_find_python(
+        "const runs = () => false;\n"
+        "const exists = () => false;\n"
+        "process.stdout.write(JSON.stringify(launcher.findPython("
+        "launcher.pythonCandidates('linux'), { exists, runs }) ?? null));"
+    )
+    assert found is None
+
+
+def test_launcher_probes_bare_commands_on_path():
+    found = _launcher_find_python(
+        "process.stdout.write(JSON.stringify(["
+        "launcher.commandRuns('definitely-not-a-real-python-command'), "
+        "launcher.commandRuns(process.execPath)]));"
+    )
+    assert found == [False, True]

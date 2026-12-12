@@ -5,6 +5,7 @@
 ### Fixed
 - **資料庫備份腳本的災難還原與失敗快照處理**（#170、TENG-10）：`scripts/database_backup.py restore` 現在可覆寫已損毀、為空或缺少資料表的目標資料庫（舊檔原樣保留為 `*.pre-restore-*.db`；非 SQLite 檔連同殘留 `-wal`/`-shm`/`-journal` 一併移開），仍會拒絕還原使用中的資料庫；`create` 改在暫存檔 `.tmp-shoes-*.db` 驗證通過後才更名就位，失敗時不殘留損壞快照、不再擠掉舊的有效備份；`verify` 遇到空白或格式錯誤的 `.sha256` 一律回報 `ValueError`。
 - **私有名稱架構守衛涵蓋子套件、別名與完整路徑**（#172、TENG-12）：`scripts/check_architecture.py` 的 `private_import_violations()` 改將匯入的模組（含相對匯入、`as` 別名與 `import backend.x`）解析為真實 `backend...` 模組路徑再比對，`from backend.services import accounts; accounts._x()`、`auth_mod._x()`、`backend.auth._x()` 等跨模組私有呼叫不再漏報；`from ... import bar` 匯入的一般物件也不再因同名頂層模組被誤判。
+- **Claude Stop Hook 的 Python 回退與瀏覽器子程序回收**（#173、TENG-13）：`scripts/claude_stop_hook_launcher.cjs` 對 `python3`／`python` 等純指令名稱實際執行 `--version` 探測，找不到 `python3` 時會正確回退到 `python`，全數不可用時回報並以 exit code 2 結束；`scripts/claude_stop_hook.py` 的版面測試改經 `scripts/browser_runner.py`（watchdog 480 秒，短於外層 540 秒），逾時時一併回收 Playwright 瀏覽器子程序樹。
 
 ### Security
 - **強化敏感憑證掃描規則並補齊單元測試**（#171、TENG-11）：`scripts/check_secrets.py` 新增 `age` 備份解密私鑰（`AGE-SECRET-KEY-1...`）、Fly.io token（`FlyV1 fm...` 與 `fo1_...`）與 GitHub fine-grained PAT（`github_pat_...`）三項掃描規則，並於 `main()` 重用第一次 `tracked_files()` 結果避免重複執行 `git ls-files`；新增 `unit_tests/test_check_secrets.py` 以執行期動態組合假憑證驗證所有規則與正常白名單行為。
