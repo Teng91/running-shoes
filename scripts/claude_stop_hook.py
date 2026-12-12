@@ -25,6 +25,9 @@ MAX_REASON_CHARS = 8_000
 # Every frontend source or generated output can move the layout (SPEC-053 module inventory).
 LAYOUT_PREFIXES = ("frontend/templates/", "frontend/css/", "frontend/runtime/")
 LAYOUT_FILES = {"frontend/assets.json", "unit_tests/frontend_layout.cjs"}
+CHECK_TIMEOUT_SECONDS = 540  # verify takes ~4-5 min on Windows; keep below the 600 s hook limit
+# The browser watchdog must fire first so it can reap the whole Playwright process tree (SPEC-024).
+LAYOUT_WATCHDOG_SECONDS = 480
 
 
 @dataclass(frozen=True)
@@ -120,6 +123,14 @@ def layout_dependencies_available() -> bool:
     return result.returncode == 0
 
 
+def layout_check() -> Check:
+    return Check(
+        "Frontend layout tests",
+        (project_python(), "scripts/browser_runner.py", "--timeout", str(LAYOUT_WATCHDOG_SECONDS),
+         "--label", "frontend_layout", "--", "node", "unit_tests/frontend_layout.cjs"),
+    )
+
+
 def run_check(check: Check) -> tuple[bool, str]:
     environment = os.environ.copy()
     environment["SECRET_KEY"] = TEST_SECRET_KEY
@@ -132,7 +143,7 @@ def run_check(check: Check) -> tuple[bool, str]:
             text=True,
             encoding="utf-8",
             errors="replace",
-            timeout=540,  # verify takes ~4-5 min on Windows; keep below the 600 s hook limit
+            timeout=CHECK_TIMEOUT_SECONDS,
             check=False,
         )
     except (OSError, subprocess.TimeoutExpired) as error:
@@ -150,7 +161,7 @@ def run_verification(files: set[str]) -> tuple[bool, str]:
         if not passed:
             return False, detail
     if needs_layout_check(files) and layout_dependencies_available():
-        passed, detail = run_check(Check("Frontend layout tests", ("node", "unit_tests/frontend_layout.cjs")))
+        passed, detail = run_check(layout_check())
         if not passed:
             return False, detail
     return True, ""
