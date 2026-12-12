@@ -2,6 +2,9 @@
 
 ## [Unreleased]
 
+### Fixed
+- **資料庫備份腳本的災難還原與失敗快照處理**（#170、TENG-10）：`scripts/database_backup.py restore` 現在可覆寫已損毀、為空或缺少資料表的目標資料庫（舊檔原樣保留為 `*.pre-restore-*.db`；非 SQLite 檔連同殘留 `-wal`/`-shm`/`-journal` 一併移開），仍會拒絕還原使用中的資料庫；`create` 改在暫存檔 `.tmp-shoes-*.db` 驗證通過後才更名就位，失敗時不殘留損壞快照、不再擠掉舊的有效備份；`verify` 遇到空白或格式錯誤的 `.sha256` 一律回報 `ValueError`。
+
 ## [5.7.0] - 2026-12-10
 
 ### Added

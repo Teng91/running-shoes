@@ -2,6 +2,7 @@
 
 import argparse
 import hashlib
+import re
 import sqlite3
 import tempfile
 from contextlib import closing
@@ -9,6 +10,9 @@ from datetime import UTC, datetime
 from pathlib import Path
 
 REQUIRED_TABLES = {"users", "shoes", "runs", "monthly_mileages"}
+_SHA256_HEX = re.compile(r"[0-9a-f]{64}")
+_SQLITE_SIDECARS = ("-wal", "-shm", "-journal")
+_SQLITE_HEADER = b"SQLite format 3\x00"
 
 
 def _timestamp() -> str:
@@ -30,7 +34,10 @@ def verify_backup(path: Path, *, check_checksum: bool = True) -> dict[str, objec
     checksum_path = path.with_suffix(path.suffix + ".sha256")
     digest = _sha256(path)
     if check_checksum and checksum_path.exists():
-        expected = checksum_path.read_text(encoding="ascii").split()[0]
+        fields = checksum_path.read_text(encoding="ascii", errors="replace").split()
+        expected = fields[0].lower() if fields else ""
+        if not _SHA256_HEX.fullmatch(expected):
+            raise ValueError("backup checksum file is empty or malformed")
         if digest != expected:
             raise ValueError("backup checksum does not match")
 
@@ -72,12 +79,22 @@ def create_backup(source: Path, output_dir: Path, *, keep: int = 14) -> Path:
     if keep < 1:
         raise ValueError("keep must be at least 1")
     output_dir.mkdir(parents=True, exist_ok=True)
-    destination = output_dir / f"shoes-{_timestamp()}.db"
-    _sqlite_snapshot(source, destination)
-    metadata = verify_backup(destination, check_checksum=False)
+    timestamp = _timestamp()
+    destination = output_dir / f"shoes-{timestamp}.db"
     checksum_path = destination.with_suffix(destination.suffix + ".sha256")
-    checksum_path.write_text(f"{metadata['sha256']}  {destination.name}\n", encoding="ascii")
-    checksum_path.chmod(0o600)
+    # Snapshot and verify under a name the retention glob never matches; only a
+    # verified snapshot is renamed into place, so a failure cannot take a slot.
+    pending = output_dir / f".tmp-shoes-{timestamp}.db"
+    try:
+        _sqlite_snapshot(source, pending)
+        metadata = verify_backup(pending, check_checksum=False)
+        checksum_path.write_text(f"{metadata['sha256']}  {destination.name}\n", encoding="ascii")
+        checksum_path.chmod(0o600)
+        pending.replace(destination)
+    except BaseException:
+        pending.unlink(missing_ok=True)
+        checksum_path.unlink(missing_ok=True)
+        raise
 
     # Coarse filesystem clocks give back-to-back snapshots equal mtimes; the UTC
     # timestamp in the managed name breaks the tie so the newest is never removed.
@@ -92,6 +109,67 @@ def create_backup(source: Path, output_dir: Path, *, keep: int = 14) -> Path:
     return destination
 
 
+def _lock_destination(destination: Path) -> sqlite3.Connection:
+    """Open the restore target and hold an exclusive lock on it.
+
+    Raises ValueError while another connection uses it, and sqlite3.DatabaseError
+    when the existing file is not a SQLite database at all.
+    """
+    connection = sqlite3.connect(destination, timeout=0)
+    # SQLite recovers/checkpoints any old WAL itself. Switching journal mode
+    # refuses active WAL connections; the retained exclusive lock prevents
+    # another writer from entering while taking the safety copy/restoring.
+    try:
+        connection.execute("PRAGMA journal_mode=DELETE")
+        connection.execute("PRAGMA locking_mode=EXCLUSIVE")
+        connection.execute("BEGIN EXCLUSIVE")
+        connection.commit()
+    except sqlite3.OperationalError as exc:
+        connection.close()
+        raise ValueError(
+            "destination database is busy; stop all servers/workers before restore"
+        ) from exc
+    except sqlite3.DatabaseError:
+        connection.close()
+        raise
+    return connection
+
+
+def _foreign_file(path: Path) -> bool:
+    """True for an existing non-empty file that SQLite would refuse to open."""
+    if not path.is_file() or path.stat().st_size == 0:
+        return False
+    with path.open("rb") as handle:
+        return handle.read(len(_SQLITE_HEADER)) != _SQLITE_HEADER
+
+
+def _safety_path(destination: Path) -> Path:
+    return destination.with_name(
+        f"{destination.stem}.pre-restore-{_timestamp()}{destination.suffix}"
+    )
+
+
+def _move_aside(destination: Path) -> Path:
+    """Keep an unreadable target's bytes (and journal files) as the safety copy."""
+    safety = _safety_path(destination)
+    destination.rename(safety)
+    for suffix in _SQLITE_SIDECARS:
+        sidecar = destination.with_name(destination.name + suffix)
+        if sidecar.exists():
+            sidecar.rename(safety.with_name(safety.name + suffix))
+    safety.chmod(0o600)
+    return safety
+
+
+def _copy_aside(target_connection: sqlite3.Connection, destination: Path) -> Path:
+    """Copy the current target as-is; it may be empty, damaged or missing tables."""
+    safety = _safety_path(destination)
+    with closing(sqlite3.connect(safety)) as safety_connection:
+        target_connection.backup(safety_connection)
+    safety.chmod(0o600)
+    return safety
+
+
 def restore_backup(backup: Path, destination: Path, *, confirmation: str) -> Path | None:
     if confirmation != "RESTORE":
         raise ValueError("restore requires --confirm RESTORE")
@@ -104,33 +182,23 @@ def restore_backup(backup: Path, destination: Path, *, confirmation: str) -> Pat
 
     safety_backup: Path | None = None
     existed = destination.exists()
+    # Move a non-SQLite target (and its journal files) aside before SQLite touches
+    # them; it cannot be opened, so no running server can hold it either.
+    if _foreign_file(destination):
+        safety_backup = _move_aside(destination)
+    try:
+        target = _lock_destination(destination)
+    except sqlite3.DatabaseError:
+        if not existed or safety_backup is not None:
+            raise
+        safety_backup = _move_aside(destination)
+        target = _lock_destination(destination)
     with (
         closing(sqlite3.connect(f"file:{backup}?mode=ro", uri=True)) as source_connection,
-        closing(sqlite3.connect(destination, timeout=0)) as target_connection,
+        closing(target) as target_connection,
     ):
-        # SQLite recovers/checkpoints any old WAL itself. Switching journal mode
-        # refuses active WAL connections; the retained exclusive lock prevents
-        # another writer from entering while taking the safety copy/restoring.
-        try:
-            target_connection.execute("PRAGMA journal_mode=DELETE")
-            target_connection.execute("PRAGMA locking_mode=EXCLUSIVE")
-            target_connection.execute("BEGIN EXCLUSIVE")
-            target_connection.commit()
-        except sqlite3.OperationalError as exc:
-            raise ValueError(
-                "destination database is busy; stop all servers/workers before restore"
-            ) from exc
-        if existed:
-            safety_backup = destination.with_name(
-                f"{destination.stem}.pre-restore-{_timestamp()}{destination.suffix}"
-            )
-            safety_connection = sqlite3.connect(safety_backup)
-            try:
-                target_connection.backup(safety_connection)
-            finally:
-                safety_connection.close()
-            safety_backup.chmod(0o600)
-            verify_backup(safety_backup, check_checksum=False)
+        if safety_backup is None and existed:
+            safety_backup = _copy_aside(target_connection, destination)
         # Restore through the database connection, never replace a main file
         # underneath WAL/SHM files or SQLite's locking protocol.
         source_connection.backup(target_connection)

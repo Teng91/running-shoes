@@ -1,6 +1,7 @@
 import sqlite3
 import subprocess
 import sys
+from contextlib import closing
 
 import pytest
 from sqlalchemy import create_engine
@@ -158,3 +159,75 @@ def test_restore_new_destination_and_reject_same_source(tmp_path):
     with pytest.raises(ValueError, match="different files"):
         restore_backup(backup, backup, confirmation="RESTORE")
 
+
+
+def _restore_over(tmp_path, prepare):
+    source, destination = tmp_path / "source.db", tmp_path / "destination.db"
+    make_database(source, "BackupUser")
+    backup = create_backup(source, tmp_path / "backups")
+    prepare(destination)
+    safety = restore_backup(backup, destination, confirmation="RESTORE")
+    assert usernames(destination) == ["BackupUser"]
+    verify_backup(destination, check_checksum=False)
+    assert safety is not None and safety.is_file()
+    assert sorted(tmp_path.glob("destination.pre-restore-*.db")) == [safety]
+    return safety
+
+
+def test_restore_replaces_an_empty_destination_file(tmp_path):
+    safety = _restore_over(tmp_path, lambda path: path.write_bytes(b""))
+    with closing(sqlite3.connect(safety)) as connection:
+        assert connection.execute("SELECT count(*) FROM sqlite_master").fetchone() == (0,)
+
+
+def test_restore_replaces_a_destination_missing_tables(tmp_path):
+    def drop_runs(path):
+        make_database(path, "CurrentUser")
+        with closing(sqlite3.connect(path)) as connection:
+            connection.execute("DROP TABLE runs")
+            connection.commit()
+
+    safety = _restore_over(tmp_path, drop_runs)
+    assert usernames(safety) == ["CurrentUser"]
+
+
+def test_restore_moves_aside_a_destination_that_is_not_sqlite(tmp_path):
+    def corrupt(path):
+        path.write_bytes(b"not a sqlite database" * 100)
+        path.with_name(path.name + "-wal").write_bytes(b"stale wal")
+
+    safety = _restore_over(tmp_path, corrupt)
+    assert safety.read_bytes() == b"not a sqlite database" * 100
+    assert safety.with_name(safety.name + "-wal").read_bytes() == b"stale wal"
+    assert not (tmp_path / "destination.db-wal").exists()
+
+
+def test_failed_backup_leaves_no_snapshot_and_keeps_valid_backups(tmp_path):
+    source, backup_dir = tmp_path / "source.db", tmp_path / "backups"
+    make_database(source)
+    first = create_backup(source, backup_dir, keep=2)
+    second = create_backup(source, backup_dir, keep=2)
+    broken = tmp_path / "broken.db"
+    with closing(sqlite3.connect(broken)) as connection:
+        connection.execute("CREATE TABLE unrelated (id INTEGER)")
+        connection.commit()
+
+    with pytest.raises(ValueError, match="missing required tables"):
+        create_backup(broken, backup_dir, keep=2)
+
+    assert sorted(path.name for path in backup_dir.iterdir()) == sorted(
+        [first.name, f"{first.name}.sha256", second.name, f"{second.name}.sha256"]
+    )
+    third = create_backup(source, backup_dir, keep=2)
+    assert sorted(backup_dir.glob("shoes-*.db")) == [second, third]
+
+
+@pytest.mark.parametrize("content", ["", "   \n", "not-a-digest  shoes.db\n"])
+def test_verify_rejects_an_empty_or_malformed_checksum_file(tmp_path, content):
+    source = tmp_path / "source.db"
+    make_database(source)
+    backup = create_backup(source, tmp_path / "backups")
+    backup.with_suffix(".db.sha256").write_text(content, encoding="ascii")
+
+    with pytest.raises(ValueError, match="checksum file is empty or malformed"):
+        verify_backup(backup)
