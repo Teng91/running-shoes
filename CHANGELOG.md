@@ -4,6 +4,7 @@
 
 ### Fixed
 - **文件檢查涵蓋設定 helper 讀取的環境變數**（#180、TENG-15）：`scripts/document_contracts.py` 的 `settings_environment_variables()` 改以 AST 掃描 `backend/settings.py` 中任何 `<mapping>.get("X")`、`<mapping>["X"]` 與模組 helper 呼叫（含跨行），`REGISTRATION_MODE`、`ADMIN_USERNAMES` 等經 `values.get(...)` 讀取的設定缺漏 README 文件時，`docs-check` 不再靜默放行。
+- **`release_check.fetch_public()` 發出重導向請求前即阻擋跨來源重導向並補齊 `HTTPError` 來源檢查**（#179、TENG-14）：改以自訂 `HTTPRedirectHandler` 於送出重導向請求前以 `validate_origin()` 驗證目標來源，跨來源、非 HTTPS、非 HTTP(S) 協定或帶憑證的重導向一律直接拋出 `ValueError` 且不再發送請求至第三方；`HTTPError` 與正常回應分支亦保留來源防禦檢查並正確關閉回應連線。補上本機 loopback server 回歸測試涵蓋跨來源 200／401、多跳與同來源重導向。
 
 ## [5.7.1] - 2026-12-12
 
