@@ -10,7 +10,7 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from urllib.error import HTTPError
 from urllib.parse import urlparse
-from urllib.request import Request, urlopen
+from urllib.request import HTTPRedirectHandler, Request, build_opener
 
 if __package__ in (None, ""):
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
@@ -28,17 +28,45 @@ def validate_origin(value: str) -> str:
     return value.rstrip("/")
 
 
+def _require_same_origin(origin: str, url: str) -> None:
+    parsed = urlparse(url)
+    try:
+        target = validate_origin(f"{parsed.scheme}://{parsed.netloc}")
+    except ValueError as error:
+        raise ValueError("release check refused a cross-origin redirect") from error
+    if target != origin:
+        raise ValueError("release check refused a cross-origin redirect")
+
+
+class _SameOriginRedirectHandler(HTTPRedirectHandler):
+    def __init__(self, origin: str) -> None:
+        self._origin = origin
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        try:
+            _require_same_origin(self._origin, newurl)
+        except ValueError:
+            fp.close()
+            raise
+        return super().redirect_request(req, fp, code, msg, headers, newurl)
+
+
 def fetch_public(origin: str, path: str) -> tuple[int, dict, bytes]:
-    request = Request(origin + path, headers={
+    expected_origin = validate_origin(origin)
+    request = Request(expected_origin + path, headers={
         "Cache-Control": "no-cache", "User-Agent": "running-shoes-release-check/1",
     })
+    opener = build_opener(_SameOriginRedirectHandler(expected_origin))
     try:
-        with urlopen(request, timeout=45) as response:
-            if validate_origin(f"{urlparse(response.url).scheme}://{urlparse(response.url).netloc}") != origin:
-                raise ValueError("release check refused a cross-origin redirect")
+        with opener.open(request, timeout=45) as response:
+            _require_same_origin(expected_origin, response.url)
             return response.status, dict(response.headers), response.read()
     except HTTPError as error:
-        return error.code, dict(error.headers), b""
+        try:
+            _require_same_origin(expected_origin, error.geturl())
+            return error.code, dict(error.headers), b""
+        finally:
+            error.close()
 
 
 def check_release(fetcher, *, frontend: Path = FRONTEND) -> dict:
