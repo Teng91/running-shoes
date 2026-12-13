@@ -2,6 +2,9 @@
 
 ## [Unreleased]
 
+### Fixed
+- **文件檢查涵蓋設定 helper 讀取的環境變數**（#180、TENG-15）：`scripts/document_contracts.py` 的 `settings_environment_variables()` 改以 AST 掃描 `backend/settings.py` 中任何 `<mapping>.get("X")`、`<mapping>["X"]` 與模組 helper 呼叫（含跨行），`REGISTRATION_MODE`、`ADMIN_USERNAMES` 等經 `values.get(...)` 讀取的設定缺漏 README 文件時，`docs-check` 不再靜默放行。
+
 ## [5.7.1] - 2026-12-12
 
 ### Fixed

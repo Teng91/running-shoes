@@ -138,6 +138,7 @@ def test_inventory_rejects_unlisted_modules_stale_entries_and_unplaced_sdd_modul
         (tmp_path / name).write_text("", encoding="utf-8")
     (tmp_path / "backend" / "__init__.py").write_text("", encoding="utf-8")
     (tmp_path / "backend" / "settings.py").write_text(
+        'def _positive_int(values, name, default):\n    return int(values.get(name, str(default)))\n\n\n'
         'a = env.get("DOCUMENTED_VAR", "")\nb = _positive_int(env, "HIDDEN_LIMIT", 3)\n', encoding="utf-8"
     )
     (tmp_path / "README.md").write_text(
@@ -157,6 +158,27 @@ def test_inventory_rejects_unlisted_modules_stale_entries_and_unplaced_sdd_modul
         "README.md: 目錄結構 lists a path that does not exist: backend/removed.py",
         "docs/architecture.md: the SDD does not place backend/new_module.py",
         "docs/architecture.md: the SDD does not place frontend/app-new.js",
+    ]
+
+
+def test_settings_environment_variables_include_module_helper_reads(tmp_path):
+    """TENG-15: names read through ``values.get(...)`` helpers and multi-line calls are documented too."""
+    from scripts.document_contracts import environment_errors, settings_environment_variables
+
+    current = settings_environment_variables(check_docs.ROOT)
+    assert {"REGISTRATION_MODE", "ADMIN_USERNAMES", "SECRET_KEY", "MAX_REGISTERED_USERS"} <= set(current)
+    (tmp_path / "backend").mkdir()
+    (tmp_path / "backend" / "settings.py").write_text(
+        "def _mode(values):\n    return values.get(\"HELPER_MODE\", \"invite\")\n\n\n"
+        "def _limit(values, name, default):\n    return int(values.get(name, str(default)))\n\n\n"
+        "a = _limit(\n    env,\n    \"WRAPPED_LIMIT\",\n    3,\n)\n"
+        "b = os.environ[\"INDEXED_VAR\"]\nc = {\"lower\": 1}.get(\"lower\")\nd = env.get(\"DOCUMENTED_VAR\")\n",
+        encoding="utf-8",
+    )
+    assert settings_environment_variables(tmp_path) == ["DOCUMENTED_VAR", "HELPER_MODE", "INDEXED_VAR", "WRAPPED_LIMIT"]
+    assert environment_errors(tmp_path, "`DOCUMENTED_VAR` and WRAPPED_LIMIT=3") == [
+        "README.md: environment variable HELPER_MODE read by backend/settings.py is undocumented",
+        "README.md: environment variable INDEXED_VAR read by backend/settings.py is undocumented",
     ]
 
 
