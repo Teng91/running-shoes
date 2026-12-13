@@ -87,6 +87,27 @@ test('SPEC-138 shoe form drops monthly_km and never-run shoes show no forecast',
   assert.match(elements['shoe-analysis-content'].innerHTML, /預估退役<\/div><div class="insight-card-value">—<\/div><div class="insight-card-sub">還沒有跑步紀錄，不預估/);
 });
 
+test('SPEC-167 a pair worn under two weeks says its monthly rate uses 14 days', () => {
+  const elements = nodes();
+  const context = runContext({ document: { getElementById: id => elements[id] }, esc, chartInstances: {} });
+  vm.runInContext(['floorShoeKm', 'formatShoeMileage', 'forecastSourceText', 'renderShoeAnalytics'].map(extract).join('\n'), context);
+  assert.equal(context.forecastSourceText('first_14_days'), '穿著未滿兩週，以 14 天估算');
+  const data = source => ({
+    shoe: { brand: 'adidas', model: 'EVO SL', is_retired: false, categories: ['Daily'], purchase_date: '2026-12-10' },
+    lifecycle: { total_mileage_km: 5, usage_percent: 0.6, remaining_mileage_km: 795, forecast_monthly_km: 10.87,
+      forecast_retirement_date: '2033-01-01', forecast_source: source },
+    usage: { count: 1, km_30_days: 5, km_90_days: 5, actual_monthly_km_90_days: 10.87, last_run_date: '2026-12-13', first_run_date: '2026-12-13' },
+    monthly_history: [], recent_runs: [],
+  });
+  context.renderShoeAnalytics(data('first_14_days'));
+  const html = elements['shoe-analysis-content'].innerHTML;
+  assert.match(html, /預估退役<\/div><div class="insight-card-value">2033\/01\/01<\/div><div class="insight-card-sub">穿著未滿兩週，以 14 天估算 · 10\.9 km／月/);
+  assert.match(html, /<div class="insight-card-sub">月均（未滿兩週，以 14 天估算） 10\.9 km<\/div>/);
+  assert.doesNotMatch(html, /依近 90 天實際使用|實際月均/);
+  context.renderShoeAnalytics(data('recent_90_days'));
+  assert.match(elements['shoe-analysis-content'].innerHTML, /<div class="insight-card-sub">實際月均 10\.9 km<\/div>/);
+});
+
 test('SPEC-055 the Strava preview explains activities deleted earlier', () => {
   const context = runContext({});
   vm.runInContext(extract('stravaDeletedText'), context);

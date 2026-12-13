@@ -71,6 +71,8 @@ function fmtDate(d) { if (!d) return '-'; return `${d.getFullYear()}/${String(d.
 // Why a retirement date is (or is not) shown; SPEC-069 adds pairs idle for 90 days.
 function forecastSourceText(source) {
   if (source === 'recent_90_days') return '依近 90 天實際使用';
+  // SPEC-167: a pair worn for under two weeks is averaged over 14 days, not its days worn.
+  if (source === 'first_14_days') return '穿著未滿兩週，以 14 天估算';
   if (source === 'idle_90_days') return '近 90 天沒穿，不預估';
   if (source === 'no_runs') return '還沒有跑步紀錄，不預估';
   return '';

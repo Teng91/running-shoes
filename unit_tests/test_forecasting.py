@@ -42,7 +42,7 @@ def test_idle_and_never_worn_pairs_get_no_forecast(db, user_with_token):
     db.add_all([hiking, new, daily])
     db.flush()
     db.add_all([models.Run(user_id=user.id, shoe_id=hiking.id, date="2026-08-02", km=5.04),
-                models.Run(user_id=user.id, shoe_id=daily.id, date="2026-11-10", km=10),
+                models.Run(user_id=user.id, shoe_id=daily.id, date="2026-10-10", km=10),
                 models.Run(user_id=user.id, shoe_id=new.id, date="2026-12-01", km=5)])  # future: not yet worn
     db.commit()
     as_of = date(2026, 11, 18)
@@ -83,6 +83,30 @@ def test_a_pair_first_worn_inside_the_window_is_averaged_over_its_days_in_use(db
         lifecycle = insights.shoe_analytics(db, user.id, shoe.id, today=as_of)["lifecycle"]
         assert (lifecycle["forecast_monthly_km"], lifecycle["forecast_retirement_date"]) == (
             batch[shoe.id]["forecast_monthly_km"], batch[shoe.id]["forecast_retirement_date"])
+
+
+def test_a_pair_worn_under_two_weeks_says_its_rate_uses_the_14_day_floor(db, user_with_token):
+    """SPEC-167: 5 km on a pair first worn yesterday reads as 14 days estimated, not 90 days of use."""
+    user, _ = user_with_token
+    fresh, settled = (models.Shoe(user_id=user.id, brand="adidas", model=name, date="2026-12-10",
+                                  mileage=5, expected_mileage=800) for name in ("EVO SL", "Settled"))
+    db.add_all([fresh, settled])
+    db.flush()
+    db.add(models.Run(user_id=user.id, shoe_id=fresh.id, date="2026-12-13", km=5))
+    # Day 14 of wear: the floor no longer stretches the rate, so the usual label is back.
+    db.add(models.Run(user_id=user.id, shoe_id=settled.id, date="2026-12-01", km=5))
+    db.commit()
+    as_of = date(2026, 12, 14)
+    batch = forecasting.forecasts_for_shoes(db, user.id, [fresh, settled], today=as_of)
+    assert batch[fresh.id]["forecast_source"] == "first_14_days"
+    assert batch[fresh.id]["actual_monthly_km_90_days"] == round(5 / 14 * 30.4375, 2) == 10.87
+    assert batch[settled.id]["forecast_source"] == "recent_90_days"
+    lifecycle = insights.shoe_analytics(db, user.id, fresh.id, today=as_of)["lifecycle"]
+    assert lifecycle["forecast_source"] == "first_14_days"
+    fresh.is_retired = True
+    db.commit()
+    retired = forecasting.forecasts_for_shoes(db, user.id, [fresh], today=as_of)[fresh.id]
+    assert retired["forecast_source"] == "retired"
 
 
 def test_batch_forecast_is_scoped_bounded_and_matches_analysis(db, user_with_token, monkeypatch):

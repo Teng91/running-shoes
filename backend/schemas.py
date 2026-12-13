@@ -335,7 +335,7 @@ class ShoeOut(ShoeBase):
     usage_percent: float | None = None
     remaining_mileage_km: float = 0
     forecast_retirement_date: str | None = None
-    forecast_source: Literal["recent_90_days", "no_runs", "idle_90_days", "retired"] | None = None
+    forecast_source: Literal["recent_90_days", "first_14_days", "no_runs", "idle_90_days", "retired"] | None = None
     forecast_monthly_km: float = 0
     actual_monthly_km_90_days: float = 0
     version: int = 0
