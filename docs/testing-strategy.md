@@ -318,6 +318,10 @@ SPEC-032：合成資料驗證歷史筆數上限（v4.7.3 起 10,000／10,001）�
 
 [規格與具名案例](specs/161-frontend-state-resets.md) 以 `vm` 執行各功能實際的 `registerFeatureReset` 敘述：登出後個人最佳、比賽卡片、課表、熱力圖、年度回顧與各圖說明清空，進行中的載入作廢；帳號設定的 email、驗證碼與六個狀態文字清空，「移除 email」隱藏；匯出對話框關閉、錯誤清除。跨午夜後先點擊或打開表單，下一次 focus 仍作廢依今天計算的資源並重畫一次。
 
+## SPEC-167 開穿未滿兩週的鞋標明月均以 14 天估算
+
+[規格與具名案例](specs/167-new-shoe-rate-label.md) 以暫存資料庫確認昨天第一次跑 5 公里的鞋回傳 `first_14_days` 與 5 ÷ 14 的月均、開穿滿 14 天的鞋仍是 `recent_90_days`、退役後是 `retired`，單鞋分析與清單一致；以 `vm` 執行 `renderShoeAnalytics()` 確認兩張卡片寫「以 14 天估算」而不是「實際月均」。
+
 ## SPEC-165 CI 部署允許清單
 
 [規格與具名案例](specs/165-ci-scope-allowlist.md) 以替身 `gh` 執行 `verify.yml` 的分類腳本：檢查腳本、備份腳本、回滾 SQL、建置腳本、release-check、其他 workflow、版號、`requirements.txt` 與截斷的檔案清單各得到預期的 `browser_scope` 與 `deploy_needed`；Node 測試執行目標賽事表單、管理員面板與本機工作區的重設。
