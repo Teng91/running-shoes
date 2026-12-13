@@ -227,10 +227,33 @@ def readme_tree_paths(readme: str) -> set[str]:
     return paths
 
 
+ENVIRONMENT_NAME = re.compile(r"[A-Z][A-Z0-9_]+")
+
+
+def _environment_name(node: ast.AST) -> str | None:
+    if isinstance(node, ast.Constant) and isinstance(node.value, str) and ENVIRONMENT_NAME.fullmatch(node.value):
+        return node.value
+    return None
+
+
+def _environment_reads(node: ast.AST, helpers: set[str]) -> list[str]:
+    """UPPER_SNAKE names read by ``<mapping>.get("X")``, ``<mapping>["X"]`` or a module helper call."""
+    if isinstance(node, ast.Subscript):
+        candidates = [node.slice]
+    elif isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute) and node.func.attr in {"get", "getenv"}:
+        candidates = node.args[:1]
+    elif isinstance(node, ast.Call) and isinstance(node.func, ast.Name) and node.func.id in helpers:
+        candidates = node.args
+    else:
+        return []
+    return [name for name in map(_environment_name, candidates) if name]
+
+
 def settings_environment_variables(root: Path) -> list[str]:
-    """Environment variable names that ``backend/settings.py`` reads."""
-    source = (root / "backend" / "settings.py").read_text(encoding="utf-8")
-    return sorted(set(re.findall(r'(?:env\.get\(|_positive_int\(\s*env,\s*)"([A-Z][A-Z0-9_]+)"', source)))
+    """Environment variable names that ``backend/settings.py`` reads, through any mapping or module helper."""
+    tree = ast.parse((root / "backend" / "settings.py").read_text(encoding="utf-8"))
+    helpers = {node.name for node in tree.body if isinstance(node, ast.FunctionDef)}
+    return sorted({name for node in ast.walk(tree) for name in _environment_reads(node, helpers)})
 
 
 def environment_errors(root: Path, readme: str) -> list[str]:
