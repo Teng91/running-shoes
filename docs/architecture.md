@@ -429,7 +429,8 @@ ARIA 與 `agent-mode` 狀態，不以 inline style 決定 shell 幾何，因此�
 `backend/llm.py` 是**程序層級**的 adapter：今日免費模型清單是整個程序共用的快取，同一程序內的多個
 app 共用同一份模型目錄（刻意的取捨，模型目錄是外部的全域狀態，SPEC-053）。OpenRouter API key、
 `OR_MODEL` 與 `LLM_MAX_OUTPUT_TOKENS` 則由 `create_app` 以 `llm.configure(LLMConfig.from_settings(...))`
-注入，`llm.py` 本身不讀環境變數；只有沒有 app 設定它時（腳本、單元測試）才在呼叫當下讀環境（SPEC-093）。
+注入，`llm.py` 本身不讀環境變數；沒有 app 設定它時（腳本、單元測試）`current_config()` 回傳空的 `LLMConfig()`，
+沒有金鑰即 fail closed，絕不回頭讀環境（SPEC-142）。
 
 依賴方向由入口往內：`main → app factory → router → domain/service → persistence/adapters`。CI 的
 `architecture-check` 會阻止 router 反向 import `backend.main`、service 穿透 HTTP layer，並檢查
@@ -465,7 +466,7 @@ sequenceDiagram
 flowchart TB
     Browser[Browser / installed PWA]
     SW[Service Worker<br/>immutable versioned shell<br/>complete install before activation]
-    Shell[(App shell cache v25<br/>asset revision from assets.json)]
+    Shell[(App shell cache<br/>cache_name + asset revision from assets.json)]
     FlyProxy[Fly Proxy / HTTPS]
     Machine[Fly Machine<br/>FastAPI container]
     Volume[(Fly Volume<br/>SQLite)]
@@ -553,7 +554,7 @@ flowchart LR
     Refresh --> API[Only affected API resources]
 ```
 
-`credentials.py` 不讀 runtime settings、不依賴 FastAPI。`auth.py` 的 token wrapper 保留既有預設設定相容性；
+`credentials.py` 不讀 runtime settings、不依賴 FastAPI。`auth.py` 的 token wrapper 要求呼叫端注入 `secret_key`，不讀也不回退預設 settings（SPEC-093）；
 router 注入 app secret／capacity，services 不可直接或間接依賴 HTTP。認證 CAS、註冊 writer reservation 與 token revocation 行為不變。
 目標寫入服務保留 SQLite upsert／版本衝突與 rollback。Architecture check 對每個 router 模組禁止 transaction／mutation 呼叫（SPEC-160 起掃描整個 `routers/`，不再列舉檔名）。
 SPEC-164 起它也檢查純模組：`race_result_rules.py` 連間接依賴都不碰 service 或 FastAPI；`race_result_rules.py` 與 `services/account_import_changes.py` 自己（含相對 import）不 import service、SQLAlchemy 或 FastAPI。後者只看自己的 import，因為它讀的 `backup_contract` 從 `services.retention` 取上限常數。
