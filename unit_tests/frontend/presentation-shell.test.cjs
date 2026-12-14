@@ -268,3 +268,35 @@ test('SPEC-047 delegated dispatch runs only the nearest action and owns navigati
   assert.equal(event('keydown', compose, { key: 'Enter', shiftKey: false }).prevented, true);
   assert.deepEqual(calls, [['login'], ['show-login'], ['run', 7], ['send']]);
 });
+
+test('SPEC-169 the cost chart names every bar by its model on whole-word lines', () => {
+  const configs = {};
+  const context = vm.createContext({
+    document: { getElementById: id => ({ id }) },
+    shoes: [
+      { id: 1, brand: 'Mizuno', model: 'Wave Rider 28', price: 4000, mileage: 1000, expected_mileage: 800 },
+      { id: 2, brand: 'New Balance', model: 'FuelCell Rebel v4', price: 4500, mileage: 300, expected_mileage: 600 },
+      { id: 3, brand: 'New Balance', model: 'SC Elite v4', price: 7000, mileage: 200, expected_mileage: 400 },
+    ],
+    chartInstances: {}, getThemeColor: (_, fallback) => fallback, shoeColor: () => '#123456',
+    progressColor: () => '#123456', fitChartLabel: label => label, registerFeatureReset() {}, CHART_FONT_FAMILY: 'sans-serif',
+    Chart: function(canvas, config) { configs[canvas.id] = config; this.destroy = () => {}; },
+  });
+  vm.runInContext(`${['calc', 'fmtDate', 'wrapChartLabel', 'shortenToWidth'].map(extract).join('\n')}\n${fs.readFileSync('frontend/app-shoe-charts.js', 'utf8')}`, context);
+  context.renderShoeTimeline = context.renderDistanceMix = () => {};
+  context.renderCharts();
+  const cost = configs['chart-cost'];
+  assert.deepEqual([...cost.data.labels], ['Mizuno Wave Rider 28', 'New Balance FuelCell Rebel v4', 'New Balance SC Elite v4']);
+  const ticks = cost.options.scales.x.ticks;
+  assert.equal(ticks.autoSkip, false);
+  // 6 px a character; 3 bars on 340 px leave 96 px (16 characters) a line.
+  const chart = { width: 340, ctx: { save() {}, restore() {}, measureText: text => ({ width: Array.from(text).length * 6 }) } };
+  const label = value => [...ticks.callback.call({ chart }, value)];
+  assert.deepEqual(label(0), ['Wave Rider 28']);
+  assert.deepEqual(label(1), ['FuelCell Rebel', 'v4']);
+  assert.deepEqual(label(2), ['SC Elite v4']);
+  // Narrow screens wrap at words; a fourth line joins the third and only then shortens.
+  const narrow = { ...chart, width: 120 };
+  assert.deepEqual([...ticks.callback.call({ chart: narrow }, 0)], ['Wave', 'Rider', '28']);
+  assert.deepEqual([...context.wrapChartLabel('Gel Nimbus 26 Lite', narrow, 30)], ['Gel', 'Nimb…', '26 L…']);
+});
