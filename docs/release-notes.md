@@ -4,6 +4,14 @@
 每版的摘要見 [CHANGELOG.md](../CHANGELOG.md)；目前的功能與操作方式以 [README](../README.md) 為準。
 這裡保留當時的文字，後續版本可能已調整其中的行為。
 
+### 帳號安全修復：改密碼作廢驗證碼、刪除帳號失敗鎖定、綁定信箱驗證身分（v5.7.5）
+
+- `backend/services/accounts.py`：`change_password()` 與 `admin_reset_password()` 遞增 `token_version` 時於同一交易刪除該帳號全部 `email_codes`，改密碼前寄出的重設碼不能再覆寫新密碼（PR #204、#202、TENG-23）。
+- `backend/routers/auth.py`：`POST /api/auth/delete-account` 的密碼確認納入與 `/login`、`/change-password` 共用的失敗鎖定（每來源＋帳號 15 分鐘 10 次、單帳號 100 次），答錯仍回 400（PR #205、#203、TENG-24）。
+- `backend/services/email_codes.py`：綁定、移除信箱與寄送綁定驗證碼改以 `id + backup_id + token_version` 條件寫入並檢查列數，帳號已刪除、ID 被重用或已登出所有裝置時回 409（PR #206、#201、TENG-22）；移除零呼叫的 `reset_password()` 薄包裝（PR #200、#197、TENG-20）。
+- `README.md`、`docs/architecture.md`：認證、限流與 LLM 說明對齊程式碼現況（PR #199、#198、TENG-21）。
+- 回滾：無 schema 或資料遷移，直接部署 v5.7.4 image 即可；新增的 409 回應僅出現在帳號併發變動時。Asset 5.7.5／shell v170，schema 16、備份 v7 與既有 API 形狀不變。
+
 ### 每 km 成本比較的 X 軸只寫鞋款、換行顯示完整名稱（SPEC-169，v5.7.4）
 
 - `frontend/app-charts.js` 新增 `appCharts.wrapChartLabel`（依單字換行、最多 3 行，單一單字超寬才加「…」），`fitChartLabel` 改用同一個 `shortenToWidth`，行為不變；`frontend/app-shoe-charts.js` 的 `renderCostChart()` 關閉 X 軸 `autoSkip`，標籤只寫鞋款，資料標籤與 tooltip 仍是「品牌 鞋款」（PR #195、SPEC-169）。
