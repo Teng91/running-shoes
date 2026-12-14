@@ -107,6 +107,7 @@ function renderProgressChart({ labels, calcs, textColor, gridColor }) {
 }
 
 function renderCostChart({ labels, colors, calcs, textColor, gridColor }) {
+  const models = coreData.shoes.map(s => s.model);
   appCharts.drawChart('cost', 'chart-cost', {
     type: 'bar',
     data: {
@@ -129,7 +130,10 @@ function renderCostChart({ labels, colors, calcs, textColor, gridColor }) {
       maintainAspectRatio: false,
       plugins: { legend: { labels: { color: textColor, font: { size: 11 } } }, tooltip: { callbacks: { label: ctx => '$' + ctx.raw.toFixed(2) + '/km' } } },
       scales: {
-        x: { grid: { display: false }, ticks: { color: textColor, font: { size: 10 }, maxRotation: 0, callback: function(value) { return appCharts.fitChartLabel(this.getLabelForValue(value), this.chart, 0.18); } } },
+        // SPEC-169: every bar names its model (the tooltip keeps the brand) on whole-word lines.
+        x: { grid: { display: false }, ticks: { color: textColor, font: { size: 10 }, maxRotation: 0, autoSkip: false, callback: function(value) {
+          return appCharts.wrapChartLabel(models[value], this.chart, this.chart.width / Math.max(1, models.length) * 0.85);
+        } } },
         y: { grid: { color: gridColor }, ticks: { color: textColor, callback: v => '$' + v } }
       }
     }

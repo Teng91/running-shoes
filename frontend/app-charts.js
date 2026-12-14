@@ -15,19 +15,37 @@ if (typeof Chart !== 'undefined') {
 
 // Keep full data labels for tooltips; only shorten the axis presentation.
 function fitChartLabel(label, chart, widthFraction) {
-  const text = String(label ?? '');
-  const maxWidth = Math.min(160, chart.width * widthFraction);
   const ctx = chart.ctx;
   ctx.save();
   ctx.font = `11px ${CHART_FONT_FAMILY}`;
-  let result = text;
-  if (ctx.measureText(result).width > maxWidth) {
-    const chars = Array.from(text);
-    while (chars.length && ctx.measureText(chars.join('') + '…').width > maxWidth) chars.pop();
-    result = chars.join('') + '…';
-  }
+  const result = shortenToWidth(ctx, String(label ?? ''), Math.min(160, chart.width * widthFraction));
   ctx.restore();
   return result;
+}
+
+// SPEC-169: an axis label as whole words on up to maxLines lines of maxWidth, so every label
+// shows without an ellipsis; only a single word wider than the line is still shortened.
+function wrapChartLabel(label, chart, maxWidth, maxLines = 3) {
+  const ctx = chart.ctx;
+  ctx.save();
+  ctx.font = `11px ${CHART_FONT_FAMILY}`;
+  const lines = [];
+  for (const word of String(label ?? '').trim().split(/\s+/).filter(Boolean)) {
+    const joined = lines.length ? `${lines[lines.length - 1]} ${word}` : '';
+    if (joined && ctx.measureText(joined).width <= maxWidth) lines[lines.length - 1] = joined;
+    else lines.push(word);
+  }
+  if (lines.length > maxLines) lines.splice(maxLines - 1, Infinity, lines.slice(maxLines - 1).join(' '));
+  const result = lines.map(line => shortenToWidth(ctx, line, maxWidth));
+  ctx.restore();
+  return result;
+}
+
+function shortenToWidth(ctx, text, maxWidth) {
+  if (ctx.measureText(text).width <= maxWidth) return text;
+  const chars = Array.from(text);
+  while (chars.length && ctx.measureText(chars.join('') + '…').width > maxWidth) chars.pop();
+  return chars.join('') + '…';
 }
 
 // Draws a chart on the canvas with this ID, replacing the chart drawn under the same key.
@@ -59,4 +77,4 @@ function reviewCard(label, value, sub = '') {
   return `<div class="review-card"><div class="review-label">${label}</div><div class="review-value">${value}</div>${sub ? `<div class="review-sub">${sub}</div>` : ''}</div>`;
 }
 
-const appCharts = Object.freeze({ drawChart, dropCharts, dropAllCharts, chartList, fitChartLabel, reviewCard });
+const appCharts = Object.freeze({ drawChart, dropCharts, dropAllCharts, chartList, fitChartLabel, wrapChartLabel, reviewCard });
