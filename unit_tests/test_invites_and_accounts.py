@@ -243,6 +243,18 @@ def test_admin_can_choose_a_memorable_invite_code(client, db, monkeypatch):
     assert _register(client, "friend3", "RUNNER24").json()["detail"] == "Invalid invite code", "two uses only"
 
 
+def test_twenty_character_custom_code_registers_with_hyphens_and_spaces(client, db, monkeypatch):
+    """TENG-19: sign-up accepts the same 24-character input that invite creation accepts."""
+    headers = _admin(client, db, monkeypatch)
+    _settings(monkeypatch, registration_mode="invite")
+    hyphenated = "ABCD-EFGH-IJKL-MNOP-QRST"
+    created = client.post("/api/admin/invites", headers=headers, json={"code": hyphenated, "max_uses": 2})
+    assert created.status_code == 200 and created.json()["code"] == "ABCDEFGHIJKLMNOPQRST"
+    assert _register(client, "dashes", hyphenated).status_code == 200
+    assert _register(client, "spaces", "abcd efgh ijkl mnop qrst").status_code == 200
+    assert _register(client, "toolong", hyphenated + "X").status_code == 422, "input bound still enforced"
+
+
 def test_an_invite_cannot_claim_an_admin_name_that_is_not_registered(client, db, monkeypatch):
     """SPEC-085: admin rights follow the name, so an invitee must not be able to take a free admin name."""
     headers = _admin(client, db, monkeypatch)

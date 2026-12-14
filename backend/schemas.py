@@ -108,11 +108,17 @@ def _round_two_decimals(value: float) -> float:
 
 # ── Auth Schemas ──────────────────────────────────────────────
 
+# A custom invite code is 4-20 letters/digits (SPEC-076), but people may type or
+# paste it with hyphens/spaces, which ``invites.normalize_code`` strips. Every
+# invite-code input shares this bound so a code an admin can create can also be
+# redeemed at sign-up.
+INVITE_CODE_INPUT_MAX_LENGTH = 24
+
 class UserCreate(BaseModel):
     username: Username
     password: Password
     # Required while registration is invite-only (SPEC-075).
-    invite_code: str = Field("", max_length=20)
+    invite_code: str = Field("", max_length=INVITE_CODE_INPUT_MAX_LENGTH)
 
 
 class UserLogin(BaseModel):
@@ -179,7 +185,7 @@ class AccountDelete(BaseModel):
 class InviteCreate(BaseModel):
     note: str = Field("", max_length=60)
     # Optional memorable code (SPEC-076); empty means a random 8-character code.
-    code: str = Field("", max_length=24)
+    code: str = Field("", max_length=INVITE_CODE_INPUT_MAX_LENGTH)
     max_uses: int = Field(1, ge=1, le=20)
     days: int = Field(14, ge=1, le=90)
 
