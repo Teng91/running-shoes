@@ -4,6 +4,13 @@
 每版的摘要見 [CHANGELOG.md](../CHANGELOG.md)；目前的功能與操作方式以 [README](../README.md) 為準。
 這裡保留當時的文字，後續版本可能已調整其中的行為。
 
+### 帳號安全修復與 24 字元邀請碼註冊一致性（v5.7.3）
+
+- `backend/services/email_codes.py` 與 `backend/routers/password_notices.py`：`notify_password_changed` 改接收實際被更改帳號的 ID，`_account()` 查無綁定 email 時回退查帳號名稱，修正含 `@` 帳號的通知信錯寄與重設查詢（PR #193、#188、TENG-18）；`confirm_email_binding` 清除該帳號既有驗證碼，且 `reset_password` 核對驗證碼當初寄送的 email 與 `backup_id`（PR #191、#186、TENG-16）。
+- `backend/services/accounts.py`：`delete_account()` 與 `admin_reset_password()` 在無鎖 bcrypt 後重新核對 `backup_id`（與密碼雜湊／`token_version`），防止併發刪除重建導致誤刪或誤改重用 ID 的帳號（PR #192、#187、TENG-17）。
+- `backend/schemas.py`、`frontend/templates/index.html` 與 `frontend/templates/admin-modal.html`：統一邀請碼輸入長度上限為 `INVITE_CODE_INPUT_MAX_LENGTH = 24`（前端 `maxlength="24"`），修正含連字號或空白的 20 碼自訂邀請碼無法註冊（PR #190、#189、TENG-19）。
+- 回滾：無 schema 或資料遷移，直接部署 v5.7.2 image 即可；Asset 5.7.3／shell v168，schema 16、備份 v7 與既有 API 相容。
+
 ### 新鞋月均標明以 14 天估算、文件檢查與 release-check 重導向修復（SPEC-167、SPEC-168，v5.7.2）
 
 - `backend/forecasting.py`：開穿未滿 14 天的現役鞋 `forecast_source` 回傳 `"first_14_days"`（`ShoeOut` Literal 同步新增），月均與退役日期的計算方式不變；`frontend/app-format.js` 的 `forecastSourceText` 與 `app-run-insights.js` 的單鞋分析改寫「穿著未滿兩週，以 14 天估算」（PR #183、SPEC-167）。
