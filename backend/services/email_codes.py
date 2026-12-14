@@ -196,11 +196,6 @@ def request_password_reset(db: Session, identifier: str, *, send: Send, secret_k
     return {"ok": True}
 
 
-def reset_password(db: Session, identifier: str, code: str, new_password: str, *, secret_key: str) -> dict:
-    redeem_password_reset(db, identifier, code, new_password, secret_key=secret_key)
-    return {"ok": True}
-
-
 def redeem_password_reset(db: Session, identifier: str, code: str, new_password: str, *, secret_key: str) -> int:
     """Reset the password with an emailed code; returns the id of the account that changed."""
     if len(new_password) < MIN_PASSWORD_LENGTH:
