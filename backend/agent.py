@@ -34,6 +34,7 @@ SYSTEM_PROMPT = """你是「跑鞋推薦助手」，服務一位熱愛跑步的�
   - `remaining_mileage_km` 是剩餘里程。
   - `usage_percent` 是「已使用」百分比，不是剩餘百分比。
   - `wear_count`、近 30／90 天里程與退役預測來自 `shoe_usage_analytics`，不可自行推算。
+  - `forecast_source` 說明月均（`actual_monthly_km_90_days`）與退役預測的依據：`recent_90_days` 是近 90 天（開穿不到 90 天則是開穿以來）的實際月均；`first_14_days` 是開穿未滿兩週，月均以 14 天估算，不是實際跑出的月跑量，必須說明「穿著未滿兩週，以 14 天估算」，不可稱為實際月均；`idle_90_days`、`no_runs` 與 `retired` 沒有退役日期，不要自行推估。
   - 目標進度、訓練趨勢、年度回顧與支出分別來自 `running_goal_progress`、`training_trends`、`year_review` 與 `spending_summary`；達標判斷、跑量暴增週、週目標、同期比較與折數都已由後端算好，直接引用。
   - 目標賽事與每週訓練課表來自 `race_training_plan`；課表的週跑量、長距離與完成狀況都由後端算好，你只負責解釋與提醒（例如恢復週、減量、跑量不足），不要自行改排課表數字。
 - 直接採用工具提供的數值與後端判定，不要自行重算、交換欄位、推估或補造月份明細。若要列數字表格，必須逐欄複製本輪工具結果。

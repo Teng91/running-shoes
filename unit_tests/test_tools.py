@@ -354,6 +354,31 @@ def test_shoe_usage_analytics_returns_backend_calculated_wear_data(seeded_db):
     assert "average_pace_seconds_per_km" not in usage
 
 
+def test_shoe_usage_analytics_tells_the_agent_a_new_pair_is_estimated_over_14_days(db, user_with_token):
+    """SPEC-168: the agent gets first_14_days for a pair first worn yesterday and the prompt explains it."""
+    from datetime import timedelta
+
+    user, _ = user_with_token
+    yesterday = (clock.user_today(user) - timedelta(days=1)).isoformat()
+    shoe = Shoe(user_id=user.id, brand="adidas", model="EVO SL", date=yesterday, mileage=5, expected_mileage=800)
+    db.add(shoe)
+    db.flush()
+    db.add(Run(user_id=user.id, shoe_id=shoe.id, date=yesterday, km=5))
+    db.commit()
+
+    usage = _result(db_tools.shoe_usage_analytics(db, user.id, "EVO SL"))["shoes"][0]
+
+    assert usage["forecast_source"] == "first_14_days"
+    assert usage["actual_monthly_km_90_days"] == round(5 / 14 * 30.4375, 2)
+    description = next(tool["function"]["description"] for tool in db_tools.TOOL_DEFINITIONS
+                       if tool["function"]["name"] == "shoe_usage_analytics")
+    assert "forecast_source" in description and "實際退役預測" not in description
+    line = next(line for line in agent.SYSTEM_PROMPT.splitlines() if "`forecast_source`" in line)
+    for source in ("recent_90_days", "first_14_days", "idle_90_days", "no_runs", "retired"):
+        assert f"`{source}`" in line
+    assert "穿著未滿兩週，以 14 天估算" in line and "不可稱為實際月均" in line
+
+
 def test_legacy_markers_strip_every_allowed_call_but_parse_only_object_arguments():
     """SPEC-053: one bare-JSON scanner serves both functions without changing either contract."""
     text = 'A {"tool":"web_search","arguments":[]} B {"tool":"shoe_summary"} C {"tool":"x","arguments":{}}'

@@ -5,7 +5,7 @@ TOOL_DEFINITIONS: list[dict] = [
         "type": "function",
         "function": {
             "name": "shoe_usage_analytics",
-            "description": "以 JSON 取得跑鞋的穿著次數、近期實際里程與實際退役預測。",
+            "description": "以 JSON 取得跑鞋的穿著次數、近期實際里程、月均與退役預測；`forecast_source` 說明月均依據。",
             "parameters": {
                 "type": "object",
                 "properties": {
