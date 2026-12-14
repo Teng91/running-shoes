@@ -145,7 +145,13 @@ def change_password(db: Session, username: str, old_password: str, new_password:
         )
         if not changed:
             raise Conflict(CREDENTIALS_CHANGED)
+        _void_email_codes(db, user_id)
     return {"ok": True}
+
+
+def _void_email_codes(db: Session, user_id: int) -> None:
+    """A new password voids every pending email code, or an older reset code could replace it (TENG-23)."""
+    db.execute(delete(models.EmailCode).where(models.EmailCode.user_id == user_id))
 
 
 def logout_everywhere(db: Session, user: models.User) -> dict:
@@ -264,4 +270,5 @@ def admin_reset_password(db: Session, username: str) -> dict:
         )
         if not changed:
             raise NotFound("User not found")
+        _void_email_codes(db, user_id)
     return {"username": stored_name, "temporary_password": temporary}

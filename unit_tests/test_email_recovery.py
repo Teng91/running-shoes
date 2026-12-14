@@ -488,3 +488,28 @@ def test_a_reset_fails_when_the_email_changes_while_the_password_hashes(client, 
     assert _reset(client, "Hasher", code, "taken-over-1").status_code == 400
     assert client.post("/api/auth/login", json={"username": "Hasher", "password": PASSWORD}).status_code == 200
     assert client.get("/api/auth/me", headers=headers).status_code == 200, "sessions stay valid"
+
+
+@pytest.mark.parametrize("change", ["change-password", "admin-reset"])
+def test_a_new_password_voids_pending_email_codes(client, db, outbox, monkeypatch, change):
+    """TENG-23: a reset code issued before a password change cannot overwrite the new password."""
+    headers = _account(client, "Rotator")
+    assert _bind(client, outbox, headers, "rotator@example.com").status_code == 200
+    client.post("/api/auth/password-reset/request", json={"identifier": "Rotator"})
+    reset_code = outbox.code()
+    client.post("/api/auth/email/request", headers=headers, json={"email": "other@example.com"})
+    assert db.query(models.EmailCode).count() == 2
+    if change == "change-password":
+        assert client.post("/api/auth/change-password", json={
+            "username": "Rotator", "old_password": PASSWORD, "new_password": "rotated-pass1"}).status_code == 200
+    else:
+        db.add(models.User(username="Boss", hashed_password=get_password_hash(PASSWORD)))
+        db.commit()
+        monkeypatch.setattr(app.state, "settings", replace(app.state.settings, admin_usernames=frozenset({"boss"})))
+        boss = {"Authorization": "Bearer " + client.post(
+            "/api/auth/login", json={"username": "Boss", "password": PASSWORD}).json()["access_token"]}
+        assert client.post("/api/admin/reset-password", headers=boss, json={"username": "Rotator"}).status_code == 200
+    db.expire_all()
+    assert db.query(models.EmailCode).count() == 0, "every pending code is voided"
+    assert _reset(client, "Rotator", reset_code, "hijacked-pass1").status_code == 400
+    assert client.post("/api/auth/login", json={"username": "Rotator", "password": "hijacked-pass1"}).status_code == 401
