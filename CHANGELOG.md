@@ -2,11 +2,13 @@
 
 ## [Unreleased]
 
+## [5.7.2] - 2026-12-14
+
 ### Fixed
-- **AI 助理與月均佔比圓餅圖也標明新鞋月均以 14 天估算**（SPEC-168）：SPEC-167 只改了單鞋分析與跑鞋表格。AI 的系統提示原本沒有說明 `forecast_source`，工具說明也寫「實際退役預測」，開穿一天的鞋可能被說成「近 90 天實際月均 10.9 km」；現在系統提示逐一說明各個依據，`first_14_days` 時要說「穿著未滿兩週，以 14 天估算」。「近 90 天月均里程佔比」圓餅圖的扇形提示也加上「（未滿兩週，以 14 天估算）」；計算方式不變。
-- **開穿未滿兩週的鞋標明月均以 14 天估算**（SPEC-167）：第一次跑步不到 14 天的現役鞋，月均依 SPEC-142 以 14 天為分母，單鞋分析卻寫「依近 90 天實際使用」與「實際月均」，讓 5 公里看起來像月均 10.9 公里是實際跑量。現在 `forecast_source` 回傳 `"first_14_days"`，「預估退役」與跑鞋表格提示改寫「穿著未滿兩週，以 14 天估算」，「近 30／90 天」卡片寫「月均（未滿兩週，以 14 天估算）」；計算方式不變。
-- **文件檢查涵蓋設定 helper 讀取的環境變數**（#180、TENG-15）：`scripts/document_contracts.py` 的 `settings_environment_variables()` 改以 AST 掃描 `backend/settings.py` 中任何 `<mapping>.get("X")`、`<mapping>["X"]` 與模組 helper 呼叫（含跨行），`REGISTRATION_MODE`、`ADMIN_USERNAMES` 等經 `values.get(...)` 讀取的設定缺漏 README 文件時，`docs-check` 不再靜默放行。
-- **`release_check.fetch_public()` 發出重導向請求前即阻擋跨來源重導向並補齊 `HTTPError` 來源檢查**（#179、TENG-14）：改以自訂 `HTTPRedirectHandler` 於送出重導向請求前以 `validate_origin()` 驗證目標來源，跨來源、非 HTTPS、非 HTTP(S) 協定或帶憑證的重導向一律直接拋出 `ValueError` 且不再發送請求至第三方；`HTTPError` 與正常回應分支亦保留來源防禦檢查並正確關閉回應連線。補上本機 loopback server 回歸測試涵蓋跨來源 200／401、多跳與同來源重導向。
+- **AI 助理與月均佔比圓餅圖也標明新鞋月均以 14 天估算**（PR #184、SPEC-168）：SPEC-167 只改了單鞋分析與跑鞋表格。AI 的系統提示原本沒有說明 `forecast_source`，工具說明也寫「實際退役預測」，開穿一天的鞋可能被說成「近 90 天實際月均 10.9 km」；現在系統提示逐一說明各個依據，`first_14_days` 時要說「穿著未滿兩週，以 14 天估算」。「近 90 天月均里程佔比」圓餅圖的扇形提示也加上「（未滿兩週，以 14 天估算）」；計算方式不變。
+- **開穿未滿兩週的鞋標明月均以 14 天估算**（PR #183、SPEC-167）：第一次跑步不到 14 天的現役鞋，月均依 SPEC-142 以 14 天為分母，單鞋分析卻寫「依近 90 天實際使用」與「實際月均」，讓 5 公里看起來像月均 10.9 公里是實際跑量。現在 `forecast_source` 回傳 `"first_14_days"`，「預估退役」與跑鞋表格提示改寫「穿著未滿兩週，以 14 天估算」，「近 30／90 天」卡片寫「月均（未滿兩週，以 14 天估算）」；計算方式不變。
+- **文件檢查涵蓋設定 helper 讀取的環境變數**（PR #181、#180、TENG-15）：`scripts/document_contracts.py` 的 `settings_environment_variables()` 改以 AST 掃描 `backend/settings.py` 中任何 `<mapping>.get("X")`、`<mapping>["X"]` 與模組 helper 呼叫（含跨行），`REGISTRATION_MODE`、`ADMIN_USERNAMES` 等經 `values.get(...)` 讀取的設定缺漏 README 文件時，`docs-check` 不再靜默放行。
+- **`release_check.fetch_public()` 發出重導向請求前即阻擋跨來源重導向並補齊 `HTTPError` 來源檢查**（PR #182、#179、TENG-14）：改以自訂 `HTTPRedirectHandler` 於送出重導向請求前以 `validate_origin()` 驗證目標來源，跨來源、非 HTTPS、非 HTTP(S) 協定或帶憑證的重導向一律直接拋出 `ValueError` 且不再發送請求至第三方；`HTTPError` 與正常回應分支亦保留來源防禦檢查並正確關閉回應連線。補上本機 loopback server 回歸測試涵蓋跨來源 200／401、多跳與同來源重導向。Asset 5.7.2／shell v167，schema 16 不變。
 
 ## [5.7.1] - 2026-12-12
 
