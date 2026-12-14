@@ -3,6 +3,7 @@ import secrets
 from functools import cache
 
 from sqlalchemy import delete, func
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from backend import clock, models
@@ -22,6 +23,7 @@ MIN_PASSWORD_LENGTH = 8
 REGISTRATION_CLOSED = "Registration is closed"
 USERNAME_TAKEN = "Username already registered"
 ADMIN_CANNOT_DELETE = "Admin accounts cannot be deleted"
+CREDENTIALS_CHANGED = "密碼已被更新，請重新登入後再試"
 
 
 def username_key(username: str) -> str:
@@ -142,7 +144,7 @@ def change_password(db: Session, username: str, old_password: str, new_password:
             synchronize_session=False,
         )
         if not changed:
-            raise Conflict("密碼已被更新，請重新登入後再試")
+            raise Conflict(CREDENTIALS_CHANGED)
     return {"ok": True}
 
 
@@ -187,6 +189,36 @@ def _account_tables():
             if table.name != "users" and "user_id" in table.columns]
 
 
+def _require_unchanged_account(db: Session, user_id: int, backup_id: str,
+                               previous_hash: str, previous_version: int) -> None:
+    """Refuse a write whose verified account changed while bcrypt ran without the writer lock.
+
+    SQLite reuses the highest user id, so the id alone may already name a newer account
+    (SPEC-093); a password change or sign-out everywhere also revokes the verifying session.
+    """
+    unchanged = db.query(models.User.id).filter(
+        models.User.id == user_id,
+        models.User.backup_id == backup_id,
+        models.User.hashed_password == previous_hash,
+        models.User.token_version == previous_version,
+    ).first()
+    if unchanged is None:
+        raise Conflict(CREDENTIALS_CHANGED)
+
+
+def _delete_account_rows(db: Session, user_id: int) -> None:
+    for table in _account_tables():
+        db.execute(delete(table).where(table.c.user_id == user_id))
+    # Deleting audited rows wrote fresh audit events and a write context; clear them last.
+    db.execute(delete(models.AuditEvent).where(models.AuditEvent.user_id == user_id))
+    db.execute(delete(models.WriteContext).where(models.WriteContext.user_id == user_id))
+    # SPEC-093: SQLite reuses the highest user id, so per-account throttling windows keyed
+    # by the id must go too, or the next account would inherit today's AI and upload use.
+    db.execute(delete(models.RateLimitBucket).where(
+        models.RateLimitBucket.bucket_key.in_(account_rate_limit_keys(user_id))))
+    db.execute(delete(models.User).where(models.User.id == user_id))
+
+
 def delete_account(db: Session, user: models.User, password: str, *, is_admin: bool = False) -> dict:
     """Permanently remove the account and everything it owns, after re-checking the password.
 
@@ -195,21 +227,20 @@ def delete_account(db: Session, user: models.User, password: str, *, is_admin: b
     """
     if is_admin:
         raise Invalid(ADMIN_CANNOT_DELETE)
-    if not verify_password(password, user.hashed_password):
+    # Snapshot the verified account before bcrypt runs without the SQLite writer, so the
+    # deletion below can prove it still removes that same account with the same credentials.
+    user_id, backup_id = user.id, user.backup_id
+    previous_hash, previous_version = user.hashed_password, user.token_version
+    if not verify_password(password, previous_hash):
         # 400, not 401: a mistyped password must not look like an expired session and sign out.
         raise Invalid("Incorrect password")
-    user_id = user.id
-    with write_transaction(db, user_id, reason="account.delete"):
-        for table in _account_tables():
-            db.execute(delete(table).where(table.c.user_id == user_id))
-        # Deleting audited rows wrote fresh audit events and a write context; clear them last.
-        db.execute(delete(models.AuditEvent).where(models.AuditEvent.user_id == user_id))
-        db.execute(delete(models.WriteContext).where(models.WriteContext.user_id == user_id))
-        # SPEC-093: SQLite reuses the highest user id, so per-account throttling windows keyed
-        # by the id must go too, or the next account would inherit today's AI and upload use.
-        db.execute(delete(models.RateLimitBucket).where(
-            models.RateLimitBucket.bucket_key.in_(account_rate_limit_keys(user_id))))
-        db.execute(delete(models.User).where(models.User.id == user_id))
+    try:
+        with write_transaction(db, user_id, reason="account.delete"):
+            _require_unchanged_account(db, user_id, backup_id, previous_hash, previous_version)
+            _delete_account_rows(db, user_id)
+    except IntegrityError as error:
+        # The write context cannot reference a user row that was deleted meanwhile.
+        raise Conflict(CREDENTIALS_CHANGED) from error
     db.expunge_all()
     return {"ok": True}
 
@@ -219,12 +250,18 @@ def admin_reset_password(db: Session, username: str) -> dict:
     user = find_user(db, username)
     if user is None:
         raise NotFound("User not found")
-    user_id, stored_name = user.id, user.username
+    user_id, backup_id, stored_name = user.id, user.backup_id, user.username
     temporary = secrets.token_urlsafe(9)
     hashed_password = get_password_hash(temporary)
     with write_transaction(db):
-        db.query(models.User).filter(models.User.id == user_id).update(
+        # The id may have been freed and reused while bcrypt ran (SPEC-093): only the
+        # account that was looked up may receive the temporary password.
+        changed = db.query(models.User).filter(
+            models.User.id == user_id, models.User.backup_id == backup_id,
+        ).update(
             {models.User.hashed_password: hashed_password, models.User.token_version: models.User.token_version + 1},
             synchronize_session=False,
         )
+        if not changed:
+            raise NotFound("User not found")
     return {"username": stored_name, "temporary_password": temporary}

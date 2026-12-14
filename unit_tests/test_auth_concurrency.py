@@ -13,6 +13,7 @@ from backend import models
 from backend.app_factory import create_app
 from backend.database import configure_sqlite_connection
 from backend.services import accounts as auth
+from backend.services.errors import Conflict, NotFound
 from backend.settings import settings
 
 
@@ -162,3 +163,98 @@ def test_registration_capacity_and_duplicate_names_are_atomic_across_processes(
                 worker.terminate()
                 worker.join(timeout=5)
         results.close()
+
+
+def _replace_with_reused_id(sessions, user_id):
+    """Another connection deletes the account; SQLite hands its id to the next sign-up."""
+    with sessions() as other:
+        other.query(models.User).filter(models.User.id == user_id).delete()
+        other.commit()
+        newcomer = models.User(username="innocent-new-user", hashed_password="newcomer-hash")
+        other.add(newcomer)
+        other.commit()
+        assert newcomer.id == user_id
+
+
+def _delete_only(sessions, user_id):
+    with sessions() as other:
+        other.query(models.User).filter(models.User.id == user_id).delete()
+        other.commit()
+
+
+def _change_password(sessions, _user_id):
+    with sessions() as other:
+        auth.change_password(other, "victim-old", "initial-password", "rotated-password")
+
+
+def _logout_everywhere(sessions, user_id):
+    with sessions() as other:
+        auth.logout_everywhere(other, other.get(models.User, user_id))
+
+
+@pytest.mark.parametrize("concurrent_change", [
+    _replace_with_reused_id, _delete_only, _change_password, _logout_everywhere,
+])
+def test_delete_account_refuses_an_account_changed_during_password_check(auth_app, monkeypatch, concurrent_change):
+    """TENG-17: bcrypt runs without the writer; the delete must still target the verified account."""
+    _app, client, sessions = auth_app
+    assert client.post("/api/auth/register", json={
+        "username": "victim-old", "password": "initial-password",
+    }).status_code == 200
+    original_verify = auth.verify_password
+    raced = []
+
+    def racing_verify(password, hashed):
+        verified = original_verify(password, hashed)
+        if not raced:
+            raced.append(True)
+            concurrent_change(sessions, user_id)
+        return verified
+
+    with sessions() as db:
+        user = auth.find_user(db, "victim-old")
+        user_id = user.id
+        monkeypatch.setattr(auth, "verify_password", racing_verify)
+        with pytest.raises(Conflict, match="重新登入"):
+            auth.delete_account(db, user, "initial-password")
+    monkeypatch.setattr(auth, "verify_password", original_verify)
+
+    with sessions() as db:
+        survivor = db.get(models.User, user_id)
+        if concurrent_change is _delete_only:
+            assert survivor is None
+        elif concurrent_change is _replace_with_reused_id:
+            assert survivor.username == "innocent-new-user"
+            assert survivor.hashed_password == "newcomer-hash"
+        else:
+            assert survivor.username == "victim-old"
+            assert survivor.token_version == 1
+
+
+@pytest.mark.parametrize("reuse_id", [True, False])
+def test_admin_reset_password_refuses_an_account_replaced_during_hashing(auth_app, monkeypatch, reuse_id):
+    """TENG-17: a temporary password never lands on a newer account that reused the id."""
+    _app, client, sessions = auth_app
+    assert client.post("/api/auth/register", json={
+        "username": "victim-old", "password": "initial-password",
+    }).status_code == 200
+    with sessions() as db:
+        user_id = auth.find_user(db, "victim-old").id
+    original_hash = auth.get_password_hash
+
+    def racing_hash(password):
+        (_replace_with_reused_id if reuse_id else _delete_only)(sessions, user_id)
+        return original_hash(password)
+
+    monkeypatch.setattr(auth, "get_password_hash", racing_hash)
+    with sessions() as db, pytest.raises(NotFound):
+        auth.admin_reset_password(db, "victim-old")
+    monkeypatch.setattr(auth, "get_password_hash", original_hash)
+
+    with sessions() as db:
+        newcomer = db.get(models.User, user_id)
+        if reuse_id:
+            assert newcomer.hashed_password == "newcomer-hash"
+            assert newcomer.token_version == 0
+        else:
+            assert newcomer is None

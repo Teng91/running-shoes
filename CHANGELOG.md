@@ -2,6 +2,9 @@
 
 ## [Unreleased]
 
+### Fixed
+- **刪除帳號與管理員重設密碼不再誤刪／誤改重用同 ID 的帳號**（TENG-17、#187）：`accounts.delete_account()` 在無鎖執行 bcrypt 驗證前記下 `backup_id`、密碼雜湊與 `token_version`，進入寫入交易後先確認同一列仍存在且未變更才刪除，否則回 `409`（含期間已被 `change-password`／`logout-all` 撤銷的 session）；`accounts.admin_reset_password()` 的更新條件加上 `backup_id` 並檢查更新列數，帳號已刪除或 ID 被新帳號重用時回 `404`，不改動新帳號。
+
 ## [5.7.2] - 2026-12-14
 
 ### Fixed
