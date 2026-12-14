@@ -4,6 +4,11 @@
 每版的摘要見 [CHANGELOG.md](../CHANGELOG.md)；目前的功能與操作方式以 [README](../README.md) 為準。
 這裡保留當時的文字，後續版本可能已調整其中的行為。
 
+### 每 km 成本比較的 X 軸只寫鞋款、換行顯示完整名稱（SPEC-169，v5.7.4）
+
+- `frontend/app-charts.js` 新增 `appCharts.wrapChartLabel`（依單字換行、最多 3 行，單一單字超寬才加「…」），`fitChartLabel` 改用同一個 `shortenToWidth`，行為不變；`frontend/app-shoe-charts.js` 的 `renderCostChart()` 關閉 X 軸 `autoSkip`，標籤只寫鞋款，資料標籤與 tooltip 仍是「品牌 鞋款」（PR #195、SPEC-169）。
+- 回滾：只改前端呈現，直接部署 v5.7.3 image 即可；Asset 5.7.4／shell v169，schema 16、備份 v7 與 API 形狀不變。
+
 ### 帳號安全修復與 24 字元邀請碼註冊一致性（v5.7.3）
 
 - `backend/services/email_codes.py` 與 `backend/routers/password_notices.py`：`notify_password_changed` 改接收實際被更改帳號的 ID，`_account()` 查無綁定 email 時回退查帳號名稱，修正含 `@` 帳號的通知信錯寄與重設查詢（PR #193、#188、TENG-18）；`confirm_email_binding` 清除該帳號既有驗證碼，且 `reset_password` 核對驗證碼當初寄送的 email 與 `backup_id`（PR #191、#186、TENG-16）。
