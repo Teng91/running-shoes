@@ -4,6 +4,7 @@
 
 ### Security
 - **更改密碼與管理員重設臨時密碼時作廢該帳號所有待用的 email 驗證碼**（#202、TENG-23）：`accounts.change_password()` 與 `admin_reset_password()` 在同一交易遞增 `token_version` 後，比照 email 驗證碼重設密碼刪除該帳號全部 `email_codes`；改密碼前 10 分鐘內寄出的重設密碼驗證碼不能再覆寫新密碼或管理員給的臨時密碼。
+- **刪除帳號的密碼確認納入登入失敗鎖定**（#203、TENG-24）：`POST /api/auth/delete-account` 原本只有每 IP 每分鐘限流，遭竊 token 可無限猜密碼；現在與 `/login`、`/change-password` 共用每來源＋帳號 15 分鐘 10 次、單帳號 100 次的失敗鎖定，答錯仍回 400 不登出；管理員被 `ADMIN_CANNOT_DELETE` 拒絕不計入失敗次數。
 
 ### Changed
 - **移除零呼叫的 `email_codes.reset_password()` 薄包裝**（#197、TENG-20）：TENG-18 後重設密碼路由改用 `redeem_password_reset()`，舊包裝已無呼叫端也無測試覆蓋，直接刪除；行為不變。
