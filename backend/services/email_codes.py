@@ -141,8 +141,8 @@ def confirm_email_binding(db: Session, user: models.User, code: str, *, secret_k
             raise Conflict(EMAIL_TAKEN)
         db.query(models.User).filter(models.User.id == user_id).update(
             {models.User.email: address}, synchronize_session=False)
-        db.execute(delete(models.EmailCode).where(
-            models.EmailCode.user_id == user_id, models.EmailCode.purpose == VERIFY_EMAIL))
+        # Every pending code went to the old address (or was already spent), so none may outlive it.
+        db.execute(delete(models.EmailCode).where(models.EmailCode.user_id == user_id))
     return {"email": address}
 
 
@@ -195,14 +195,23 @@ def reset_password(db: Session, identifier: str, code: str, new_password: str, *
     user = _account(db, identifier)
     if user is None:
         raise Invalid(BAD_CODE)
-    user_id = user.id
-    _redeem(db, user_id, RESET_PASSWORD, code, secret_key)
+    user_id, backup_id = user.id, user.backup_id
+    redeemed_email = _redeem(db, user_id, RESET_PASSWORD, code, secret_key)
     hashed_password = get_password_hash(new_password)
     with write_transaction(db):
-        db.query(models.User).filter(models.User.id == user_id).update(
+        # The code proves only the address it was sent to: if that address is no longer the
+        # account's (rebound or removed, even while bcrypt ran) or the account was replaced,
+        # nothing is written.
+        changed = db.query(models.User).filter(
+            models.User.id == user_id, models.User.backup_id == backup_id,
+            func.lower(models.User.email) == redeemed_email.lower(),
+        ).update(
             {models.User.hashed_password: hashed_password, models.User.token_version: models.User.token_version + 1},
             synchronize_session=False)
-        db.execute(delete(models.EmailCode).where(models.EmailCode.user_id == user_id))
+        if changed:
+            db.execute(delete(models.EmailCode).where(models.EmailCode.user_id == user_id))
+    if not changed:
+        raise Invalid(BAD_CODE)
     return {"ok": True}
 
 

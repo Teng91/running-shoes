@@ -398,3 +398,45 @@ def test_code_attempts_are_capped_per_account_and_day_across_new_codes(client, d
 
     answers = [guess("ghost", "123456").status_code for _ in range(11)]
     assert answers == [400] * 10 + [429], "an unknown account is limited the same way"
+
+
+def _reset(client, identifier, code, password):
+    return client.post("/api/auth/password-reset/confirm",
+                       json={"identifier": identifier, "code": code, "new_password": password})
+
+
+def test_rebinding_the_email_voids_reset_codes_sent_to_the_old_address(client, db, outbox):
+    """TENG-16: a reset code mailed to the old address cannot take over the account after a rebind."""
+    headers = _account(client, "Rebinder")
+    assert _bind(client, outbox, headers, "old@example.com").status_code == 200
+    client.post("/api/auth/password-reset/request", json={"identifier": "Rebinder"})
+    assert outbox.messages[-1][0] == "old@example.com"
+    old_code = outbox.code()
+    assert _bind(client, outbox, headers, "new@example.com").json() == {"email": "new@example.com"}
+    assert db.query(models.EmailCode).count() == 0, "the rebind removes every pending code"
+    assert _reset(client, "Rebinder", old_code, "taken-over-1").status_code == 400
+    assert client.post("/api/auth/login", json={"username": "Rebinder", "password": PASSWORD}).status_code == 200
+
+
+@pytest.mark.parametrize("change", ["remove", "rebind"])
+def test_a_reset_fails_when_the_email_changes_while_the_password_hashes(client, db, outbox, monkeypatch, change):
+    """TENG-16: the password is written only while the code's address is still the account's."""
+    headers = _account(client, "Hasher")
+    assert _bind(client, outbox, headers, "hash@example.com").status_code == 200
+    client.post("/api/auth/password-reset/request", json={"identifier": "Hasher"})
+    code = outbox.code()
+    real_hash = email_codes.get_password_hash
+
+    def hash_while_email_changes(password):
+        user = db.query(models.User).filter(models.User.username == "Hasher").one()
+        if change == "remove":
+            email_codes.remove_email(db, user)
+        else:
+            db.query(models.User).filter(models.User.id == user.id).update({"email": "other@example.com"})
+            db.commit()
+        return real_hash(password)
+
+    monkeypatch.setattr(email_codes, "get_password_hash", hash_while_email_changes)
+    assert _reset(client, "Hasher", code, "taken-over-1").status_code == 400
+    assert client.post("/api/auth/login", json={"username": "Hasher", "password": PASSWORD}).status_code == 200
+    assert client.get("/api/auth/me", headers=headers).status_code == 200, "sessions stay valid"
