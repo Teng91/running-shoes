@@ -5,6 +5,7 @@
 ### Security
 - **更改密碼與管理員重設臨時密碼時作廢該帳號所有待用的 email 驗證碼**（#202、TENG-23）：`accounts.change_password()` 與 `admin_reset_password()` 在同一交易遞增 `token_version` 後，比照 email 驗證碼重設密碼刪除該帳號全部 `email_codes`；改密碼前 10 分鐘內寄出的重設密碼驗證碼不能再覆寫新密碼或管理員給的臨時密碼。
 - **刪除帳號的密碼確認納入登入失敗鎖定**（#203、TENG-24）：`POST /api/auth/delete-account` 原本只有每 IP 每分鐘限流，遭竊 token 可無限猜密碼；現在與 `/login`、`/change-password` 共用每來源＋帳號 15 分鐘 10 次、單帳號 100 次的失敗鎖定，答錯仍回 400 不登出；管理員被 `ADMIN_CANNOT_DELETE` 拒絕不計入失敗次數。
+- **綁定／移除 email 驗證帳號身分與更新列數**（#201、TENG-22）：`confirm_email_binding()` 先在第一筆交易兌換驗證碼、再開第二筆交易寫入信箱，兩筆之間若帳號被刪除且 SQLite 把同一 `users.id` 重用給新註冊帳號，舊帳號的信箱會被綁到新帳號，進而可用「忘記密碼」接管它。現在綁定、移除信箱與寄送綁定驗證碼都以請求當下的 `id + backup_id + token_version` 條件寫入並檢查列數；帳號已刪除、已被取代或已「登出所有裝置」時回 409，不再寫錯帳號，也不再因外鍵錯誤回 500。
 
 ### Changed
 - **移除零呼叫的 `email_codes.reset_password()` 薄包裝**（#197、TENG-20）：TENG-18 後重設密碼路由改用 `redeem_password_reset()`，舊包裝已無呼叫端也無測試覆蓋，直接刪除；行為不變。

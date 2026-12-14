@@ -19,7 +19,8 @@ from backend.dependencies import get_db
 from backend.mailer import MailError, smtp_mailer
 from backend.main import app
 from backend.migrations import run_startup_migrations, schema_version
-from backend.services import email_codes
+from backend.services import accounts, email_codes
+from backend.services.errors import Conflict
 from backend.settings import Settings
 
 PASSWORD = "pass1234"
@@ -513,3 +514,88 @@ def test_a_new_password_voids_pending_email_codes(client, db, outbox, monkeypatc
     assert db.query(models.EmailCode).count() == 0, "every pending code is voided"
     assert _reset(client, "Rotator", reset_code, "hijacked-pass1").status_code == 400
     assert client.post("/api/auth/login", json={"username": "Rotator", "password": "hijacked-pass1"}).status_code == 401
+
+def _user(db, name):
+    return db.query(models.User).filter(models.User.username == name).one()
+
+
+def _replace_with_new_account(client, db, name):
+    """Delete the account and register another that SQLite gives the same id (SPEC-093)."""
+    old = _user(db, name)
+    old_id = old.id
+    accounts.delete_account(db, old, PASSWORD)
+    _account(client, "Innocent")
+    innocent = _user(db, "Innocent")
+    assert innocent.id == old_id, "SQLite reused the freed highest id"
+    return innocent
+
+
+def test_a_binding_confirmed_after_the_account_was_replaced_writes_nothing(client, db, outbox, monkeypatch):
+    """TENG-22: deleting the account between spending the code and binding cannot bind a new account."""
+    headers = _account(client, "Binder")
+    assert client.post("/api/auth/email/request", headers=headers,
+                       json={"email": "binder@example.com"}).status_code == 200
+    user = _user(db, "Binder")
+    code = outbox.code()
+    real_redeem = email_codes._redeem
+
+    def redeem_then_replace(*args, **kwargs):
+        address = real_redeem(*args, **kwargs)
+        _replace_with_new_account(client, db, "Binder")
+        return address
+
+    monkeypatch.setattr(email_codes, "_redeem", redeem_then_replace)
+    with pytest.raises(Conflict):
+        email_codes.confirm_email_binding(db, user, code, secret_key=app.state.settings.secret_key)
+    db.expire_all()
+    assert _user(db, "Innocent").email is None, "the new account keeps its own (empty) email"
+
+
+@pytest.mark.parametrize("action", ["request", "confirm", "remove"])
+def test_email_writes_refuse_a_session_revoked_by_sign_out_everywhere(client, db, outbox, action):
+    """TENG-22: a write checked against a stale token_version leaves the account untouched."""
+    headers = _account(client, "Stale")
+    assert _bind(client, outbox, headers, "stale@example.com").status_code == 200
+    assert client.post("/api/auth/email/request", headers=headers,
+                       json={"email": "next@example.com"}).status_code == 200
+    code = outbox.code()
+    user = _user(db, "Stale")
+    db.expunge(user)  # the request's snapshot of the account, taken before the sign-out
+    db.query(models.User).filter(models.User.id == user.id).update(
+        {models.User.token_version: models.User.token_version + 1})
+    db.commit()
+    secret_key = app.state.settings.secret_key
+    with pytest.raises(Conflict):
+        if action == "request":
+            email_codes.request_email_binding(db, user, "third@example.com", send=outbox, secret_key=secret_key)
+        elif action == "confirm":
+            email_codes.confirm_email_binding(db, user, code, secret_key=secret_key)
+        else:
+            email_codes.remove_email(db, user)
+    assert _user(db, "Stale").email == "stale@example.com"
+
+
+@pytest.mark.parametrize("reuse", [False, True])
+@pytest.mark.parametrize("action", ["request", "remove"])
+def test_email_writes_for_a_deleted_account_never_touch_the_account_reusing_its_id(client, db, outbox, action, reuse):
+    """TENG-22: no 500 from a dangling foreign key, and no code or email change for a new account."""
+    headers = _account(client, "Gone")
+    assert _bind(client, outbox, headers, "gone@example.com").status_code == 200
+    user = _user(db, "Gone")
+    db.expunge(user)  # the request's snapshot of the account, taken before the deletion
+    accounts.delete_account(db, _user(db, "Gone"), PASSWORD)
+    if reuse:
+        innocent = _account(client, "Innocent")
+        assert _user(db, "Innocent").id == user.id, "SQLite reused the freed highest id"
+        assert _bind(client, outbox, innocent, "innocent@example.com").status_code == 200
+    sent = len(outbox.messages)
+    with pytest.raises(Conflict):
+        if action == "request":
+            email_codes.request_email_binding(db, user, "evil@example.com", send=outbox,
+                                              secret_key=app.state.settings.secret_key)
+        else:
+            email_codes.remove_email(db, user)
+    assert len(outbox.messages) == sent, "no code is mailed"
+    if reuse:
+        assert _user(db, "Innocent").email == "innocent@example.com"
+    assert db.query(models.EmailCode).count() == 0

@@ -18,7 +18,12 @@ from sqlalchemy.orm import Session
 from backend import models
 from backend.clock import zone_for, zone_label
 from backend.credentials import get_password_hash
-from backend.services.accounts import MIN_PASSWORD_LENGTH, find_user, username_key
+from backend.services.accounts import (
+    CREDENTIALS_CHANGED,
+    MIN_PASSWORD_LENGTH,
+    find_user,
+    username_key,
+)
 from backend.services.errors import Conflict, Invalid
 from backend.services.transactions import write_transaction
 
@@ -123,35 +128,62 @@ def _email_owner(db: Session, email: str) -> models.User | None:
     return db.query(models.User).filter(func.lower(models.User.email) == email).first()
 
 
+def _same_account(user: models.User) -> tuple:
+    """Filters naming exactly the signed-in account as it was verified (SPEC-093, TENG-22).
+
+    SQLite reuses the highest user id, so the id alone may already name a newer account once
+    the verified one was deleted; a sign-out everywhere or password change also revokes the
+    session that asked for the write.
+    """
+    return (models.User.id == user.id, models.User.backup_id == user.backup_id,
+            models.User.token_version == user.token_version)
+
+
+def _require_account(db: Session, account: tuple) -> None:
+    if db.query(models.User.id).filter(*account).first() is None:
+        raise Conflict(CREDENTIALS_CHANGED)
+
+
 def request_email_binding(db: Session, user: models.User, email: str, *, send: Send, secret_key: str) -> dict:
-    address = normalize_email(email)
-    owner = _email_owner(db, address)
-    if owner is not None and owner.id != user.id:
-        raise Conflict(EMAIL_TAKEN)
-    code = _issue(db, user.id, VERIFY_EMAIL, address, secret_key)
+    address, user_id, account = normalize_email(email), user.id, _same_account(user)
+    with write_transaction(db):
+        _require_account(db, account)
+        owner = _email_owner(db, address)
+        if owner is not None and owner.id != user_id:
+            raise Conflict(EMAIL_TAKEN)
+        code = _issue(db, user_id, VERIFY_EMAIL, address, secret_key)
     _send(send, address, VERIFY_EMAIL, code)
     return {"ok": True}
 
 
 def confirm_email_binding(db: Session, user: models.User, code: str, *, secret_key: str) -> dict:
-    address, user_id = _redeem(db, user.id, VERIFY_EMAIL, code, secret_key), user.id
+    # Snapshot before the code is spent: that commit releases the writer, and the account may
+    # be deleted and its id reused before the second transaction below starts.
+    user_id, account = user.id, _same_account(user)
+    address = _redeem(db, user_id, VERIFY_EMAIL, code, secret_key)
     with write_transaction(db):
         owner = _email_owner(db, address)
         if owner is not None and owner.id != user_id:
             raise Conflict(EMAIL_TAKEN)
-        db.query(models.User).filter(models.User.id == user_id).update(
+        changed = db.query(models.User).filter(*account).update(
             {models.User.email: address}, synchronize_session=False)
-        # Every pending code went to the old address (or was already spent), so none may outlive it.
-        db.execute(delete(models.EmailCode).where(models.EmailCode.user_id == user_id))
+        if changed:
+            # Every pending code went to the old address (or was already spent), so none may outlive it.
+            db.execute(delete(models.EmailCode).where(models.EmailCode.user_id == user_id))
+    if not changed:
+        raise Conflict(CREDENTIALS_CHANGED)
     return {"email": address}
 
 
 def remove_email(db: Session, user: models.User) -> dict:
-    user_id = user.id
+    user_id, account = user.id, _same_account(user)
     with write_transaction(db):
-        db.query(models.User).filter(models.User.id == user_id).update(
+        changed = db.query(models.User).filter(*account).update(
             {models.User.email: None}, synchronize_session=False)
-        db.execute(delete(models.EmailCode).where(models.EmailCode.user_id == user_id))
+        if changed:
+            db.execute(delete(models.EmailCode).where(models.EmailCode.user_id == user_id))
+    if not changed:
+        raise Conflict(CREDENTIALS_CHANGED)
     return {"email": None}
 
 
