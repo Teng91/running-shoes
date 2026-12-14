@@ -2,6 +2,9 @@
 
 ## [Unreleased]
 
+### Security
+- **更改密碼與管理員重設臨時密碼時作廢該帳號所有待用的 email 驗證碼**（#202、TENG-23）：`accounts.change_password()` 與 `admin_reset_password()` 在同一交易遞增 `token_version` 後，比照 email 驗證碼重設密碼刪除該帳號全部 `email_codes`；改密碼前 10 分鐘內寄出的重設密碼驗證碼不能再覆寫新密碼或管理員給的臨時密碼。
+
 ### Changed
 - **移除零呼叫的 `email_codes.reset_password()` 薄包裝**（#197、TENG-20）：TENG-18 後重設密碼路由改用 `redeem_password_reset()`，舊包裝已無呼叫端也無測試覆蓋，直接刪除；行為不變。
 
