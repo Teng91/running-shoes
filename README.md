@@ -864,7 +864,7 @@ OpenRouter 的 `tools` 參數。
 後端會再次驗證請求模型必須位於目前的免費工具模型清單，前端傳入任意模型 ID
 不會直接使用伺服器的 OpenRouter API Key 呼叫。Agent API 同時限制單則訊息長度、
 history 筆數與整段對話總字數，並套用每帳號、每 IP 與全站請求上限。公開驗證端點、註冊帳號總數、
-每人跑鞋筆數、跑步紀錄筆數，以及模型列表的每帳號冷卻與全站刷新頻率，也都有可透過環境變數調整的防濫用限制。驗證與 AI 請求的限流同時使用程序內滑動視窗和 SQLite 共享計數，因此多個伺服器 worker 會共用上限。LLM 請求另有連線與整體逾時，外部服務卡住時不會無限等待。
+每人跑鞋筆數、跑步紀錄筆數，以及模型列表的每帳號冷卻與全站刷新頻率，也都有可透過環境變數調整的防濫用限制。驗證與 AI 請求的限流使用存在 SQLite 的共享固定視窗，因此多個伺服器 worker 會共用上限；全站 `/api/` 每位址請求上限則另用程序內固定視窗，避免洪水請求每次都寫入資料庫。LLM 請求另有連線與整體逾時，外部服務卡住時不會無限等待。
 
 ## AI 教練：月度報告
 
@@ -1421,7 +1421,7 @@ venv/bin/python -m backend.run
 
 ## API 一覽
 
-除了 `/health/live`、`/health/ready`、`GET /api/auth/registration`、登入、註冊與忘記密碼（`/api/auth/password-reset/*`），所有端點都需要 `Authorization: Bearer <token>`，而且只讀寫目前帳號的資料。
+除了 `/health/live`、`/health/ready`、`GET /api/auth/registration`、登入、註冊、忘記密碼（`/api/auth/password-reset/*`）與改密碼（`POST /api/auth/change-password`，以請求中的帳號與舊密碼驗證身分），所有端點都需要 `Authorization: Bearer <token>`，而且只讀寫目前帳號的資料。
 本機（`ENVIRONMENT=development`）啟動後可以開啟 `http://localhost:8000/docs` 查看 Swagger 文件；正式環境關閉 `/docs` 與 `/redoc`，只保留 `/openapi.json` 給部署檢查使用（SPEC-071）。`docs-check` 會確認下表列出 `unit_tests/api_contract.json` 的每一個端點（SPEC-058）。
 
 | 分類 | API | 用途 |
