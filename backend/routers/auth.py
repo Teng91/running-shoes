@@ -109,7 +109,8 @@ def change_password(request: Request, payload: schemas.UserChangePassword, backg
         if error.status_code == 401:
             record_login_failure(request, account)
         raise
-    notify_password_changed(request, background, db, payload.username, email_codes.CHANGED_BY_USER)
+    changed = accounts.find_user(db, payload.username)
+    notify_password_changed(request, background, db, changed.id if changed else None, email_codes.CHANGED_BY_USER)
     return result
 
 MAIL_OFF = "Email is not configured"
@@ -173,7 +174,7 @@ def confirm_password_reset(request: Request, payload: schemas.PasswordResetConfi
     enforce_auth_rate_limit(request)
     enforce_code_attempt_limit(request, email_codes.RESET_PASSWORD, email_codes.attempt_key(db, payload.identifier))
     with service_errors():
-        result = email_codes.reset_password(db, payload.identifier, payload.code, payload.new_password,
-                                            secret_key=request.app.state.settings.secret_key)
-    notify_password_changed(request, background, db, payload.identifier, email_codes.CHANGED_BY_EMAIL_CODE)
-    return result
+        user_id = email_codes.redeem_password_reset(db, payload.identifier, payload.code, payload.new_password,
+                                                    secret_key=request.app.state.settings.secret_key)
+    notify_password_changed(request, background, db, user_id, email_codes.CHANGED_BY_EMAIL_CODE)
+    return {"ok": True}

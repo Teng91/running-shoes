@@ -273,6 +273,54 @@ def test_every_password_change_notifies_the_bound_email(client, db, outbox, monk
     assert len(_notices(outbox)) == 3
 
 
+def test_notice_goes_to_the_changed_account_when_its_name_looks_like_another_email(client, db, outbox, monkeypatch):
+    """TENG-18: a username containing "@" is still that account, never the owner of a same-looking email."""
+    victim = _account(client, "bob@example.com")
+    _bind(client, outbox, victim, "a-real@example.org")
+    bystander = _account(client, "bob")
+    _bind(client, outbox, bystander, "bob@example.com")
+
+    assert client.post("/api/auth/change-password", json={
+        "username": "bob@example.com", "old_password": PASSWORD, "new_password": "second-pass"}).status_code == 200
+    to, _subject, body = _notices(outbox)[-1]
+    assert to == "a-real@example.org" and "「bob@example.com」" in body
+
+    db.add(models.User(username="Boss", hashed_password=get_password_hash(PASSWORD)))
+    db.commit()
+    monkeypatch.setattr(app.state, "settings", replace(app.state.settings, admin_usernames=frozenset({"boss"})))
+    boss = {"Authorization": "Bearer " + client.post("/api/auth/login", json={"username": "Boss", "password": PASSWORD}).json()["access_token"]}
+    assert client.post("/api/admin/reset-password", headers=boss, json={"username": "bob@example.com"}).status_code == 200
+    to, _subject, body = _notices(outbox)[-1]
+    assert to == "a-real@example.org" and "管理員產生臨時密碼" in body
+    assert all(message[0] != "bob@example.com" for message in _notices(outbox))
+
+    # The bound email still wins for reset codes: "bob@example.com" names Bob's address.
+    client.post("/api/auth/password-reset/request", json={"identifier": "bob@example.com"})
+    assert outbox.messages[-1][0] == "bob@example.com"
+    client.post("/api/auth/password-reset/confirm",
+                json={"identifier": "bob@example.com", "code": outbox.code(), "new_password": "third-pass1"})
+    to, _subject, body = _notices(outbox)[-1]
+    assert to == "bob@example.com" and "「bob」" in body and "email 驗證碼重設" in body
+
+
+def test_username_with_at_that_is_no_bound_email_can_reset_and_is_notified(client, db, outbox):
+    """TENG-18: "runner@taipei" is not a valid email, so it must resolve as a username."""
+    headers = _account(client, "runner@taipei")
+    _bind(client, outbox, headers, "runner@example.org")
+
+    assert client.post("/api/auth/change-password", json={
+        "username": "runner@taipei", "old_password": PASSWORD, "new_password": "second-pass"}).status_code == 200
+    assert _notices(outbox)[-1][0] == "runner@example.org"
+
+    client.post("/api/auth/password-reset/request", json={"identifier": "Runner@Taipei"})
+    assert outbox.messages[-1][0] == "runner@example.org" and "重設密碼" in outbox.messages[-1][2]
+    assert client.post("/api/auth/password-reset/confirm", json={
+        "identifier": "runner@taipei", "code": outbox.code(), "new_password": "third-pass1"}).json() == {"ok": True}
+    assert _notices(outbox)[-1][0] == "runner@example.org"
+    assert client.post("/api/auth/login", json={"username": "runner@taipei", "password": "third-pass1"}).status_code == 200
+    assert email_codes.attempt_key(db, "runner@taipei").startswith("user:")
+
+
 def test_no_notice_without_an_email_and_mail_failures_do_not_block_the_change(client, outbox):
     _account(client, "Quiet")
     assert client.post("/api/auth/change-password", json={

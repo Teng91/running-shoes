@@ -3,6 +3,7 @@
 ## [Unreleased]
 
 ### Security
+- **密碼變更通知只寄給密碼實際被更改的帳號，帳號名稱含 `@` 也能用帳號名稱重設密碼**（#188、TENG-18）：帳號名稱允許含 `@`，但 `email_codes._account()` 遇到 `@` 只查綁定 email；帳號 `bob@example.com` 更改密碼或被管理員重設時，通知信會寄給綁定 `bob@example.com` 的另一個帳號，本人收不到。`notify_password_changed` 改收被更改帳號的 ID（更改密碼與管理員重設以帳號名稱 `find_user` 找到，email 驗證碼重設由新的 `redeem_password_reset` 回傳），不再以識別字反查；`_account()` 找不到綁定 email 時回退查帳號名稱，`runner@taipei` 這類帳號可申請重設密碼。
 - **更換綁定 email 後舊信箱的重設密碼驗證碼立即失效，重設時也核對驗證碼寄送的信箱**（#186、TENG-16）：`confirm_email_binding` 改為比照 `remove_email` 刪除該帳號全部驗證碼，舊信箱外洩後改綁新信箱，舊信箱 10 分鐘內收到的重設密碼驗證碼不能再接管帳號；`reset_password` 只在帳號仍綁定驗證碼當初寄出的信箱、且帳號未被刪除重建（`backup_id` 相同）時才寫入新密碼，bcrypt 計算期間信箱被移除或改綁時回「Incorrect or expired code」且不覆寫密碼。
 
 ### Fixed

@@ -156,12 +156,19 @@ def remove_email(db: Session, user: models.User) -> dict:
 
 
 def _account(db: Session, identifier: str) -> models.User | None:
+    """The account an identifier names: its bound email first, then its username.
+
+    Usernames may contain "@" (`bob@example.com`, `runner@taipei`), so an identifier that
+    is not some account's bound email still falls back to the username lookup.
+    """
     value = identifier.strip()
     if "@" in value:
         try:
-            return _email_owner(db, normalize_email(value))
+            owner = _email_owner(db, normalize_email(value))
         except Invalid:
-            return None
+            owner = None
+        if owner is not None:
+            return owner
     return find_user(db, value)
 
 
@@ -190,6 +197,12 @@ def request_password_reset(db: Session, identifier: str, *, send: Send, secret_k
 
 
 def reset_password(db: Session, identifier: str, code: str, new_password: str, *, secret_key: str) -> dict:
+    redeem_password_reset(db, identifier, code, new_password, secret_key=secret_key)
+    return {"ok": True}
+
+
+def redeem_password_reset(db: Session, identifier: str, code: str, new_password: str, *, secret_key: str) -> int:
+    """Reset the password with an emailed code; returns the id of the account that changed."""
     if len(new_password) < MIN_PASSWORD_LENGTH:
         raise Invalid(f"Password must be at least {MIN_PASSWORD_LENGTH} characters")
     user = _account(db, identifier)
@@ -212,15 +225,17 @@ def reset_password(db: Session, identifier: str, code: str, new_password: str, *
             db.execute(delete(models.EmailCode).where(models.EmailCode.user_id == user_id))
     if not changed:
         raise Invalid(BAD_CODE)
-    return {"ok": True}
+    return user_id
 
 
-def notify_password_changed(db: Session, identifier: str, how: str, *, send: Send, when: datetime) -> bool:
+def notify_password_changed(db: Session, user_id: int, how: str, *, send: Send, when: datetime) -> bool:
     """Tell the bound email that the password changed (SPEC-083); no email, no notice.
 
-    `when` is the instant of the change; the message shows it on the account's clock (SPEC-147).
+    `user_id` is the account whose password changed, never an identifier to resolve again:
+    a username may look like another account's email. `when` is the instant of the change;
+    the message shows it on the account's clock (SPEC-147).
     """
-    user = _account(db, identifier)
+    user = db.get(models.User, user_id)
     if user is None or not user.email:
         return False
     zone = zone_for(user)
