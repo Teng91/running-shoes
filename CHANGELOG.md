@@ -2,13 +2,15 @@
 
 ## [Unreleased]
 
+## [5.7.3] - 2026-12-14
+
 ### Security
-- **密碼變更通知只寄給密碼實際被更改的帳號，帳號名稱含 `@` 也能用帳號名稱重設密碼**（#188、TENG-18）：帳號名稱允許含 `@`，但 `email_codes._account()` 遇到 `@` 只查綁定 email；帳號 `bob@example.com` 更改密碼或被管理員重設時，通知信會寄給綁定 `bob@example.com` 的另一個帳號，本人收不到。`notify_password_changed` 改收被更改帳號的 ID（更改密碼與管理員重設以帳號名稱 `find_user` 找到，email 驗證碼重設由新的 `redeem_password_reset` 回傳），不再以識別字反查；`_account()` 找不到綁定 email 時回退查帳號名稱，`runner@taipei` 這類帳號可申請重設密碼。
-- **更換綁定 email 後舊信箱的重設密碼驗證碼立即失效，重設時也核對驗證碼寄送的信箱**（#186、TENG-16）：`confirm_email_binding` 改為比照 `remove_email` 刪除該帳號全部驗證碼，舊信箱外洩後改綁新信箱，舊信箱 10 分鐘內收到的重設密碼驗證碼不能再接管帳號；`reset_password` 只在帳號仍綁定驗證碼當初寄出的信箱、且帳號未被刪除重建（`backup_id` 相同）時才寫入新密碼，bcrypt 計算期間信箱被移除或改綁時回「Incorrect or expired code」且不覆寫密碼。
+- **密碼變更通知只寄給密碼實際被更改的帳號，帳號名稱含 `@` 也能用帳號名稱重設密碼**（PR #193、#188、TENG-18）：帳號名稱允許含 `@`，但 `email_codes._account()` 遇到 `@` 只查綁定 email；帳號 `bob@example.com` 更改密碼或被管理員重設時，通知信會寄給綁定 `bob@example.com` 的另一個帳號，本人收不到。`notify_password_changed` 改收被更改帳號的 ID（更改密碼與管理員重設以帳號名稱 `find_user` 找到，email 驗證碼重設由新的 `redeem_password_reset` 回傳），不再以識別字反查；`_account()` 找不到綁定 email 時回退查帳號名稱，`runner@taipei` 這類帳號可申請重設密碼。
+- **更換綁定 email 後舊信箱的重設密碼驗證碼立即失效，重設時也核對驗證碼寄送的信箱**（PR #191、#186、TENG-16）：`confirm_email_binding` 改為比照 `remove_email` 刪除該帳號全部驗證碼，舊信箱外洩後改綁新信箱，舊信箱 10 分鐘內收到的重設密碼驗證碼不能再接管帳號；`reset_password` 只在帳號仍綁定驗證碼當初寄出的信箱、且帳號未被刪除重建（`backup_id` 相同）時才寫入新密碼，bcrypt 計算期間信箱被移除或改綁時回「Incorrect or expired code」且不覆寫密碼。
 
 ### Fixed
-- **刪除帳號與管理員重設密碼不再誤刪／誤改重用同 ID 的帳號**（TENG-17、#187）：`accounts.delete_account()` 在無鎖執行 bcrypt 驗證前記下 `backup_id`、密碼雜湊與 `token_version`，進入寫入交易後先確認同一列仍存在且未變更才刪除，否則回 `409`（含期間已被 `change-password`／`logout-all` 撤銷的 session）；`accounts.admin_reset_password()` 的更新條件加上 `backup_id` 並檢查更新列數，帳號已刪除或 ID 被新帳號重用時回 `404`，不改動新帳號。
-- **含連字號或空白的 20 碼自訂邀請碼可以註冊**（TENG-19、#189）：SPEC-076 讓管理員建立邀請碼時可輸入最多 24 字元（20 碼英數加連字號／空白），註冊時的 `invite_code` 與前端兩個邀請碼欄位卻仍限 20 字元，`ABCD-EFGH-IJKL-MNOP-QRST` 這類格式會被 422 擋下。現在兩端共用 `INVITE_CODE_INPUT_MAX_LENGTH = 24`，前端欄位同步改為 `maxlength="24"`。
+- **刪除帳號與管理員重設密碼不再誤刪／誤改重用同 ID 的帳號**（PR #192、#187、TENG-17）：`accounts.delete_account()` 在無鎖執行 bcrypt 驗證前記下 `backup_id`、密碼雜湊與 `token_version`，進入寫入交易後先確認同一列仍存在且未變更才刪除，否則回 `409`（含期間已被 `change-password`／`logout-all` 撤銷的 session）；`accounts.admin_reset_password()` 的更新條件加上 `backup_id` 並檢查更新列數，帳號已刪除或 ID 被新帳號重用時回 `404`，不改動新帳號。
+- **含連字號或空白的 20 碼自訂邀請碼可以註冊**（PR #190、#189、TENG-19）：SPEC-076 讓管理員建立邀請碼時可輸入最多 24 字元（20 碼英數加連字號／空白），註冊時的 `invite_code` 與前端兩個邀請碼欄位卻仍限 20 字元，`ABCD-EFGH-IJKL-MNOP-QRST` 這類格式會被 422 擋下。現在兩端共用 `INVITE_CODE_INPUT_MAX_LENGTH = 24`，前端欄位同步改為 `maxlength="24"`。Asset 5.7.3／shell v168，schema 16 不變。
 
 ## [5.7.2] - 2026-12-14
 
