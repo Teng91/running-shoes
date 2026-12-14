@@ -2,6 +2,9 @@
 
 ## [Unreleased]
 
+### Changed
+- **移除零呼叫的 `email_codes.reset_password()` 薄包裝**（#197、TENG-20）：TENG-18 後重設密碼路由改用 `redeem_password_reset()`，舊包裝已無呼叫端也無測試覆蓋，直接刪除；行為不變。
+
 ## [5.7.4] - 2026-12-14
 
 ### Fixed
