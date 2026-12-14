@@ -23,6 +23,7 @@ MIN_PASSWORD_LENGTH = 8
 REGISTRATION_CLOSED = "Registration is closed"
 USERNAME_TAKEN = "Username already registered"
 ADMIN_CANNOT_DELETE = "Admin accounts cannot be deleted"
+INCORRECT_PASSWORD = "Incorrect password"
 CREDENTIALS_CHANGED = "密碼已被更新，請重新登入後再試"
 
 
@@ -239,7 +240,7 @@ def delete_account(db: Session, user: models.User, password: str, *, is_admin: b
     previous_hash, previous_version = user.hashed_password, user.token_version
     if not verify_password(password, previous_hash):
         # 400, not 401: a mistyped password must not look like an expired session and sign out.
-        raise Invalid("Incorrect password")
+        raise Invalid(INCORRECT_PASSWORD)
     try:
         with write_transaction(db, user_id, reason="account.delete"):
             _require_unchanged_account(db, user_id, backup_id, previous_hash, previous_version)

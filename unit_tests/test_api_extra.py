@@ -412,6 +412,41 @@ def test_repeated_password_failures_lock_only_that_account(client, db, monkeypat
     assert other.status_code == 200
 
 
+def test_wrong_delete_account_passwords_share_the_login_lockout(client, db, monkeypatch):
+    """TENG-24: a stolen token must not become an unlimited password-guessing channel."""
+    monkeypatch.setattr(rate_limits, "LOGIN_FAILURE_LIMIT", 2)
+    db.add(models.User(username="victim", hashed_password=get_password_hash("correct-horse")))
+    db.commit()
+    token = client.post("/api/auth/login", json={"username": "victim", "password": "correct-horse"})
+    headers = {"Authorization": f"Bearer {token.json()['access_token']}"}
+    wrong = [client.post("/api/auth/delete-account", headers=headers, json={"password": "wrong-pass"})
+             for _ in range(3)]
+    assert [r.status_code for r in wrong] == [400, 400, 429]
+    assert wrong[0].json()["detail"] == "Incorrect password"
+    assert client.post("/api/auth/delete-account", headers=headers,
+                       json={"password": "correct-horse"}).status_code == 429
+    assert client.post("/api/auth/login", json={"username": "VICTIM", "password": "correct-horse"}).status_code == 429
+    db.expire_all()
+    assert db.query(models.User).filter_by(username="victim").one()
+    assert client.get("/api/auth/me", headers=headers).status_code == 200, "a wrong password does not sign out"
+
+
+def test_refused_admin_deletions_never_count_as_password_failures(client, db, monkeypatch):
+    """TENG-24: ADMIN_CANNOT_DELETE is refused before the password and is not a failed guess."""
+    monkeypatch.setattr(rate_limits, "LOGIN_FAILURE_LIMIT", 2)
+    _limits(monkeypatch, admin_usernames=frozenset({"boss"}))
+    db.add(models.User(username="boss", hashed_password=get_password_hash("correct-horse")))
+    db.commit()
+    token = client.post("/api/auth/login", json={"username": "boss", "password": "correct-horse"})
+    headers = {"Authorization": f"Bearer {token.json()['access_token']}"}
+    refused = [client.post("/api/auth/delete-account", headers=headers, json={"password": "wrong-pass"})
+               for _ in range(3)]
+    assert {r.status_code for r in refused} == {400}
+    assert {r.json()["detail"] for r in refused} == {"Admin accounts cannot be deleted"}
+    assert _bucket(db, "auth-failure-account", "boss") is None
+    assert client.post("/api/auth/login", json={"username": "boss", "password": "correct-horse"}).status_code == 200
+
+
 def test_failed_logins_lock_one_address_before_the_whole_account(client, db, monkeypatch):
     """SPEC-047: one address cannot lock the owner out; only many addresses lock the account."""
     monkeypatch.setattr(rate_limits, "LOGIN_FAILURE_LIMIT", 2)

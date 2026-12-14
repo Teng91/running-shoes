@@ -88,11 +88,23 @@ def logout_everywhere(current_user: models.User = Depends(get_current_user), db:
 @router.post("/delete-account")
 def delete_account(request: Request, payload: schemas.AccountDelete,
                    current_user: models.User = Depends(get_current_user), db: Session = Depends(get_db)):
-    """Permanently delete the signed-in account after re-entering its password (SPEC-075)."""
+    """Permanently delete the signed-in account after re-entering its password (SPEC-075).
+
+    The password check shares the login lockout, so a stolen token is no unlimited
+    guessing channel; an admin's refusal never reaches the password and is not counted.
+    """
     enforce_auth_rate_limit(request)
-    with service_errors():
-        return accounts.delete_account(db, current_user, payload.password,
-                                       is_admin=request.app.state.settings.is_admin(current_user.username))
+    is_admin = request.app.state.settings.is_admin(current_user.username)
+    account = accounts.username_key(current_user.username)
+    if not is_admin:
+        reject_locked_account(request, account)
+    try:
+        with service_errors():
+            return accounts.delete_account(db, current_user, payload.password, is_admin=is_admin)
+    except HTTPException as error:
+        if error.detail == accounts.INCORRECT_PASSWORD:
+            record_login_failure(request, account)
+        raise
 
 
 @router.post("/change-password")
