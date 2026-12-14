@@ -195,6 +195,8 @@ function renderValueChart({ labels, colors, textColor, mainTextColor }) {
   // backend forecast (the analysis window's 實際月均), not the planned monthly km.
   const recentMonthlyKm = coreData.shoes.map(s => Number(s.actual_monthly_km_90_days) || 0);
   const totalRecentKm = recentMonthlyKm.reduce((sum, km) => sum + km, 0);
+  // SPEC-168: a pair worn for under two weeks is averaged over 14 days, not its days worn.
+  const estimated = coreData.shoes.map(s => s.forecast_source === 'first_14_days');
   appCharts.drawChart('value', 'chart-value', {
     type: 'doughnut',
     data: {
@@ -210,7 +212,7 @@ function renderValueChart({ labels, colors, textColor, mainTextColor }) {
       cutout: '60%',
       plugins: {
         legend: { display: false },
-        tooltip: { callbacks: { label: ctx => `近 90 天月均 ${shareKm(ctx.raw)} km` } }
+        tooltip: { callbacks: { label: ctx => `近 90 天月均 ${shareKm(ctx.raw)} km${estimated[ctx.dataIndex] ? '（未滿兩週，以 14 天估算）' : ''}` } }
       }
     },
     plugins: [shoeShareLabels, {

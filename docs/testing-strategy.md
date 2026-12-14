@@ -318,6 +318,10 @@ SPEC-032：合成資料驗證歷史筆數上限（v4.7.3 起 10,000／10,001）�
 
 [規格與具名案例](specs/161-frontend-state-resets.md) 以 `vm` 執行各功能實際的 `registerFeatureReset` 敘述：登出後個人最佳、比賽卡片、課表、熱力圖、年度回顧與各圖說明清空，進行中的載入作廢；帳號設定的 email、驗證碼與六個狀態文字清空，「移除 email」隱藏；匯出對話框關閉、錯誤清除。跨午夜後先點擊或打開表單，下一次 focus 仍作廢依今天計算的資源並重畫一次。
 
+## SPEC-168 AI 助理與月均佔比圓餅圖標明新鞋月均以 14 天估算
+
+[規格與具名案例](specs/168-new-shoe-rate-ai-and-share.md) 以暫存資料庫確認昨天第一次跑 5 公里的鞋經 `shoe_usage_analytics` 回傳 `first_14_days` 與 5 ÷ 14 的月均，工具說明提到 `forecast_source`，系統提示逐一說明五個依據並要求「以 14 天估算」；以 `vm` 執行 `renderCharts()` 確認圓餅圖只有 `first_14_days` 的扇形提示加上「（未滿兩週，以 14 天估算）」。
+
 ## SPEC-167 開穿未滿兩週的鞋標明月均以 14 天估算
 
 [規格與具名案例](specs/167-new-shoe-rate-label.md) 以暫存資料庫確認昨天第一次跑 5 公里的鞋回傳 `first_14_days` 與 5 ÷ 14 的月均、開穿滿 14 天的鞋仍是 `recent_90_days`、退役後是 `retired`，單鞋分析與清單一致；以 `vm` 執行 `renderShoeAnalytics()` 確認兩張卡片寫「以 14 天估算」而不是「實際月均」。

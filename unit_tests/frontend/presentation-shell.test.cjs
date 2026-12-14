@@ -115,6 +115,26 @@ test('SPEC-050 the share doughnut shows each active shoe’s 90-day monthly aver
   assert.doesNotMatch(htmlSource, /月跑量佔比/);
 });
 
+test('SPEC-168 the share doughnut says a pair worn under two weeks is estimated over 14 days', () => {
+  const configs = {};
+  const context = vm.createContext({
+    document: { getElementById: id => ({ id }) },
+    shoes: [
+      { id: 1, brand: 'Mizuno', model: 'Rider', actual_monthly_km_90_days: 30, forecast_source: 'recent_90_days' },
+      { id: 2, brand: 'adidas', model: 'EVO SL', actual_monthly_km_90_days: 10.87, forecast_source: 'first_14_days' },
+    ],
+    chartInstances: {}, getThemeColor: (_, fallback) => fallback, shoeColor: () => '#123456',
+    progressColor: () => '#123456', fitChartLabel: label => label, registerFeatureReset() {},
+    Chart: function(canvas, config) { configs[canvas.id] = config; this.destroy = () => {}; },
+  });
+  vm.runInContext(`${['calc', 'fmtDate'].map(extract).join('\n')}\n${fs.readFileSync('frontend/app-shoe-charts.js', 'utf8')}`, context);
+  context.renderShoeTimeline = context.renderDistanceMix = () => {};
+  context.renderCharts();
+  const label = configs['chart-value'].options.plugins.tooltip.callbacks.label;
+  assert.equal(label({ raw: 10.87, dataIndex: 1 }), '近 90 天月均 10.9 km（未滿兩週，以 14 天估算）');
+  assert.equal(label({ raw: 30, dataIndex: 0 }), '近 90 天月均 30 km');
+});
+
 test('run shoe distribution shows monthly percentage, mileage, and wear count', () => {
   const legend = {};
   const context = vm.createContext({
