@@ -4,6 +4,13 @@
 每版的摘要見 [CHANGELOG.md](../CHANGELOG.md)；目前的功能與操作方式以 [README](../README.md) 為準。
 這裡保留當時的文字，後續版本可能已調整其中的行為。
 
+### 新鞋月均標明以 14 天估算、文件檢查與 release-check 重導向修復（SPEC-167、SPEC-168，v5.7.2）
+
+- `backend/forecasting.py`：開穿未滿 14 天的現役鞋 `forecast_source` 回傳 `"first_14_days"`（`ShoeOut` Literal 同步新增），月均與退役日期的計算方式不變；`frontend/app-format.js` 的 `forecastSourceText` 與 `app-run-insights.js` 的單鞋分析改寫「穿著未滿兩週，以 14 天估算」（PR #183、SPEC-167）。
+- `backend/agent.py` 的 `SYSTEM_PROMPT` 逐一說明五個 `forecast_source` 值，`first_14_days` 不可稱為實際月均；`shoe_usage_analytics` 工具說明不再寫「實際退役預測」；`frontend/app-shoe-charts.js` 的「近 90 天月均里程佔比」扇形提示加上「（未滿兩週，以 14 天估算）」（PR #184、SPEC-168）。
+- `scripts/document_contracts.py` 的 `settings_environment_variables()` 改以 AST 掃描 `backend/settings.py` 的 helper 讀取（PR #181、#180、TENG-15）；`scripts/release_check.py` 的 `fetch_public()` 在送出重導向請求前即以 `validate_origin()` 阻擋跨來源重導向（PR #182、#179、TENG-14）。
+- 回滾：無 schema 或資料變更，直接部署 v5.7.1 image 即可；舊前端遇到 `first_14_days` 只少顯示說明文字，日期與數字不變。Asset 5.7.2／shell v167，schema 16、備份 v7 與 API 形狀不變。
+
 ### 資料庫備份災難還原、憑證掃描強化、架構守衛與 Stop Hook 修復（v5.7.1）
 
 - `scripts/database_backup.py`：`restore` 支援覆寫已損毀／為空／缺表的資料庫並保留 `*.pre-restore-*.db`，`create` 改先於 `.tmp-shoes-*.db` 驗證通過再原子就位，`verify` 對異常 `.sha256` 一律回報 `ValueError`（PR #174、#170、TENG-10）。
