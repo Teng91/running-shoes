@@ -178,7 +178,7 @@ def test_password_notice_shows_the_change_on_the_account_clock(db):
     user.email = "notice@example.test"
     db.commit()
     sent = []
-    email_codes.notify_password_changed(db, user.username, email_codes.CHANGED_BY_USER,
+    email_codes.notify_password_changed(db, user.id, email_codes.CHANGED_BY_USER,
                                         send=lambda *message: sent.append(message),
                                         when=datetime(2026, 1, 31, 16, 30, tzinfo=UTC))
     assert "2026-02-01 01:30（Asia/Tokyo，UTC+09:00）" in sent[0][2]

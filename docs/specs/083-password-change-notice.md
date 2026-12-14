@@ -20,7 +20,7 @@
 
 ## Proposed design
 
-- `services/email_codes.notify_password_changed(db, identifier, how, send, when)`：以帳號或 email 找到使用者，有 email 才寄；`how` 為 `changed`／`email_reset`／`admin_reset`。
+- `services/email_codes.notify_password_changed(db, user_id, how, send, when)`：通知密碼實際被更改的那個帳號（route 以更改時同樣的方式找到它：更改密碼與管理員重設用帳號名稱，email 驗證碼重設用 `redeem_password_reset` 回傳的帳號 ID），不再以帳號或 email 重新反查——帳號名稱可以含 `@`，可能與另一個帳號綁定的 email 相同（TENG-18）；有 email 才寄；`how` 為 `changed`／`email_reset`／`admin_reset`。
 - `mailer.deliver_later(mailer, schedule)`：把寄信排在回應之後（BackgroundTasks），寄信失敗只記 log，不影響已完成的密碼變更；忘記密碼的驗證碼也改用它。
 - `routers/auth.change_password`、`confirm_password_reset` 與 `routers/admin.reset_password` 在服務成功後呼叫 `routers/auth.notify_password_changed`；沒有設定 SMTP 時不寄。
 

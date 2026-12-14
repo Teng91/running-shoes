@@ -61,5 +61,6 @@ def reset_password(request: Request, payload: schemas.AdminPasswordReset, backgr
     enforce_auth_rate_limit(request)
     with service_errors():
         result = accounts.admin_reset_password(db, payload.username)
-    notify_password_changed(request, background, db, payload.username, email_codes.CHANGED_BY_ADMIN)
+    changed = accounts.find_user(db, result["username"])
+    notify_password_changed(request, background, db, changed.id if changed else None, email_codes.CHANGED_BY_ADMIN)
     return result
