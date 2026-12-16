@@ -92,16 +92,35 @@ def requires_web_search(user_message: str) -> bool:
     return has_model_like_token and normalized.rstrip("？?!！。 ").endswith("呢")
 
 
+# Keeps both planned queries far below search_tool.MAX_QUERY_CHARS (TENG-27).
+MAX_SEARCH_SUBJECT_CHARS = 120
+_CLAUSE_BREAK = re.compile(r"[。！？!?\n；;，,]+")
+_SUBJECT_PHRASES = (
+    "幫我查", "查一下", "查", "適合我嗎", "適不適合我", "適合我", "是一雙怎樣的鞋",
+    "是一雙怎麼樣的鞋", "怎樣的鞋", "怎麼樣的鞋", "值得買嗎", "值得入手嗎", "好穿嗎",
+    "最新評價", "市價",
+)
+
+
 def search_subject(user_message: str) -> str:
-    subject = user_message.strip()
-    for phrase in (
-        "幫我查", "查一下", "查", "適合我嗎", "適不適合我", "適合我", "是一雙怎樣的鞋",
-        "是一雙怎麼樣的鞋", "怎樣的鞋", "怎麼樣的鞋", "值得買嗎", "值得入手嗎", "好穿嗎",
-        "最新評價", "市價",
-    ):
+    subject = _clean_subject(user_message) or user_message.strip()
+    if len(subject) <= MAX_SEARCH_SUBJECT_CHARS:
+        return subject
+    # A long background usually ends with the actual question: search for the last clause
+    # that still names something once the question words are removed.
+    for clause in reversed(_CLAUSE_BREAK.split(user_message)):
+        if cleaned := _clean_subject(clause):
+            subject = cleaned
+            break
+    return subject[-MAX_SEARCH_SUBJECT_CHARS:].strip()
+
+
+def _clean_subject(text: str) -> str:
+    subject = text.strip()
+    for phrase in _SUBJECT_PHRASES:
         subject = subject.replace(phrase, " ")
     tokens = subject.strip("？?!！。,.，～~ ").split()
-    return " ".join(token for token in tokens if token not in {"的", "與", "和"}) or user_message.strip()
+    return " ".join(token for token in tokens if token not in {"的", "與", "和"})
 
 
 # Personal data tools in the order a plan lists them. A usage-analytics question gets the

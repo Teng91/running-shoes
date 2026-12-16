@@ -315,6 +315,17 @@ def test_parse_bare_json_rejects_unknown_tools_and_non_object_arguments():
     ]
 
 
+def test_parse_bare_json_ignores_non_string_tool_values():
+    text = (
+        '{"tool": {"name": "web_search"}, "arguments": {}} '
+        '{"tool": ["web_search"], "arguments": {}} '
+        '{"tool":"shoe_summary","arguments":{}}'
+    )
+
+    assert db_tools.parse_tool_calls(text) == [{"name": "shoe_summary", "arguments": {}}]
+    assert db_tools.strip_tool_markers(text).startswith('{"tool": {"name"')
+
+
 def test_native_tool_definitions_match_dispatchable_tools():
     names = {
         definition["function"]["name"]

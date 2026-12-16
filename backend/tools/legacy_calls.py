@@ -26,7 +26,8 @@ def _bare_json_calls(text: str, allowed_names: set[str]) -> Iterator[tuple[int, 
         if not isinstance(payload, dict):
             continue
         name = payload.get("tool")
-        if name in allowed_names:
+        # A nested or list "tool" value is unhashable; it is not a call (TENG-27).
+        if isinstance(name, str) and name in allowed_names:
             yield start, end, name, payload.get("arguments", {})
 
 

@@ -144,7 +144,10 @@ def test_personal_fit_stream_executes_complete_plan_before_model(monkeypatch):
     execute = MagicMock(side_effect=["鞋櫃資料", "跑量資料"])
     model = MagicMock(return_value=iter(["完整建議"]))
     monkeypatch.setattr(agent, "run_web_search", search)
-    monkeypatch.setattr(agent, "_execute_tool", execute)
+    real_execute = agent._execute_tool
+    monkeypatch.setattr(agent, "_execute_tool", lambda name, *args: (
+        real_execute(name, *args) if name == "web_search" else execute(name, *args)
+    ))
     monkeypatch.setattr(llm, "call_llm_stream", model)
 
     events = _all_events(agent.run_agent_stream(
@@ -357,7 +360,8 @@ def test_greeting_request_calls_model_without_tools(monkeypatch):
 def test_execute_tool_dispatches_all_argument_shapes(monkeypatch):
     monkeypatch.setattr(agent, "run_web_search", lambda args: f"search:{args['query']}")
     assert agent._execute_tool("web_search", {"query": "跑鞋"}, None, 7) == "search:跑鞋"
-    assert "未知工具" in agent._execute_tool("missing", {}, None, 7)
+    unknown = json.loads(agent._execute_tool("missing", {}, None, 7))
+    assert unknown["ok"] is False and unknown["status"] == "unknown_tool"
     assert "缺少使用者資料庫上下文" in agent._execute_tool(
         "shoe_summary", {}, None, 7
     )
@@ -377,6 +381,9 @@ def test_execute_tool_dispatches_all_argument_shapes(monkeypatch):
     nearing.assert_called_once_with("db", 7, threshold=0.8)
     agent._execute_tool("nearing_end_of_life", {"threshold": 9}, "db", 7)
     assert nearing.call_args.kwargs["threshold"] == 1.0
+    for bad in (True, "nan", float("inf")):
+        agent._execute_tool("nearing_end_of_life", {"threshold": bad}, "db", 7)
+        assert nearing.call_args.kwargs["threshold"] == 0.8
 
     assert agent._execute_tool(
         "compare_shoes", {"shoe_a": "A", "shoe_b": "B"}, "db", 7
@@ -953,3 +960,60 @@ def test_model_thinking_streams_as_its_own_event_and_never_joins_the_answer(monk
     assert all(kwargs["include_reasoning"] is True for _, kwargs in calls)
     second_prompt = json.dumps(calls[1][0], ensure_ascii=False)
     assert "先看鞋況" not in second_prompt and "再整理建議" not in second_prompt
+
+
+def test_unknown_native_tool_reports_failed_tool_done():
+    output = agent._execute_tool("get_weather", {}, None, 7)
+    event = json.loads(agent_protocol.tool_done_event("get_weather", output).removeprefix("data: "))
+
+    assert event["ok"] is False
+    assert event["status"] == "unknown_tool"
+    assert event["message"] == "模型呼叫了不存在的工具"
+
+
+def test_long_message_prefetch_queries_stay_within_search_limit():
+    from backend.tools.search_tool import MAX_QUERY_CHARS
+
+    message = "我平常每週跑五天，" * 60 + "Adidas EVO SL 適合我嗎？"
+    plan = agent_planner.build_query_plan(message)
+
+    assert plan.web_queries == ("Adidas EVO SL 官方 規格", "Adidas EVO SL 評價 價格 台灣")
+    assert all(len(query) <= MAX_QUERY_CHARS for query in plan.web_queries)
+    unbroken = "長" * 700 + " EVO SL 適合我嗎"
+    subject = agent_planner.search_subject(unbroken)
+    assert len(subject) <= agent_planner.MAX_SEARCH_SUBJECT_CHARS
+    assert subject.endswith("EVO SL")
+
+
+def test_prefetch_search_exception_is_isolated(monkeypatch):
+    monkeypatch.setattr(agent, "run_web_search", MagicMock(side_effect=RuntimeError("boom")))
+    monkeypatch.setattr(llm, "call_llm_stream", MagicMock(return_value=iter(["依現有資料回答。"])))
+
+    events = _events(agent.run_agent_stream("查 SuperComp Elite v6 的市價", model="openrouter/free"))
+
+    done = [event for event in events if event["type"] == "tool_done"]
+    assert len(done) == 2 and all(event["ok"] is False for event in done)
+    assert events[-1] == {"type": "done"}
+
+
+def test_blocked_web_search_is_not_counted_as_search_result(monkeypatch):
+    call = {
+        "id": "call_1", "name": "web_search",
+        "arguments": {"query": "EVO SL"}, "arguments_json": '{"query":"EVO SL"}',
+    }
+    responses = iter([
+        _native_response(tool_calls=[call]),
+        _native_response(tool_calls=[{**call, "id": "call_2"}]),
+        _native_response(content=("回答。",)),
+    ])
+    monkeypatch.setattr(llm, "call_llm_stream", lambda *args, **kwargs: next(responses))
+    monkeypatch.setattr(agent, "_execute_tool", MagicMock(
+        return_value='{"tool":"web_search","ok":true,"query":"EVO SL","results":[]}'
+    ))
+
+    events = _all_events(
+        agent.run_agent_stream("推薦跑鞋", model="vendor/free:free", db="db", user_id=7)
+    )
+
+    summary = next(event for event in events if event["type"] == "source_summary")
+    assert summary["web"]["queries"] == ["EVO SL"]

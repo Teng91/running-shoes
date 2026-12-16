@@ -159,7 +159,7 @@ def _prefetch_plan(
     for query in query_plan.web_queries:
         args = {"query": query}
         yield agent_protocol.sse({"type": "tool", "name": "web_search", "args": args})
-        output = run_web_search(args)
+        output = _execute_tool_safely("web_search", args, db, user_id)
         yield agent_protocol.tool_done_event("web_search", output)
         search_calls += 1
         executed_calls.add(("web_search", json.dumps(args, ensure_ascii=False, sort_keys=True)))
@@ -389,7 +389,8 @@ def _run_tool_calls(run: _AgentRun, turn: _Turn) -> Generator[str, None, bool | 
         output, was_blocked = _tool_output(run, name, arguments)
         blocked = blocked or was_blocked
         yield agent_protocol.tool_done_event(name, output)
-        if name == "web_search":
+        # A locally refused search never reached the provider (TENG-27).
+        if name == "web_search" and not was_blocked:
             _note_search_result(run, output)
         if turn.native:
             run.messages.append({"role": "tool", "tool_call_id": call["id"], "name": name, "content": output})
