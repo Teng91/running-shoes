@@ -2,12 +2,14 @@
 
 ## [Unreleased]
 
+## [5.7.6] - 2026-12-16
+
 ### Security
-- **網路搜尋來源拒絕含帳密、無主機名與無效埠號的連結**（#208、TENG-25）：`search_tool._normalize_url()` 原本只檢查 netloc 非空，`https://adidas.com.tw@evil.com/phish` 會原樣成為前端可點擊連結、`https://:443/path` 與 `https://example.com:99999/` 混入來源統計。現在必須有主機名、不得含 userinfo、埠號須在 0–65535，netloc 只以主機與埠號重組。
+- **網路搜尋來源拒絕含帳密、無主機名與無效埠號的連結**（PR #213、#208、TENG-25）：`search_tool._normalize_url()` 原本只檢查 netloc 非空，`https://adidas.com.tw@evil.com/phish` 會原樣成為前端可點擊連結、`https://:443/path` 與 `https://example.com:99999/` 混入來源統計。現在必須有主機名、不得含 userinfo、埠號須在 0–65535，netloc 只以主機與埠號重組。
 
 ### Fixed
-- **月報快照不再洩漏已刪除鞋款名稱，孤立跑步紀錄也不會讓月報產生失敗**（TENG-28、#211）：`report_snapshot._month_run_stats()` 原本未排除已軟刪除鞋款，`runs_per_shoe` 與 `primary_shoe` 會把原品牌型號寫進保存的 `stats_json` 與 LLM 提示詞；找不到對應鞋款的跑步紀錄更會拋 `KeyError` 中斷產生。現在比照總覽儀表板，已刪除或找不到的鞋款一律顯示「鞋款已刪除」，跑量與次數照常計入。
-- **Agent 工具迴圈與搜尋規劃邊界缺陷**（#210、TENG-27）：模型文字中 `"tool"` 為物件或陣列時不再拋 `TypeError` 中斷 SSE 串流；長訊息（>490 字背景）預取搜尋改取最後一個仍有內容的子句並限制 120 字，不再因查詢超過 500 字立即失敗並耗掉搜尋額度，預取搜尋也改經 `_execute_tool_safely` 隔離例外；未註冊的工具名回傳結構化 `unknown_tool` 失敗，`tool_done` 不再誤報成功；本機擋下的重複／超限 `web_search` 不再寫入來源摘要的查詢清單或計入搜尋失敗次數；`nearing_end_of_life` 的 `threshold` 為布林或 NaN／無限大時回退預設 0.8。
+- **月報快照不再洩漏已刪除鞋款名稱，孤立跑步紀錄也不會讓月報產生失敗**（PR #214、#211、TENG-28）：`report_snapshot._month_run_stats()` 原本未排除已軟刪除鞋款，`runs_per_shoe` 與 `primary_shoe` 會把原品牌型號寫進保存的 `stats_json` 與 LLM 提示詞；找不到對應鞋款的跑步紀錄更會拋 `KeyError` 中斷產生。現在比照總覽儀表板，已刪除或找不到的鞋款一律顯示「鞋款已刪除」，跑量與次數照常計入。
+- **Agent 工具迴圈與搜尋規劃邊界缺陷**（PR #215、#210、TENG-27）：模型文字中 `"tool"` 為物件或陣列時不再拋 `TypeError` 中斷 SSE 串流；長訊息（>490 字背景）預取搜尋改取最後一個仍有內容的子句並限制 120 字，不再因查詢超過 500 字立即失敗並耗掉搜尋額度，預取搜尋也改經 `_execute_tool_safely` 隔離例外；未註冊的工具名回傳結構化 `unknown_tool` 失敗，`tool_done` 不再誤報成功；本機擋下的重複／超限 `web_search` 不再寫入來源摘要的查詢清單或計入搜尋失敗次數；`nearing_end_of_life` 的 `threshold` 為布林或 NaN／無限大時回退預設 0.8。Asset 5.7.6／shell v171，schema 16 不變。
 
 ## [5.7.5] - 2026-12-14
 
