@@ -5,6 +5,9 @@
 ### Security
 - **網路搜尋來源拒絕含帳密、無主機名與無效埠號的連結**（#208、TENG-25）：`search_tool._normalize_url()` 原本只檢查 netloc 非空，`https://adidas.com.tw@evil.com/phish` 會原樣成為前端可點擊連結、`https://:443/path` 與 `https://example.com:99999/` 混入來源統計。現在必須有主機名、不得含 userinfo、埠號須在 0–65535，netloc 只以主機與埠號重組。
 
+### Fixed
+- **月報快照不再洩漏已刪除鞋款名稱，孤立跑步紀錄也不會讓月報產生失敗**（TENG-28、#211）：`report_snapshot._month_run_stats()` 原本未排除已軟刪除鞋款，`runs_per_shoe` 與 `primary_shoe` 會把原品牌型號寫進保存的 `stats_json` 與 LLM 提示詞；找不到對應鞋款的跑步紀錄更會拋 `KeyError` 中斷產生。現在比照總覽儀表板，已刪除或找不到的鞋款一律顯示「鞋款已刪除」，跑量與次數照常計入。
+
 ## [5.7.5] - 2026-12-14
 
 ### Security
