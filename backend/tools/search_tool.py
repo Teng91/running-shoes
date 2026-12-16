@@ -115,11 +115,20 @@ def _normalize_url(raw_url: str) -> str | None:
         parsed = urlsplit((raw_url or "").strip())
     except ValueError:
         return None
-    if parsed.scheme.lower() not in {"http", "https"} or not parsed.netloc:
+    if parsed.scheme.lower() not in {"http", "https"} or not parsed.hostname:
         return None
-    return urlunsplit(
-        (parsed.scheme.lower(), parsed.netloc.lower(), parsed.path, parsed.query, "")
-    )
+    # Untrusted results become clickable links: "https://brand.com@evil.com" must not pass.
+    if parsed.username is not None or parsed.password is not None:
+        return None
+    try:
+        port = parsed.port
+    except ValueError:
+        return None
+    host = parsed.hostname
+    if ":" in host:
+        host = f"[{host}]"
+    netloc = host if port is None else f"{host}:{port}"
+    return urlunsplit((parsed.scheme.lower(), netloc, parsed.path, parsed.query, ""))
 
 
 def _domain(url: str) -> str:

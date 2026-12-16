@@ -2,6 +2,9 @@
 
 ## [Unreleased]
 
+### Security
+- **網路搜尋來源拒絕含帳密、無主機名與無效埠號的連結**（#208、TENG-25）：`search_tool._normalize_url()` 原本只檢查 netloc 非空，`https://adidas.com.tw@evil.com/phish` 會原樣成為前端可點擊連結、`https://:443/path` 與 `https://example.com:99999/` 混入來源統計。現在必須有主機名、不得含 userinfo、埠號須在 0–65535，netloc 只以主機與埠號重組。
+
 ## [5.7.5] - 2026-12-14
 
 ### Security

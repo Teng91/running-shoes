@@ -243,3 +243,44 @@ def test_web_search_handles_missing_ddgs_package(monkeypatch):
 ])
 def test_low_priority_sources_match_whole_domain_labels(domain, expected):
     assert search_tool._source_type(domain) == expected
+
+
+@pytest.mark.parametrize("raw_url", [
+    "https://adidas.com.tw@evil.com/phish",
+    "https://user:pass@example.com/shoe",
+    "https://user:pass@/path",
+    "https://:443/path",
+    "https://example.com:99999/foo",
+    "https://example.com:abc/foo",
+    "https://example.com/" + "a" * search_tool.MAX_URL_CHARS,
+])
+def test_normalize_url_rejects_spoofed_hostless_bad_port_and_long_urls(raw_url):
+    assert search_tool._normalize_url(raw_url) is None
+
+
+@pytest.mark.parametrize(("raw_url", "expected"), [
+    ("HTTPS://WWW.Example.COM:8443/Shoe?q=1#frag", "https://www.example.com:8443/Shoe?q=1"),
+    ("http://[2001:DB8::1]:8080/a", "http://[2001:db8::1]:8080/a"),
+    ("https://example.com/shoe", "https://example.com/shoe"),
+])
+def test_normalize_url_rebuilds_netloc_from_host_and_port(raw_url, expected):
+    assert search_tool._normalize_url(raw_url) == expected
+
+
+def test_userinfo_results_are_dropped_from_sources():
+    results = search_tool._normalize_results([
+        {"title": "spoof", "href": "https://adidas.com.tw@evil.com/phish"},
+        {"title": "ok", "href": "https://adidas.com.tw/shoe"},
+    ])
+    assert [item["url"] for item in results] == ["https://adidas.com.tw/shoe"]
+    assert all(item["domain"] for item in results)
+
+
+def test_total_result_chars_are_capped_across_results():
+    results = search_tool._normalize_results([
+        {"href": f"https://example.com/{index}", "title": "t" * 300, "body": "b" * 1_000}
+        for index in range(10)
+    ])
+    total = sum(len(item["title"]) + len(item["snippet"]) for item in results)
+    assert total == search_tool.MAX_TOTAL_RESULT_CHARS
+    assert len(results) == 5
