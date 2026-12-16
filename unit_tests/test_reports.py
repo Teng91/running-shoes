@@ -163,6 +163,48 @@ def test_build_report_stats_handles_month_without_runs(db):
     assert stats["ytd_run_km"] == 0.0
 
 
+def test_build_report_stats_masks_soft_deleted_shoe_but_keeps_run_totals(db):
+    user = User(username="deletedshoe", hashed_password=get_password_hash("pass1234"))
+    db.add(user)
+    db.commit()
+    db.refresh(user)
+    deleted = _add_shoe(db, user.id, brand="SecretBrand", model="DeletedModel")
+    deleted.is_deleted = True
+    db.commit()
+    kept = _add_shoe(db, user.id, brand="Mizuno", model="Wave Sky 7")
+    _add_run(db, user.id, deleted.id, "2026-11-03", 10)
+    _add_run(db, user.id, kept.id, "2026-11-05", 4)
+
+    stats = report_snapshot.build_report_stats(db, user.id, 2026, 11, today=date(2026, 11, 20))
+
+    month = stats["month_run_stats"]
+    assert month["month_km"] == 14.0
+    assert month["run_count"] == 2
+    assert month["primary_shoe"] == {"shoe": "鞋款已刪除", "km": 10.0}
+    assert month["runs_per_shoe"] == [
+        {"shoe": "鞋款已刪除", "km": 10.0, "wear_count": 1},
+        {"shoe": "Mizuno Wave Sky 7", "km": 4.0, "wear_count": 1},
+    ]
+    assert "SecretBrand" not in json.dumps(stats, ensure_ascii=False)
+
+
+def test_build_report_stats_tolerates_run_without_matching_shoe(db):
+    user = User(username="orphanrun", hashed_password=get_password_hash("pass1234"))
+    other = User(username="orphanowner", hashed_password=get_password_hash("pass1234"))
+    db.add_all([user, other])
+    db.commit()
+    foreign = _add_shoe(db, other.id, brand="Private", model="Hidden")
+    # A malformed legacy row: the run is ours but its shoe belongs to someone else.
+    _add_run(db, user.id, foreign.id, "2026-11-03", 6)
+
+    stats = report_snapshot.build_report_stats(db, user.id, 2026, 11, today=date(2026, 11, 20))
+
+    assert stats["month_run_stats"]["runs_per_shoe"] == [
+        {"shoe": "鞋款已刪除", "km": 6.0, "wear_count": 1},
+    ]
+    assert "Private" not in json.dumps(stats, ensure_ascii=False)
+
+
 def test_current_month_report_compares_the_same_period(db):
     user = User(username="sameperiod", hashed_password=get_password_hash("pass1234"))
     db.add(user)
@@ -231,6 +273,39 @@ def test_generate_report_streams_and_persists(client, db, user_with_token, mock_
     assert row.model == "free-model:free"
     assert row.stats_json["report_month"] == {"year": 2026, "month": 6}
     assert row.stats_json["month_run_stats"]["month_km"] == 10.0
+
+
+def test_generate_report_snapshot_excludes_other_accounts_and_non_training_runs(
+    client, db, user_with_token, mock_llm
+):
+    user, token = user_with_token
+    shoe = _add_shoe(db, user.id)
+    _add_run(db, user.id, shoe.id, "2026-06-01", 10)
+    db.add_all([
+        Run(user_id=user.id, shoe_id=shoe.id, date="2026-06-02", km=7, activity_type="hike"),
+        Run(user_id=user.id, shoe_id=shoe.id, date="2026-06-03", km=3, activity_type="walk"),
+    ])
+    other = User(username="reportother", hashed_password=get_password_hash("pass1234"))
+    db.add(other)
+    db.commit()
+    other_shoe = _add_shoe(db, other.id, brand="OtherBrand", model="OtherModel")
+    _add_run(db, other.id, other_shoe.id, "2026-06-04", 42)
+
+    res = client.post(
+        "/api/reports/generate",
+        headers={**_auth_header(token), "Fly-Client-IP": "198.51.100.1"},
+        json={"year": 2026, "month": 6},
+    )
+
+    assert res.status_code == 200
+    row = db.query(MonthlyReport).filter(MonthlyReport.user_id == user.id).one()
+    month = row.stats_json["month_run_stats"]
+    assert month["month_km"] == 10.0
+    assert month["run_count"] == 1
+    assert month["runs_per_shoe"] == [{"shoe": "Mizuno Wave Sky 7", "km": 10.0, "wear_count": 1}]
+    assert "OtherBrand" not in json.dumps(row.stats_json, ensure_ascii=False)
+    assert "OtherBrand" not in json.dumps(mock_llm.call_args, ensure_ascii=False, default=str)
+    assert db.query(MonthlyReport).filter(MonthlyReport.user_id == other.id).count() == 0
 
 
 def test_generate_report_uses_the_model_selected_in_report_tab(

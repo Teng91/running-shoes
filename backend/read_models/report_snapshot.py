@@ -25,6 +25,8 @@ from backend.read_models.run_statistics import (
 )
 
 REPORT_SECTIONS = ["本月總覽", "趨勢解讀", "鞋款壽命與退役提醒", "下月建議"]
+# 與總覽儀表板（insights._month_shoe_usage）相同：已軟刪除或找不到的鞋款不揭露原名。
+DELETED_SHOE_NAME = "鞋款已刪除"
 
 
 def _month_run_stats(
@@ -54,6 +56,7 @@ def _month_run_stats(
             db.query(models.Shoe.id, models.Shoe.brand, models.Shoe.model)
             .filter(
                 models.Shoe.user_id == user_id,
+                models.Shoe.is_deleted.is_(False),
                 models.Shoe.id.in_({r.shoe_id for r in runs}),
             )
             .all()
@@ -66,7 +69,7 @@ def _month_run_stats(
     totals = sorted(per_shoe.items(), key=lambda pair: pair[1], reverse=True)
     shoe_breakdown = [
         {
-            "shoe": shoe_names[shoe_id],
+            "shoe": shoe_names.get(shoe_id, DELETED_SHOE_NAME),
             "km": round_metric(km),
             "wear_count": per_shoe_count[shoe_id],
         }
