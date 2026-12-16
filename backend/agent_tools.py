@@ -1,5 +1,7 @@
 """Trusted Agent tool dispatch without streaming or planning concerns."""
 
+import json
+import math
 from collections.abc import Callable
 from typing import Any
 
@@ -7,6 +9,17 @@ from sqlalchemy.orm import Session
 
 from backend.tools import db_tools
 from backend.tools.search_tool import run_web_search
+
+
+def _lifespan_threshold(raw: Any, default: float = 0.8) -> float:
+    """A 0–1 lifespan ratio; booleans and non-finite numbers fall back to the default (TENG-27)."""
+    if isinstance(raw, bool):
+        return default
+    try:
+        threshold = float(raw)
+    except (TypeError, ValueError):
+        return default
+    return max(0.0, min(1.0, threshold)) if math.isfinite(threshold) else default
 
 
 def execute_tool(
@@ -22,15 +35,15 @@ def execute_tool(
         return web_search_fn(args)
     fn = db_tools.REGISTRY.get(name)
     if fn is None:
-        return f"（未知工具：{name}）"
+        # A structured failure so the UI does not report a hallucinated tool as done (TENG-27).
+        return json.dumps({
+            "tool": name, "schema_version": 1, "ok": False, "status": "unknown_tool",
+            "error": "This tool does not exist; use only the provided tools.",
+        }, ensure_ascii=False, separators=(",", ":"))
     if db is None or user_id is None:
         return "（缺少使用者資料庫上下文）"
     if name == "nearing_end_of_life":
-        try:
-            threshold = float(args.get("threshold", 0.8))
-        except (TypeError, ValueError):
-            threshold = 0.8
-        return fn(db, user_id, threshold=max(0.0, min(1.0, threshold)))
+        return fn(db, user_id, threshold=_lifespan_threshold(args.get("threshold", 0.8)))
     if name == "compare_shoes":
         shoe_a = args.get("shoe_a", "")
         shoe_b = args.get("shoe_b", "")

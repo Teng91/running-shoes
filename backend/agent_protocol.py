@@ -82,7 +82,7 @@ _TOOL_FAILURE_MESSAGES = {
     "invalid_query": "搜尋關鍵字格式不正確", "no_results": "找不到相關搜尋結果",
     "no_valid_results": "搜尋結果沒有可安全使用的網址",
     "request_failed": "搜尋服務暫時無法連線",
-    "invalid_arguments": "模型提供的工具參數格式不正確",
+    "unknown_tool": "模型呼叫了不存在的工具",
     "tool_execution_failed": "資料工具執行失敗",
     "shoe_not_found": "找不到符合的鞋款", "ambiguous_shoe": "符合的鞋款不只一雙，需要更明確的名稱",
     "same_shoe_selected": "兩個條件對應到同一雙鞋",
