@@ -1,6 +1,6 @@
 {
-  "version": "5.7.5",
-  "cache_name": "running-shoes-shell-v170",
+  "version": "5.7.6",
+  "cache_name": "running-shoes-shell-v171",
   "scripts": [
     "app-boot.js",
     "app-lifecycle.js",

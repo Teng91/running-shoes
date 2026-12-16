@@ -4,6 +4,13 @@
 每版的摘要見 [CHANGELOG.md](../CHANGELOG.md)；目前的功能與操作方式以 [README](../README.md) 為準。
 這裡保留當時的文字，後續版本可能已調整其中的行為。
 
+### 網路搜尋連結驗證、月報快照遮蔽已刪除鞋款與 Agent 工具邊界修復（v5.7.6）
+
+- `backend/tools/search_tool.py`：`_normalize_url()` 必須有主機名、不得含 userinfo、埠號須在 0–65535，netloc 只以主機與埠號重組，`https://adidas.com.tw@evil.com/phish` 這類連結不再成為來源連結（PR #213、#208、TENG-25）。
+- `backend/read_models/report_snapshot.py`：`_month_run_stats()` 排除已軟刪除鞋款，已刪除或找不到的鞋款一律顯示「鞋款已刪除」，不再把原鞋名寫進 `stats_json` 與 LLM 提示詞，孤立 `shoe_id` 也不再拋 `KeyError` 中斷月報（PR #214、#211、TENG-28）。
+- `backend/agent.py`、`agent_planner.py`、`agent_protocol.py`、`agent_tools.py`、`tools/legacy_calls.py`：非字串 `"tool"` 值不再中斷 SSE 串流；長訊息預取搜尋改取最後有內容的子句並限 120 字且經 `_execute_tool_safely` 隔離；未知工具回傳結構化 `unknown_tool` 失敗；本機擋下的重複／超限 `web_search` 不計入來源查詢與失敗次數；`nearing_end_of_life` 的 `threshold` 為布林或非有限數時回退 0.8（PR #215、#210、TENG-27）。
+- 回滾：無 schema 或資料遷移，直接部署 v5.7.5 image 即可。Asset 5.7.6／shell v171，schema 16、備份 v7 與既有 API 形狀不變。
+
 ### 帳號安全修復：改密碼作廢驗證碼、刪除帳號失敗鎖定、綁定信箱驗證身分（v5.7.5）
 
 - `backend/services/accounts.py`：`change_password()` 與 `admin_reset_password()` 遞增 `token_version` 時於同一交易刪除該帳號全部 `email_codes`，改密碼前寄出的重設碼不能再覆寫新密碼（PR #204、#202、TENG-23）。
