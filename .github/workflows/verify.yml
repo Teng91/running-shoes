@@ -424,7 +424,26 @@ jobs:
           echo "::warning::release-check failed once; retrying"
           echo "retried=true" >> "$GITHUB_OUTPUT"
           echo "release-check failed its first attempt and was retried." >> "$GITHUB_STEP_SUMMARY"
+          if [ -d .artifacts/browser ]; then mv .artifacts/browser .artifacts/browser-release-check-first-attempt; fi
           python scripts/task.py release-check --base-url https://running-shoes.fly.dev
+      - name: Save the first attempt of a retried release check
+        if: always() && steps.attempt.outputs.retried == 'true'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release-check-first-attempt
+          path: .artifacts/browser-release-check-first-attempt/
+          include-hidden-files: true
+          if-no-files-found: ignore
+          retention-days: 7
+      - name: Save release check failure diagnostics
+        if: always() && (failure() || cancelled())
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release-check-failure-diagnostics
+          path: .artifacts/browser/
+          include-hidden-files: true
+          if-no-files-found: ignore
+          retention-days: 7
 
   # SPEC-144: when the live site fails its release check, put the previous image back, but
   # only if this commit keeps the schema it found: an older image refuses a newer schema, so
