@@ -144,7 +144,7 @@ def test_backend_complexity_is_linted_and_exemptions_only_shrink(tmp_path):
     assert not any("C901" in rules for rules in lint.get("per-file-ignores", {}).values())
 
     baseline = json.loads(check_architecture.RATCHET_BASELINE.read_text(encoding="utf-8"))
-    exemptions = check_architecture.complexity_exemptions(check_architecture.ROOT / "backend")
+    exemptions = check_architecture.complexity_exemptions()
     assert len(exemptions) == baseline["complexity_exemptions"]
 
     backend = tmp_path / "backend"
@@ -156,6 +156,50 @@ def test_backend_complexity_is_linted_and_exemptions_only_shrink(tmp_path):
     assert check_architecture.complexity_exemption_violations(["x", "y"], 2) == []
     assert "split the new one" in check_architecture.complexity_exemption_violations(["x", "y"], 1)[0]
     assert "from 3 to 2" in check_architecture.complexity_exemption_violations(["x", "y"], 3)[0]
+
+
+def test_complexity_exemptions_cover_scripts_unit_tests_and_broad_noqa(tmp_path, monkeypatch):
+    """TENG-40: scripts/ and unit_tests/, bare noqa, and file-level ruff/flake8 noqa are all caught."""
+    monkeypatch.setattr(check_architecture, "ROOT", tmp_path)
+    for folder in ("backend", "scripts", "unit_tests"):
+        (tmp_path / folder).mkdir()
+    (tmp_path / "backend" / "ok.py").write_text(
+        '"""# noqa: C901 in a docstring is not a comment."""\n'
+        'LITERAL = "# ruff: noqa"\n'
+        "def ok():  # noqa: BLE001 - specific non-C901 rule\n"
+        "    return LITERAL  # noqa-style prose is not a directive\n"
+        "# ruff: noqa: BLE001\n"
+        "# flake8: noqa: BLE001\n",
+        encoding="utf-8",
+    )
+    (tmp_path / "scripts" / "tool.py").write_text(
+        "def explicit():  # noqa: C901\n    pass\n"
+        "def bare():  # noqa\n    pass\n"
+        "def bare_note():  # noqa - silence all\n    pass\n",
+        encoding="utf-8",
+    )
+    (tmp_path / "unit_tests" / "test_sample.py").write_text(
+        "# ruff: noqa\n"
+        "# ruff: noqa: E501, C901\n"
+        "# flake8: noqa\n"
+        "# flake8: noqa: C901\n"
+        "def f():  # note # NOQA\n    pass\n",
+        encoding="utf-8",
+    )
+    assert check_architecture.complexity_exemptions() == [
+        "scripts/tool.py:1",
+        "scripts/tool.py:3",
+        "scripts/tool.py:5",
+        "unit_tests/test_sample.py:1",
+        "unit_tests/test_sample.py:2",
+        "unit_tests/test_sample.py:3",
+        "unit_tests/test_sample.py:4",
+        "unit_tests/test_sample.py:5",
+    ]
+    violations = check_architecture.complexity_exemption_violations(
+        check_architecture.complexity_exemptions(), 0
+    )
+    assert len(violations) == 1 and "scripts/tool.py:1" in violations[0] and "unit_tests/test_sample.py:2" in violations[0]
 
 
 def test_scripts_call_only_earlier_scripts_while_loading(tmp_path):
@@ -215,6 +259,69 @@ def test_frontend_functions_stay_short_or_only_shrink(tmp_path):
     assert "set it to 87" in violations(lengths, {"a.js:long": 90})[0]
     assert "remove it from" in violations({"a.js:long": 70}, {"a.js:long": 87})[0]
     assert "no longer exists" in violations({}, {"a.js:gone": 99})[0]
+
+
+def test_single_line_frontend_functions_do_not_swallow_following_functions(tmp_path):
+    """TENG-40: single-line top-level functions close on their declaration line and never swallow neighbors."""
+    import json
+
+    frontend = check_architecture.ROOT / "frontend"
+    manifest = json.loads((frontend / "assets.json").read_text(encoding="utf-8"))
+    real_lengths = check_architecture.frontend_function_lengths(
+        frontend, manifest["scripts"] + manifest["modules"]
+    )
+    for single in (
+        "app-auth.js:translateError",
+        "app-auth.js:showAuthError",
+        "app-auth.js:hideAuthError",
+        "app-auth.js:handleLogout",
+        "app-dashboard.js:fmtPct",
+        "app-dashboard.js:fmtCostPerKm",
+        "app-format.js:fmtDate",
+        "app-format.js:floorShoeKm",
+        "app-format.js:formatShoeMileage",
+        "app-runs.js:allRunShoes",
+        "app-runs.js:runShoe",
+        "app-shoes.js:openAddModal",
+        "app-shoes.js:closeModal",
+    ):
+        assert real_lengths[single] == 1, single
+    for following in (
+        "app-auth.js:handleLogin",
+        "app-dashboard.js:renderCards",
+        "app-format.js:forecastSourceText",
+        "app-format.js:progressColor",
+        "app-runs.js:prePurchaseWarning",
+    ):
+        assert 1 < real_lengths[following] <= check_architecture.FUNCTION_LINE_LIMIT, following
+
+    long_body = "\n".join("  step();" for _ in range(81))
+    (tmp_path / "mix.js").write_text(
+        "function oneLine(x = {}) { return { v: '{' + x }; } // trailing {\n"
+        "function secondLine(d) { return `${d}`; };\n"
+        "const MAP = {\n"
+        "  a: 1,\n"
+        "};\n"
+        f"async function tooLong(opts = {{}}) {{\n{long_body}\n}}\n"
+        "function multiParam(a = {}\n"
+        ") {\n"
+        "  return a;\n"
+        "}\n"
+        "function multiTemplate() { return `prefix }\n"
+        "  body`;\n"
+        "}\n",
+        encoding="utf-8",
+    )
+    measured = check_architecture.frontend_function_lengths(tmp_path, ["mix.js"])
+    assert measured == {
+        "mix.js:oneLine": 1,
+        "mix.js:secondLine": 1,
+        "mix.js:tooLong": 83,
+        "mix.js:multiParam": 4,
+        "mix.js:multiTemplate": 3,
+    }
+    violations = check_architecture.function_length_violations(measured, {})
+    assert len(violations) == 1 and "mix.js:tooLong has 83 lines" in violations[0]
 
 
 def test_read_models_never_depend_on_application_services():
