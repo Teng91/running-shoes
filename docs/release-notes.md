@@ -4,6 +4,14 @@
 每版的摘要見 [CHANGELOG.md](../CHANGELOG.md)；目前的功能與操作方式以 [README](../README.md) 為準。
 這裡保留當時的文字，後續版本可能已調整其中的行為。
 
+### Stop Hook 總逾時預算與訊號回收、架構棘輪補漏、CI 診斷上傳與瀏覽器程序清理（v5.7.7）
+
+- `scripts/claude_stop_hook.py`、`scripts/claude_stop_hook_launcher.cjs`：整個 Stop Hook 改為共用 570 秒單調時鐘總逾時預算，動態縮短 `browser_runner.py` watchdog 並於不足 90 秒時跳過版面檢查，逾時或收到 `SIGTERM`／`SIGINT`／`SIGHUP` 時轉送訊號並回收子程序樹（PR #218、#217、TENG-39）。
+- `scripts/check_architecture.py`：`frontend_function_lengths()` 於宣告行核對函式主體大括號平衡，修正單行頂層函式吞併後續 14 個函式的計數盲點；`complexity_exemptions()` 改以 `tokenize` 涵蓋 `backend/`、`scripts/` 與 `unit_tests/` 並攔截無碼 `# noqa` 與檔級 `# ruff: noqa`（PR #224、#219、TENG-40）。
+- `.github/workflows/verify.yml`：`release-check` 重跑前搬移 `.artifacts/browser` 至 `.artifacts/browser-release-check-first-attempt`，並新增 `release-check-first-attempt` 與 `release-check-failure-diagnostics` 兩個 artifact 上傳步驟，避免部署失敗回滾時診斷資料遺失（PR #222、#220、TENG-41）。
+- `scripts/browser_runner.py`：`run_browser_command()` 在 POSIX 主執行緒安裝 `SIGTERM`／`SIGHUP` handler 以執行 `finally` 清理，`stop_process_tree()` 在根行程提早退出時仍回收同群組及脫離後代程序並忽略單一 PID 的 `PermissionError`（PR #223、#221、TENG-42）。
+- 回滾：無 schema、資料或應用執行期變更，直接部署 v5.7.6 image 即可。Asset 5.7.7／shell v172，schema 16、備份 v7 與既有 API 形狀不變。
+
 ### 網路搜尋連結驗證、月報快照遮蔽已刪除鞋款與 Agent 工具邊界修復（v5.7.6）
 
 - `backend/tools/search_tool.py`：`_normalize_url()` 必須有主機名、不得含 userinfo、埠號須在 0–65535，netloc 只以主機與埠號重組，`https://adidas.com.tw@evil.com/phish` 這類連結不再成為來源連結（PR #213、#208、TENG-25）。
