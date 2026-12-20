@@ -1,10 +1,13 @@
 """Executable architecture constraints for the modular backend."""
 
 import ast
+import io
 import json
 import re
 import sys
+import tokenize
 from collections import Counter
+from collections.abc import Sequence
 from pathlib import Path
 from typing import Any
 
@@ -300,7 +303,13 @@ def core_data_violations(frontend: Path, scripts: list[str]) -> list[str]:
 # only a bare name. The ratchet records how many top-level names another script uses and which
 # script pairs use each other; both may shrink, neither may grow.
 RATCHET_BASELINE = ROOT / "scripts" / "architecture_ratchet.json"
-COMPLEXITY_EXEMPTION = re.compile(r"#\s*noqa:[^#\n]*\bC901\b")
+COMPLEXITY_SCAN_DIRS = ("backend", "scripts", "unit_tests")
+# Any comment directive that silences ruff's C901: explicit C901, bare noqa, or file-level noqa.
+COMPLEXITY_EXEMPTION = re.compile(
+    r"#\s*(?:(?:ruff|flake8)\s*:\s*)?noqa"
+    r"(?:\s*:\s*(?:[A-Za-z]+\d+[\s,]+)*C901\b|(?!\s*:)(?:\s|$))",
+    re.IGNORECASE,
+)
 _TOP_LEVEL_DECLARATION = re.compile(
     r"^(?:async\s+)?function\s*\*?\s*([A-Za-z_$][\w$]*)|^(?:let|const|var|class)\s+([A-Za-z_$][\w$]*)", re.M)
 _ANY_DECLARATION = re.compile(r"\b(?:function\s*\*?\s*|let\s+|const\s+|var\s+|class\s+)([A-Za-z_$][\w$]*)")
@@ -368,6 +377,32 @@ def coupling_violations(measured: dict[str, Any], baseline: dict[str, Any]) -> l
 # ratchet with their length, which may only shrink.
 FUNCTION_LINE_LIMIT = 80
 _FUNCTION_START = re.compile(r"^(?:export\s+)?(?:async\s+)?function\s*\*?\s*([A-Za-z_$][\w$]*)\s*\(")
+_JS_LINE_NOISE = re.compile(
+    r"'(?:\\.|[^'\\])*'|\"(?:\\.|[^\"\\])*\"|`(?:\\.|[^`\\])*`|`[^\n]*|//[^\n]*|/\*.*?\*/|/\*[^\n]*"
+)
+
+
+def _body_after_params(clean: str) -> str | None:
+    """Slice after the matching `)` of a function's parameter list, or None if it spans lines."""
+    depth = 0
+    for index, ch in enumerate(clean):
+        depth += (ch == "(") - (ch == ")")
+        if depth == 0:
+            return clean[index + 1:]
+    return None
+
+
+def _closes_on_declaration_line(line: str, paren_offset: int) -> bool:
+    """True when a top-level function declaration opens and closes its body on the same line."""
+    tail = _body_after_params(_JS_LINE_NOISE.sub("", line[paren_offset:]))
+    if tail is None:
+        return False
+    depth = 0
+    for ch in tail:
+        depth += (ch == "{") - (ch == "}")
+        if depth == 0 and ch == "}":
+            return True
+    return False
 
 
 def frontend_function_lengths(frontend: Path, files: list[str]) -> dict[str, int]:
@@ -379,6 +414,9 @@ def frontend_function_lengths(frontend: Path, files: list[str]) -> dict[str, int
         for number, line in enumerate(lines):
             match = _FUNCTION_START.match(line)
             if match and start is None:
+                if _closes_on_declaration_line(line, match.end() - 1):
+                    lengths[f"{filename}:{match.group(1)}"] = 1
+                    continue
                 start, name = number, match.group(1)
             if start is not None and line.startswith("}"):
                 lengths[f"{filename}:{name}"] = number - start + 1
@@ -422,23 +460,39 @@ def load_order_violations(frontend: Path, scripts: list[str]) -> list[str]:
     return problems
 
 
-def complexity_exemptions(backend: Path) -> list[str]:
-    """Backend lines that silence ruff's C901, i.e. functions still above complexity 10."""
+def _file_complexity_exemptions(path: Path, base: Path) -> list[str]:
+    """Comment tokens in one Python file that silence ruff's C901 (threshold 9)."""
+    source = path.read_text(encoding="utf-8")
+    where = path.relative_to(base).as_posix()
     return [
-        f"{path.relative_to(backend.parent).as_posix()}:{number}"
-        for path in sorted(backend.rglob("*.py"))
-        for number, line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1)
-        if COMPLEXITY_EXEMPTION.search(line)
+        f"{where}:{token.start[0]}"
+        for token in tokenize.generate_tokens(io.StringIO(source).readline)
+        if token.type == tokenize.COMMENT and COMPLEXITY_EXEMPTION.search(token.string)
+    ]
+
+
+def complexity_exemptions(roots: Path | Sequence[Path] | None = None) -> list[str]:
+    """Python comment lines that silence ruff's C901, i.e. functions above complexity 9."""
+    directories = (
+        [ROOT / name for name in COMPLEXITY_SCAN_DIRS]
+        if roots is None
+        else ([roots] if isinstance(roots, Path) else list(roots))
+    )
+    return [
+        exemption
+        for directory in directories
+        for path in sorted(directory.rglob("*.py"))
+        for exemption in _file_complexity_exemptions(path, directory.parent)
     ]
 
 
 def complexity_exemption_violations(exemptions: list[str], budget: int) -> list[str]:
-    """New `# noqa: C901` lines fail; a split function lowers the recorded budget."""
+    """New C901-silencing noqa comments fail; removing one lowers the recorded budget."""
     if len(exemptions) > budget:
-        return [f"{len(exemptions)} backend functions silence C901 (budget {budget}): split the new one "
-                f"instead of adding `# noqa: C901` ({', '.join(exemptions)})."]
+        return [f"{len(exemptions)} Python lines silence C901 (budget {budget}): split the new one "
+                f"instead of silencing C901 ({', '.join(exemptions)})."]
     if len(exemptions) < budget:
-        return [f"only {len(exemptions)} backend functions silence C901 now; lower complexity_exemptions in "
+        return [f"only {len(exemptions)} Python lines silence C901 now; lower complexity_exemptions in "
                 f"{RATCHET_BASELINE.name} from {budget} to {len(exemptions)}."]
     return []
 
@@ -455,7 +509,7 @@ def check_feature_boundaries() -> None:
     _check_frontend_state(frontend, manifest["scripts"])
     baseline = json.loads(RATCHET_BASELINE.read_text(encoding="utf-8"))
     problems = coupling_violations(frontend_coupling(frontend, manifest["scripts"]), baseline)
-    problems += complexity_exemption_violations(complexity_exemptions(ROOT / "backend"),
+    problems += complexity_exemption_violations(complexity_exemptions(),
                                                 baseline["complexity_exemptions"])
     lengths = frontend_function_lengths(frontend, manifest["scripts"] + manifest["modules"])
     problems += function_length_violations(lengths, baseline["long_functions"])
