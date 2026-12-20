@@ -7,17 +7,26 @@ check fails. No prompt, diff, source file, or test output is sent to a service.
 
 from __future__ import annotations
 
+import contextlib
 import hashlib
 import json
 import os
 import re
 import shutil
+import signal
 import subprocess
 import sys
+import time
+from collections.abc import Callable, Iterator
 from dataclasses import dataclass
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
+if __package__ in (None, "") and str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+
+from scripts.browser_runner import stop_process_tree  # noqa: E402
+
 CACHE_ROOT = ROOT / ".claude" / ".hook-cache"
 TEST_SECRET_KEY = "test-only-harness-secret-key-not-for-production"
 MAX_REASON_CHARS = 8_000
@@ -25,9 +34,15 @@ MAX_REASON_CHARS = 8_000
 # Every frontend source or generated output can move the layout (SPEC-053 module inventory).
 LAYOUT_PREFIXES = ("frontend/templates/", "frontend/css/", "frontend/runtime/")
 LAYOUT_FILES = {"frontend/assets.json", "unit_tests/frontend_layout.cjs"}
-CHECK_TIMEOUT_SECONDS = 540  # verify takes ~4-5 min on Windows; keep below the 600 s hook limit
+HOOK_TIMEOUT_SECONDS = 600  # mirrors .claude/settings.json Stop hook timeout
+HOOK_BUDGET_SECONDS = 570  # shared deadline across all steps; leave 30 s headroom before Claude kills the hook
+CHECK_TIMEOUT_SECONDS = 540  # max single-check cap; verify takes ~4-5 min on Windows
+BROWSER_PROBE_TIMEOUT_SECONDS = 120
 # The browser watchdog must fire first so it can reap the whole Playwright process tree (SPEC-024).
-LAYOUT_WATCHDOG_SECONDS = 480
+WATCHDOG_HEADROOM_SECONDS = 30
+LAYOUT_WATCHDOG_SECONDS = CHECK_TIMEOUT_SECONDS - WATCHDOG_HEADROOM_SECONDS
+MIN_LAYOUT_WATCHDOG_SECONDS = 60
+MIN_LAYOUT_BUDGET_SECONDS = MIN_LAYOUT_WATCHDOG_SECONDS + WATCHDOG_HEADROOM_SECONDS
 
 
 @dataclass(frozen=True)
@@ -106,64 +121,117 @@ def needs_layout_check(files: set[str]) -> bool:
     )
 
 
-def layout_dependencies_available() -> bool:
+def _remaining_seconds(deadline: float, clock: Callable[[], float] = time.monotonic) -> float:
+    return max(0.0, deadline - clock())
+
+
+def _layout_skipped_detail(remaining: float, budget_seconds: float) -> str:
+    return (
+        f"Frontend layout tests skipped: only {int(remaining)}s remained in the "
+        f"{int(budget_seconds)}s Stop hook budget (need at least {MIN_LAYOUT_BUDGET_SECONDS}s). "
+        "Run 'python3 scripts/task.py frontend-layout' to verify layout."
+    )
+
+
+def _run_process(
+    command: tuple[str, ...],
+    *,
+    timeout: float,
+    env: dict[str, str] | None = None,
+) -> tuple[int, str, str]:
+    process = subprocess.Popen(
+        command,
+        cwd=ROOT,
+        env=env,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        text=True,
+        encoding="utf-8",
+        errors="replace",
+    )
+    try:
+        stdout, stderr = process.communicate(timeout=timeout)
+    finally:
+        stop_process_tree(process)
+        if process.stdout is not None:
+            process.stdout.close()
+        if process.stderr is not None:
+            process.stderr.close()
+    return process.returncode, stdout, stderr
+
+
+def layout_dependencies_available(*, timeout: float = BROWSER_PROBE_TIMEOUT_SECONDS) -> bool:
     """True only when Chromium and WebKit can launch; missing host libraries skip the check."""
-    if shutil.which("node") is None:
+    if shutil.which("node") is None or timeout <= 0:
         return False
     try:
-        result = subprocess.run(
-            ("node", "scripts/browser_probe.cjs"),
-            cwd=ROOT,
-            capture_output=True,
-            timeout=120,
-            check=False,
-        )
+        returncode, _, _ = _run_process(("node", "scripts/browser_probe.cjs"), timeout=timeout)
     except (OSError, subprocess.TimeoutExpired):
         return False
-    return result.returncode == 0
+    return returncode == 0
 
 
-def layout_check() -> Check:
+def layout_check(*, watchdog_seconds: int = LAYOUT_WATCHDOG_SECONDS) -> Check:
+    bounded_watchdog = max(1, min(LAYOUT_WATCHDOG_SECONDS, int(watchdog_seconds)))
     return Check(
         "Frontend layout tests",
-        (project_python(), "scripts/browser_runner.py", "--timeout", str(LAYOUT_WATCHDOG_SECONDS),
+        (project_python(), "scripts/browser_runner.py", "--timeout", str(bounded_watchdog),
          "--label", "frontend_layout", "--", "node", "unit_tests/frontend_layout.cjs"),
     )
 
 
-def run_check(check: Check) -> tuple[bool, str]:
+def run_check(check: Check, *, timeout: float = CHECK_TIMEOUT_SECONDS) -> tuple[bool, str]:
+    if timeout <= 0:
+        return False, f"{check.label} could not run: Stop hook time budget exhausted"
     environment = os.environ.copy()
     environment["SECRET_KEY"] = TEST_SECRET_KEY
     try:
-        result = subprocess.run(
-            check.command,
-            cwd=ROOT,
-            env=environment,
-            capture_output=True,
-            text=True,
-            encoding="utf-8",
-            errors="replace",
-            timeout=CHECK_TIMEOUT_SECONDS,
-            check=False,
-        )
+        returncode, stdout, stderr = _run_process(check.command, timeout=timeout, env=environment)
     except (OSError, subprocess.TimeoutExpired) as error:
         return False, f"{check.label} could not run: {error}"
-    output = (result.stdout + result.stderr).strip()
-    if result.returncode:
+    output = (stdout + stderr).strip()
+    if returncode:
         detail = output[-MAX_REASON_CHARS:] if output else "no command output"
-        return False, f"{check.label} failed (exit {result.returncode}):\n{detail}"
+        return False, f"{check.label} failed (exit {returncode}):\n{detail}"
     return True, output
 
 
-def run_verification(files: set[str]) -> tuple[bool, str]:
+def _run_layout_within_budget(
+    deadline: float,
+    budget_seconds: float,
+    clock: Callable[[], float],
+) -> tuple[bool, str]:
+    remaining = _remaining_seconds(deadline, clock)
+    if remaining < MIN_LAYOUT_BUDGET_SECONDS:
+        return True, _layout_skipped_detail(remaining, budget_seconds)
+    probe_timeout = min(BROWSER_PROBE_TIMEOUT_SECONDS, remaining)
+    if not layout_dependencies_available(timeout=probe_timeout):
+        return True, ""
+    remaining = _remaining_seconds(deadline, clock)
+    if remaining < MIN_LAYOUT_BUDGET_SECONDS:
+        return True, _layout_skipped_detail(remaining, budget_seconds)
+    check_timeout = min(CHECK_TIMEOUT_SECONDS, remaining)
+    watchdog = min(LAYOUT_WATCHDOG_SECONDS, int(check_timeout - WATCHDOG_HEADROOM_SECONDS))
+    passed, detail = run_check(layout_check(watchdog_seconds=watchdog), timeout=check_timeout)
+    return (True, "") if passed else (False, detail)
+
+
+def run_verification(
+    files: set[str],
+    *,
+    budget_seconds: float = HOOK_BUDGET_SECONDS,
+    clock: Callable[[], float] = time.monotonic,
+) -> tuple[bool, str]:
+    deadline = clock() + budget_seconds
     for check in verification_checks():
-        passed, detail = run_check(check)
+        remaining = _remaining_seconds(deadline, clock)
+        if remaining <= 0:
+            return False, f"{check.label} could not run: Stop hook time budget exhausted"
+        passed, detail = run_check(check, timeout=min(CHECK_TIMEOUT_SECONDS, remaining))
         if not passed:
             return False, detail
-    if needs_layout_check(files) and layout_dependencies_available():
-        passed, detail = run_check(layout_check())
-        if not passed:
-            return False, detail
+    if needs_layout_check(files):
+        return _run_layout_within_budget(deadline, budget_seconds, clock)
     return True, ""
 
 
@@ -183,7 +251,7 @@ def load_cache(path: Path) -> dict[str, object]:
 def save_cache(path: Path, fingerprint: str, passed: bool, reason: str) -> None:
     try:
         path.parent.mkdir(parents=True, exist_ok=True)
-        temporary = path.with_suffix(".tmp")
+        temporary = path.with_name(f"{path.name}.{os.getpid()}.tmp")
         temporary.write_text(
             json.dumps(
                 {"fingerprint": fingerprint, "passed": passed, "reason": reason},
@@ -218,29 +286,52 @@ def read_event() -> dict[str, object]:
     return event
 
 
-def main() -> int:
+@contextlib.contextmanager
+def _termination_handlers() -> Iterator[None]:
+    previous: list[tuple[int, object]] = []
+
+    def _handle(signum: int, _frame: object) -> None:
+        signal.signal(signum, signal.SIG_IGN)
+        raise SystemExit(128 + signum)
+
+    for name in ("SIGTERM", "SIGINT", "SIGHUP"):
+        signum = getattr(signal, name, None)
+        if signum is not None:
+            previous.append((signum, signal.getsignal(signum)))
+            signal.signal(signum, _handle)
     try:
-        event = read_event()
-        files = changed_files()
-        if not files:
-            return 0
-        fingerprint = worktree_fingerprint(files)
-        path = cache_path(str(event.get("session_id") or "unknown-session"))
-        cached = load_cache(path)
-        if cached.get("fingerprint") == fingerprint:
-            if cached.get("passed") is True:
+        yield
+    finally:
+        for signum, handler in previous:
+            signal.signal(signum, handler)  # type: ignore[arg-type]
+
+
+def main() -> int:
+    with _termination_handlers():
+        try:
+            event = read_event()
+            files = changed_files()
+            if not files:
                 return 0
-            # The agent already received this failure for the unchanged worktree; blocking
-            # again would loop forever. A later stop re-runs verification, because failures
-            # such as an unreachable package index can be transient.
-            if event.get("stop_hook_active") is True:
-                return 0
-        passed, reason = run_verification(files)
-        save_cache(path, fingerprint, passed, reason)
-        if not passed:
-            print(blocking_payload(reason))
-    except RuntimeError as error:
-        print(blocking_payload(str(error)))
+            fingerprint = worktree_fingerprint(files)
+            path = cache_path(str(event.get("session_id") or "unknown-session"))
+            cached = load_cache(path)
+            if cached.get("fingerprint") == fingerprint:
+                if cached.get("passed") is True:
+                    return 0
+                # The agent already received this failure for the unchanged worktree; blocking
+                # again would loop forever. A later stop re-runs verification, because failures
+                # such as an unreachable package index can be transient.
+                if event.get("stop_hook_active") is True:
+                    return 0
+            passed, reason = run_verification(files)
+            save_cache(path, fingerprint, passed, reason)
+            if not passed:
+                print(blocking_payload(reason))
+            elif reason:
+                print(reason, file=sys.stderr)
+        except RuntimeError as error:
+            print(blocking_payload(str(error)))
     return 0
 
 
