@@ -2,9 +2,12 @@
 
 const fs = require('node:fs');
 const path = require('node:path');
-const { spawnSync } = require('node:child_process');
+const { spawn, spawnSync } = require('node:child_process');
 
 const root = path.resolve(__dirname, '..');
+const FORWARDED_SIGNALS = ['SIGTERM', 'SIGINT', 'SIGHUP'];
+const SIGNAL_EXIT_CODES = { SIGHUP: 129, SIGINT: 130, SIGTERM: 143 };
+const TERMINATE_GRACE_MS = 3000;
 
 function pythonCandidates(platform = process.platform) {
   return platform === 'win32'
@@ -22,28 +25,107 @@ function findPython(candidates = pythonCandidates(), { exists = fs.existsSync, r
   return candidates.find(candidate => (candidate.includes(path.sep) ? exists(candidate) : runs(candidate)));
 }
 
+function terminateChild(
+  child,
+  signal = 'SIGTERM',
+  { platform = process.platform, runSync = spawnSync, kill = process.kill, group = false } = {},
+) {
+  if (!child || !child.pid) return;
+  if (platform === 'win32') {
+    const result = runSync('taskkill', ['/PID', String(child.pid), '/T', '/F'], { stdio: 'ignore' });
+    if (result && !result.error && result.status === 0) return;
+    try {
+      child.kill();
+    } catch {}
+    return;
+  }
+  const target = group ? -child.pid : child.pid;
+  try {
+    kill(target, signal);
+  } catch {
+    if (group) {
+      try {
+        kill(child.pid, signal);
+      } catch {}
+    }
+  }
+}
+
+function runHook(
+  python,
+  hookScript = path.join(root, 'scripts', 'claude_stop_hook.py'),
+  { platform = process.platform, graceMs = TERMINATE_GRACE_MS } = {},
+) {
+  return new Promise(resolve => {
+    const child = spawn(python, [hookScript], {
+      cwd: root,
+      stdio: 'inherit',
+      detached: platform !== 'win32',
+    });
+
+    let receivedSignal = null;
+    let graceTimer = null;
+    let settled = false;
+
+    const finish = code => {
+      if (settled) return;
+      settled = true;
+      if (graceTimer) clearTimeout(graceTimer);
+      for (const [sig, listener] of listeners) process.removeListener(sig, listener);
+      resolve(code);
+    };
+
+    const onSignal = signal => {
+      if (receivedSignal) return;
+      receivedSignal = signal;
+      // Signal the Python child first so its termination handler can reap detached descendants
+      // (such as Playwright browsers); escalate to the process group if it does not exit in time.
+      terminateChild(child, signal, { platform, group: false });
+      if (platform !== 'win32') {
+        graceTimer = setTimeout(() => {
+          terminateChild(child, 'SIGKILL', { platform, group: true });
+        }, graceMs);
+        graceTimer.unref();
+      }
+    };
+
+    const listeners = FORWARDED_SIGNALS.map(signal => {
+      const listener = () => onSignal(signal);
+      process.on(signal, listener);
+      return [signal, listener];
+    });
+
+    child.on('error', error => {
+      process.stderr.write(`Claude Stop hook failed to start: ${error.message}\n`);
+      finish(2);
+    });
+
+    child.on('close', (code, childSignal) => {
+      if (receivedSignal) {
+        if (platform !== 'win32') {
+          terminateChild(child, receivedSignal, { platform, group: true });
+        }
+        finish(SIGNAL_EXIT_CODES[receivedSignal] ?? 143);
+        return;
+      }
+      if (code !== null) {
+        finish(code);
+        return;
+      }
+      finish(SIGNAL_EXIT_CODES[childSignal] ?? 2);
+    });
+  });
+}
+
 function main() {
   const python = findPython();
   if (!python) {
     process.stderr.write('Claude Stop hook could not find Python. Run the repository setup task first.\n');
     process.exit(2);
   }
-
-  const result = spawnSync(python, [path.join(root, 'scripts', 'claude_stop_hook.py')], {
-    cwd: root,
-    input: fs.readFileSync(0),
-    encoding: 'utf8',
-  });
-
-  if (result.stdout) process.stdout.write(result.stdout);
-  if (result.stderr) process.stderr.write(result.stderr);
-  if (result.error) {
-    process.stderr.write(`Claude Stop hook failed to start: ${result.error.message}\n`);
-    process.exit(2);
-  }
-  process.exit(result.status ?? 2);
+  runHook(python).then(code => process.exit(code));
 }
 
 if (require.main === module) main();
 
-module.exports = { commandRuns, findPython, pythonCandidates };
+module.exports = { commandRuns, findPython, pythonCandidates, runHook, terminateChild };

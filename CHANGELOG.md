@@ -2,6 +2,9 @@
 
 ## [Unreleased]
 
+### Fixed
+- **Claude Stop Hook 改為共用總逾時預算並轉送終止訊號回收子程序樹**（#217、TENG-39）：`scripts/claude_stop_hook.py` 原本只對單一檢查設 540 秒上限，依序執行 `verify`、瀏覽器探測與版面測試最壞可達約 1200 秒，超過 `.claude/settings.json` 的 600 秒上限而遭外層強制結束並放行失敗。現在整個 hook 共用 570 秒單調時鐘截止時間，逐步傳入剩餘秒數並動態縮短 `browser_runner.py` watchdog（上限調至 510 秒、與外層固定保留 30 秒回收緩衝），剩餘不足 90 秒時跳過版面檢查並在 stderr 與快取註明原因，同時於逾時與收到終止訊號時呼叫 `stop_process_tree()` 回收子程序樹；`scripts/claude_stop_hook_launcher.cjs` 改用非同步 `spawn`，於收到 `SIGTERM`／`SIGINT`／`SIGHUP` 時轉送終止訊號（Windows 使用 `taskkill /T /F`，POSIX 逾時升級為群組 `SIGKILL`），避免留下孤兒 Python／Playwright 程序。
+
 ## [5.7.6] - 2026-12-16
 
 ### Security
