@@ -283,8 +283,32 @@ def test_browser_jobs_retry_once_with_a_visible_warning():
         assert f"name: {suite}-first-attempt" in browser
     release_check = workflow_jobs["release-check"]
     rc_cmd = "release-check --base-url https://running-shoes.fly.dev"
-    assert f"python scripts/task.py {rc_cmd} && exit 0" in release_check
+    rc_script = "\n".join((
+        f"python scripts/task.py {rc_cmd} && exit 0",
+        '          echo "::warning::release-check failed once; retrying"',
+        '          echo "retried=true" >> "$GITHUB_OUTPUT"',
+        '          echo "release-check failed its first attempt and was retried." >> "$GITHUB_STEP_SUMMARY"',
+    ))
+    assert rc_script in release_check
     assert release_check.count(f"python scripts/task.py {rc_cmd}") == 2
+    rc_move = "if [ -d .artifacts/browser ]; then mv .artifacts/browser .artifacts/browser-release-check-first-attempt; fi"
+    assert release_check.index(rc_move) < release_check.rindex(f"python scripts/task.py {rc_cmd}")
+    first_upload = release_check.split("      - name: Save the first attempt of a retried release check\n", 1)[1]
+    first_upload, failure_upload = first_upload.split("      - name: Save release check failure diagnostics\n", 1)
+    assert "if: always() && steps.attempt.outputs.retried == 'true'" in first_upload
+    assert "uses: actions/upload-artifact@" in first_upload
+    assert "name: release-check-first-attempt" in first_upload
+    assert "path: .artifacts/browser-release-check-first-attempt/" in first_upload
+    assert "include-hidden-files: true" in first_upload
+    assert "if-no-files-found: ignore" in first_upload
+    assert "retention-days: 7" in first_upload
+    assert "if: always() && (failure() || cancelled())" in failure_upload
+    assert "uses: actions/upload-artifact@" in failure_upload
+    assert "name: release-check-failure-diagnostics" in failure_upload
+    assert "path: .artifacts/browser/" in failure_upload
+    assert "include-hidden-files: true" in failure_upload
+    assert "if-no-files-found: ignore" in failure_upload
+    assert "retention-days: 7" in failure_upload
     assert workflow_jobs["verify"].count("scripts/task.py verify") == 1, "verify is never retried"
 
 
