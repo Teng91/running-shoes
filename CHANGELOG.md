@@ -5,6 +5,9 @@
 ### Fixed
 - **所有 `429` 回應統一回傳 `error.code = "rate_limited"`，直接請求 `/index.html` 也帶 `Cache-Control: no-cache, must-revalidate`**（#229、TENG-47）：`app_factory.http_exception_handler` 的狀態碼對照表原本漏列 `429`，認證／登入鎖定／AI／還原預覽／Strava／驗證碼等 SQLite 限流與單槽忙碌的 `429` 回傳 `"http_error"`，與 `ApiRateLimitMiddleware` 的 `"rate_limited"` 不一致；對照表抽成 `HTTP_ERROR_CODES` 並補上 `429`。直接請求 `/index.html` 原本以一般靜態檔回傳而遺漏 SPA 外殼的重新驗證標頭，現在與 `/` 一樣走 `_index_response()`。
 
+### Security
+- **`write_transaction()` 在外層 `user_id=None` 時正確辨識巢狀交易**（#227、TENG-45）：`backend/services/transactions.py` 原以 `db.info.get("application_transaction") is not None` 判斷是否已在交易中，外層以 `user_id=None` 開啟（如 `email_codes.request_email_binding`、註冊、改密碼、邀請碼）時，內層 `write_transaction()` 會誤以為沒有外層交易而提早 `commit`，使外層 `rollback()` 失效，且 `None` ↔ 具體 `user_id` 的跨帳號 scope 檢查被繞過。現在改以鍵是否存在判斷，同 scope 的巢狀呼叫共用外層交易（只 commit 一次），不同 scope（含 `None` 與具體帳號互換）一律拋出 `RuntimeError("Nested transaction cannot change user scope")`；`unit_tests/test_transactional_features.py` 新增巢狀回滾、雙向 scope 切換與寄送綁定碼只 commit 一次的回歸測試。
+
 ## [5.7.7] - 2026-12-20
 
 ### Fixed
