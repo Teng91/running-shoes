@@ -258,3 +258,78 @@ def test_admin_reset_password_refuses_an_account_replaced_during_hashing(auth_ap
             assert newcomer.token_version == 0
         else:
             assert newcomer is None
+
+
+def _revoke_sessions(sessions, user_id):
+    """Another device signs out everywhere: the request's session is revoked."""
+    with sessions() as other:
+        other.query(models.User).filter(models.User.id == user_id).update(
+            {models.User.token_version: models.User.token_version + 1})
+        other.commit()
+
+
+def _logout_with_stale_session(db, user):
+    return auth.logout_everywhere(db, user)
+
+
+def _timezone_with_stale_session(db, user):
+    return auth.set_timezone(db, user, "Pacific/Honolulu")
+
+
+@pytest.mark.parametrize("write", [_logout_with_stale_session, _timezone_with_stale_session])
+@pytest.mark.parametrize("concurrent_change", [_replace_with_reused_id, _delete_only, _revoke_sessions])
+def test_account_writes_refuse_an_account_changed_after_authentication(auth_app, concurrent_change, write):
+    """TENG-46: sign-out everywhere and the time zone only write the account and session that were verified."""
+    _app, client, sessions = auth_app
+    assert client.post("/api/auth/register", json={
+        "username": "victim-old", "password": "initial-password",
+    }).status_code == 200
+    with sessions() as db:
+        user = auth.find_user(db, "victim-old")
+        user_id = user.id
+        db.expunge(user)
+        concurrent_change(sessions, user_id)
+        with pytest.raises(Conflict, match="重新登入"):
+            write(db, user)
+
+    with sessions() as db:
+        survivor = db.get(models.User, user_id)
+        if concurrent_change is _delete_only:
+            assert survivor is None
+        elif concurrent_change is _replace_with_reused_id:
+            assert survivor.username == "innocent-new-user"
+            assert (survivor.token_version, survivor.timezone) == (0, "Asia/Taipei")
+        else:
+            assert (survivor.token_version, survivor.timezone) == (1, "Asia/Taipei")
+
+
+@pytest.mark.parametrize("method, path, body", [
+    ("post", "/api/auth/logout-all", None),
+    ("put", "/api/auth/timezone", {"timezone": "Pacific/Honolulu"}),
+])
+def test_account_routes_answer_409_when_the_id_is_reused_mid_request(auth_app, monkeypatch, method, path, body):
+    """TENG-46: the reused id's newcomer is never signed out or moved to another zone, and no 500."""
+    _app, client, sessions = auth_app
+    assert client.post("/api/auth/register", json={
+        "username": "victim-old", "password": "initial-password",
+    }).status_code == 200
+    token = client.post("/api/auth/login", json={
+        "username": "victim-old", "password": "initial-password",
+    }).json()["access_token"]
+    with sessions() as db:
+        user_id = auth.find_user(db, "victim-old").id
+    original_transaction = auth.write_transaction
+
+    def racing_transaction(*args, **kwargs):
+        # The account is replaced after authentication, before the writer is reserved.
+        _replace_with_reused_id(sessions, user_id)
+        monkeypatch.setattr(auth, "write_transaction", original_transaction)
+        return original_transaction(*args, **kwargs)
+
+    monkeypatch.setattr(auth, "write_transaction", racing_transaction)
+    response = client.request(method, path, headers={"Authorization": f"Bearer {token}"}, json=body)
+    assert response.status_code == 409, response.text
+    with sessions() as db:
+        newcomer = db.get(models.User, user_id)
+        assert newcomer.username == "innocent-new-user"
+        assert (newcomer.token_version, newcomer.timezone) == (0, "Asia/Taipei")

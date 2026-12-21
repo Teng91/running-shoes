@@ -7,6 +7,7 @@
 
 ### Security
 - **`write_transaction()` 在外層 `user_id=None` 時正確辨識巢狀交易**（#227、TENG-45）：`backend/services/transactions.py` 原以 `db.info.get("application_transaction") is not None` 判斷是否已在交易中，外層以 `user_id=None` 開啟（如 `email_codes.request_email_binding`、註冊、改密碼、邀請碼）時，內層 `write_transaction()` 會誤以為沒有外層交易而提早 `commit`，使外層 `rollback()` 失效，且 `None` ↔ 具體 `user_id` 的跨帳號 scope 檢查被繞過。現在改以鍵是否存在判斷，同 scope 的巢狀呼叫共用外層交易（只 commit 一次），不同 scope（含 `None` 與具體帳號互換）一律拋出 `RuntimeError("Nested transaction cannot change user scope")`；`unit_tests/test_transactional_features.py` 新增巢狀回滾、雙向 scope 切換與寄送綁定碼只 commit 一次的回歸測試。
+- **「登出所有裝置」與更改時區驗證帳號身分與 session 版本；刪除帳號只清以帳號 ID 命名的限流桶**（#228、TENG-46）：`accounts.logout_everywhere()` 與 `set_timezone()` 原本只以 `users.id` 更新，驗證後帳號若被刪除會因 `write_contexts` 外鍵失敗回 500；若 SQLite 已把同一 ID 重用給新帳號，會把新帳號強制登出或改掉其時區；已撤銷的舊 session 也能在取鎖後寫入。現在以請求當下的 `id + backup_id + token_version` 條件寫入並檢查列數，帳號已刪除、已被取代或 session 已撤銷時回 409。刪除帳號清理 `rate_limit_buckets` 改依 `accounts.account_rate_limit_buckets()` 的 (scope, key) 配對，不再誤刪名稱與該 ID 相同帳號（如 `"1"`）的 `auth-failure-account` 登入鎖定。
 
 ## [5.7.7] - 2026-12-20
 
