@@ -2,6 +2,7 @@
 
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import replace
+from datetime import UTC, datetime
 from threading import Barrier
 
 import pytest
@@ -12,6 +13,8 @@ from sqlalchemy.orm import sessionmaker
 from backend import models
 from backend.app_factory import create_app
 from backend.database import configure_sqlite_connection
+from backend.services import email_codes
+from backend.services.transactions import write_transaction
 from backend.settings import settings
 from unit_tests.token_helpers import token_for_name
 
@@ -228,3 +231,68 @@ def test_factory_strava_quota_uses_same_limit_as_manual_runs(feature_app):
         assert db.query(models.Run).count() == 1
         assert db.query(models.StravaImport).count() == 0
         assert db.query(models.Shoe.mileage).scalar() == 5
+
+
+def _count_commits(db):
+    commits = []
+    event.listen(db, "after_commit", lambda _session: commits.append(1))
+    return commits
+
+
+def _code_hashes(db):
+    return sorted(code.code_hash for code in db.query(models.EmailCode).all())
+
+
+def _code(user_id, code_hash):
+    return models.EmailCode(user_id=user_id, purpose="verify_email", email=f"{code_hash}@example.com",
+                            code_hash=code_hash, expires_at=datetime(2030, 1, 1, tzinfo=UTC), attempts=0)
+
+
+def test_nested_account_less_transaction_commits_once_and_rolls_back_together(db):
+    """TENG-45: an outer write_transaction(db) without a user still owns nested calls."""
+    users = [models.User(username=name, hashed_password="synthetic") for name in ("first", "second")]
+    db.add_all(users)
+    db.commit()
+    first_id, second_id = users[0].id, users[1].id
+    commits = _count_commits(db)
+    with pytest.raises(RuntimeError, match="outer failure"):
+        with write_transaction(db):
+            db.add(_code(first_id, "outer_hash"))
+            with write_transaction(db):
+                db.add(_code(second_id, "inner_hash"))
+            raise RuntimeError("outer failure")
+    assert commits == [] and _code_hashes(db) == []
+    with write_transaction(db):
+        db.add(_code(first_id, "outer_hash"))
+        with write_transaction(db):
+            db.add(_code(second_id, "inner_hash"))
+    assert commits == [1] and _code_hashes(db) == ["inner_hash", "outer_hash"]
+    assert "application_transaction" not in db.info
+
+
+@pytest.mark.parametrize(("outer", "inner"), [(None, "user"), ("user", None)])
+def test_nested_transaction_cannot_switch_between_account_less_and_user_scope(db, outer, inner):
+    """TENG-45: None and a real user id are different scopes in both directions."""
+    user = models.User(username="scoped", hashed_password="synthetic")
+    db.add(user)
+    db.commit()
+    scope = {None: None, "user": user.id}
+    commits = _count_commits(db)
+    with pytest.raises(RuntimeError, match="cannot change user scope"):
+        with write_transaction(db, scope[outer]):
+            with write_transaction(db, scope[inner]):
+                pass
+    assert commits == [] and db.query(models.WriteContext).count() == 0
+    assert "application_transaction" not in db.info
+
+
+def test_email_binding_request_commits_once(db):
+    """TENG-45: request_email_binding's nested _issue shares the outer transaction."""
+    user = models.User(username="binder", hashed_password="synthetic")
+    db.add(user)
+    db.commit()
+    commits = _count_commits(db)
+    sent = []
+    email_codes.request_email_binding(db, user, "bind@example.com", send=lambda *mail: sent.append(mail),
+                                      secret_key="s" * 40)
+    assert commits == [1] and len(sent) == 1 and db.query(models.EmailCode).count() == 1
