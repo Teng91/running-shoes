@@ -35,7 +35,8 @@ MAX_REASON_CHARS = 8_000
 LAYOUT_PREFIXES = ("frontend/templates/", "frontend/css/", "frontend/runtime/")
 LAYOUT_FILES = {"frontend/assets.json", "unit_tests/frontend_layout.cjs"}
 HOOK_TIMEOUT_SECONDS = 600  # mirrors .claude/settings.json Stop hook timeout
-HOOK_BUDGET_SECONDS = 570  # shared deadline across all steps; leave 30 s headroom before Claude kills the hook
+HOOK_KILL_HEADROOM_SECONDS = 30  # reap child processes before Claude kills the hook
+HOOK_BUDGET_SECONDS = HOOK_TIMEOUT_SECONDS - HOOK_KILL_HEADROOM_SECONDS  # shared deadline across all steps
 CHECK_TIMEOUT_SECONDS = 540  # max single-check cap; verify takes ~4-5 min on Windows
 BROWSER_PROBE_TIMEOUT_SECONDS = 120
 # The browser watchdog must fire first so it can reap the whole Playwright process tree (SPEC-024).
