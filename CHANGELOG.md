@@ -2,6 +2,9 @@
 
 ## [Unreleased]
 
+### Changed
+- **Stop Hook 預算由逾時上限推導、文件補上 v5.6.9～v5.7.8**：`scripts/claude_stop_hook.py` 的 `HOOK_BUDGET_SECONDS` 改由 `HOOK_TIMEOUT_SECONDS` 扣掉 `HOOK_KILL_HEADROOM_SECONDS`（30 秒）算出，測試核對 `HOOK_TIMEOUT_SECONDS` 與 `.claude/settings.json` 的 Stop hook `timeout` 相同；`docs/architecture.md` 的演進順序補上 v5.6.9～v5.7.8，`AGENTS.md` 說明 `release-check` 也保留並上傳重跑與失敗的診斷資料。執行行為不變。
+
 ## [5.7.8] - 2026-12-21
 
 ### Fixed

@@ -41,6 +41,7 @@ def test_project_stop_hook_uses_local_launcher():
     hook = settings["hooks"]["Stop"][0]["hooks"][0]
 
     assert "claude_stop_hook_launcher.cjs" in hook["command"]
+    assert claude_stop_hook.HOOK_TIMEOUT_SECONDS == hook["timeout"]
     assert claude_stop_hook.HOOK_BUDGET_SECONDS < hook["timeout"]
     assert (
         claude_stop_hook.LAYOUT_WATCHDOG_SECONDS
