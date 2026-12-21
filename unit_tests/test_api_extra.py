@@ -4,6 +4,7 @@ import asyncio
 import builtins
 import csv
 import io
+import json
 import re
 from dataclasses import replace
 from types import SimpleNamespace
@@ -806,7 +807,7 @@ def test_static_asset_and_non404_http_errors(client):
 
     service_worker = client.get("/service-worker.js")
     assert service_worker.status_code == 200
-    assert "running-shoes-shell-v172" in service_worker.text
+    assert "running-shoes-shell-v173" in service_worker.text
 
     agent_script = client.get("/app-agent.js")
     assert agent_script.status_code == 200
@@ -839,6 +840,35 @@ def test_static_asset_and_non404_http_errors(client):
     method_error = client.post("/api/agent/providers")
     assert method_error.status_code == 405
     assert method_error.json()["detail"] == "Method Not Allowed"
+
+
+def test_index_html_is_always_served_with_revalidation(client):
+    """TENG-47: "/index.html" must not bypass the SPA shell's no-cache header."""
+    for path in ("/", "/index.html", "/some/spa/route"):
+        response = client.get(path)
+        assert response.status_code == 200
+        assert response.headers["cache-control"] == "no-cache, must-revalidate", path
+    assert "cache-control" not in client.get("/app.js").headers
+
+
+def test_http_exception_429_reports_rate_limited_code(client, monkeypatch):
+    """TENG-47: every 429 shares ApiRateLimitMiddleware's machine-readable code."""
+    from backend.app_factory import http_exception_handler
+
+    request = SimpleNamespace(url=SimpleNamespace(path="/api/auth/login"))
+    response = asyncio.run(http_exception_handler(
+        request, StarletteHTTPException(status_code=429, detail="busy", headers={"Retry-After": "30"})
+    ))
+    body = json.loads(response.body)
+    assert response.status_code == 429
+    assert body["error"] == {"code": "rate_limited", "message": "busy"}
+    assert response.headers["Retry-After"] == "30"
+
+    _limits(monkeypatch, auth_rate_limit_per_minute=1)
+    payload = {"username": "nobody", "password": "wrong-password"}
+    statuses = [client.post("/api/auth/login", json=payload) for _ in range(2)]
+    assert statuses[-1].status_code == 429
+    assert statuses[-1].json()["error"]["code"] == "rate_limited"
 
 
 def test_404_handler_falls_back_when_path_resolution_fails(monkeypatch):

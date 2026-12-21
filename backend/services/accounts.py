@@ -2,7 +2,7 @@
 import secrets
 from functools import cache
 
-from sqlalchemy import delete, func
+from sqlalchemy import and_, delete, func, or_
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
@@ -155,13 +155,28 @@ def _void_email_codes(db: Session, user_id: int) -> None:
     db.execute(delete(models.EmailCode).where(models.EmailCode.user_id == user_id))
 
 
+def _update_same_account(db: Session, user: models.User, values: dict) -> None:
+    """Write ``values`` only to the account and session state the request verified (TENG-46).
+
+    The snapshot is taken before the writer is reserved: SQLite reuses the highest user id,
+    so the id alone may already name a newer account, and a sign-out everywhere or password
+    change since then revokes the verifying session. ``users`` is not audited, so the write
+    needs no write context that would fail its foreign key for a deleted account.
+    """
+    user_id, backup_id, token_version = user.id, user.backup_id, user.token_version
+    with write_transaction(db):
+        changed = db.query(models.User).filter(
+            models.User.id == user_id,
+            models.User.backup_id == backup_id,
+            models.User.token_version == token_version,
+        ).update(values, synchronize_session=False)
+        if not changed:
+            raise Conflict(CREDENTIALS_CHANGED)
+
+
 def logout_everywhere(db: Session, user: models.User) -> dict:
     """SPEC-088: end every session of the account, this one included, keeping the password."""
-    user_id = user.id
-    with write_transaction(db, user_id, reason="account.logout_all"):
-        db.query(models.User).filter(models.User.id == user_id).update(
-            {models.User.token_version: models.User.token_version + 1}, synchronize_session=False,
-        )
+    _update_same_account(db, user, {models.User.token_version: models.User.token_version + 1})
     return {"ok": True}
 
 
@@ -172,22 +187,28 @@ def set_timezone(db: Session, user: models.User, name: str) -> dict:
     """
     if not clock.is_timezone_name(name):
         raise Invalid("Unknown time zone")
-    user_id = user.id
-    with write_transaction(db, user_id, reason="account.timezone"):
-        db.query(models.User).filter(models.User.id == user_id).update(
-            {models.User.timezone: name}, synchronize_session=False,
-        )
+    _update_same_account(db, user, {models.User.timezone: name})
     zone = clock.zone(name)
     return {"timezone": zone.key, "today": clock.local_today(zone).isoformat()}
 
 
-def account_rate_limit_keys(user_id: int) -> tuple[str, ...]:
-    """Bucket keys that name this account in `backend.rate_limits` windows (SPEC-093).
+_ACCOUNT_ID_SCOPES = ("agent-user", "agent-user-daily", "model-refresh-user",
+                      "restore-preview-user", "strava-upload-user")
 
-    Per-account windows use the bare id; mail and code-attempt windows prefix it.
+
+def account_rate_limit_buckets(user_id: int) -> tuple[tuple[str, str], ...]:
+    """(scope, bucket key) pairs that name this account in `backend.rate_limits` windows (SPEC-093).
+
+    Per-account windows use the bare id; mail and code-attempt windows prefix it. Each key is
+    tied to its scope (TENG-46): a username such as "1" keys the `auth-failure-account`
+    lockout, which deleting the account with id 1 must leave alone.
     """
     account = f"user:{user_id}"
-    return (str(user_id), account, f"reset:{account}", f"verify_email:{account}", f"reset_password:{account}")
+    return (
+        *((scope, str(user_id)) for scope in _ACCOUNT_ID_SCOPES),
+        ("mail-account", account), ("mail-account", f"reset:{account}"),
+        ("code-attempt", f"verify_email:{account}"), ("code-attempt", f"reset_password:{account}"),
+    )
 
 
 def _account_tables():
@@ -221,8 +242,9 @@ def _delete_account_rows(db: Session, user_id: int) -> None:
     db.execute(delete(models.WriteContext).where(models.WriteContext.user_id == user_id))
     # SPEC-093: SQLite reuses the highest user id, so per-account throttling windows keyed
     # by the id must go too, or the next account would inherit today's AI and upload use.
-    db.execute(delete(models.RateLimitBucket).where(
-        models.RateLimitBucket.bucket_key.in_(account_rate_limit_keys(user_id))))
+    db.execute(delete(models.RateLimitBucket).where(or_(*(
+        and_(models.RateLimitBucket.scope == scope, models.RateLimitBucket.bucket_key == key)
+        for scope, key in account_rate_limit_buckets(user_id)))))
     db.execute(delete(models.User).where(models.User.id == user_id))
 
 

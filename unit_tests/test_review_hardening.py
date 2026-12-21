@@ -97,17 +97,39 @@ def test_deleting_an_account_clears_the_throttling_windows_named_by_its_id(clien
     rate_limits.enforce_mail_limits(request, f"reset:user:{user_id}")
     rate_limits.enforce_code_attempt_limit(request, email_codes.VERIFY_EMAIL, f"user:{user_id}")
     rate_limits.enforce_code_attempt_limit(request, email_codes.RESET_PASSWORD, f"user:{user_id}")
-    account_keys = set(accounts.account_rate_limit_keys(user_id))
-    scopes_before = {row.scope for row in db.query(models.RateLimitBucket) if row.bucket_key in account_keys}
+    account_buckets = set(accounts.account_rate_limit_buckets(user_id))
+    stored_before = {(row.scope, row.bucket_key) for row in db.query(models.RateLimitBucket)}
+    assert account_buckets <= stored_before
     assert {"agent-user", "agent-user-daily", "model-refresh-user", "restore-preview-user",
-            "strava-upload-user", "mail-account", "code-attempt"} <= scopes_before
+            "strava-upload-user", "mail-account", "code-attempt"} == {scope for scope, _key in account_buckets}
 
     response = client.post("/api/auth/delete-account", headers=headers, json={"password": PASSWORD})
     assert response.status_code == 200, response.text
     db.expire_all()
     remaining = {(row.scope, row.bucket_key) for row in db.query(models.RateLimitBucket)}
-    assert not {key for _scope, key in remaining} & account_keys
+    assert not remaining & account_buckets
     assert ("agent-global", "global") in remaining and ("agent-ip", "203.0.113.9") in remaining
+
+
+def test_deleting_an_account_keeps_the_login_lockout_of_a_name_equal_to_its_id(client, db):
+    """TENG-46: the `auth-failure-account` lockout of the account named "1" is not keyed by id 1."""
+    assert _register(client, "alice").status_code == 200
+    headers = _login(client, "alice")
+    alice_id = db.query(models.User).filter_by(username="alice").one().id
+    assert _register(client, str(alice_id)).status_code == 200
+    name_key = accounts.username_key(str(alice_id))
+    db.add(models.RateLimitBucket(scope="auth-failure-account", bucket_key=name_key,
+                                  window_started=1e12, event_count=100))
+    db.add(models.RateLimitBucket(scope="auth-failure-client", bucket_key=f"203.0.113.9|{name_key}",
+                                  window_started=1e12, event_count=10))
+    db.commit()
+
+    response = client.post("/api/auth/delete-account", headers=headers, json={"password": PASSWORD})
+    assert response.status_code == 200, response.text
+    db.expire_all()
+    lockout = db.query(models.RateLimitBucket).filter_by(scope="auth-failure-account", bucket_key=name_key).one()
+    assert lockout.event_count == 100
+    assert db.query(models.RateLimitBucket).filter_by(scope="auth-failure-client").count() == 1
 
 
 def test_a_username_and_its_email_share_one_password_reset_mail_budget(client, db, monkeypatch):

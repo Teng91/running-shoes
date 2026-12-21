@@ -42,7 +42,7 @@
 
 - `frontend/app-state.js` 的 `APP_UTC_OFFSET_MINUTES`（480，Python 測試比對 `clock.APP_TIMEZONE`）與 `appCalendarDate()`；`localDateISO()`、`previousMonthValue()`、Strava 預設區間、儀表板日期與年份選單都改用它。
 - `services/runs.update_run`：只送 `km`、且已有 `duration_seconds` 時以新距離檢查 `is_plausible_duration`。
-- `services/accounts.account_rate_limit_keys()` 列出 `rate_limits` 以帳號命名的 key，`delete_account` 在同一交易刪除。
+- `services/accounts.account_rate_limit_buckets()` 列出 `rate_limits` 以帳號命名的 (scope, key)（TENG-46 起依 scope 限縮），`delete_account` 在同一交易刪除。
 - `routers/auth.request_password_reset` 以 `email_codes.attempt_key()` 組成寄信 key。
 - `accounts.register`：`username.casefold() in admin_names` 時，除非是 open 模式且沒有任何帳號，否則回「Username already registered」。
 - `auth.get_current_user`：`payload.get("aid") != user.backup_id` 一律 401。測試用 `unit_tests/token_helpers.token_for()` 簽發含 `aid` 的 token。

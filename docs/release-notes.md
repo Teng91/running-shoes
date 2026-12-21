@@ -4,6 +4,14 @@
 每版的摘要見 [CHANGELOG.md](../CHANGELOG.md)；目前的功能與操作方式以 [README](../README.md) 為準。
 這裡保留當時的文字，後續版本可能已調整其中的行為。
 
+### 交易巢狀辨識、帳號身分驗證強化與 429 錯誤碼統一（v5.7.8）
+
+- `backend/services/transactions.py`：`write_transaction()` 改以 `application_transaction` 鍵是否存在判斷巢狀交易，外層 `user_id=None` 時內層不再提早 commit；不同 scope（含 `None` 與具體帳號互換）一律拋 `RuntimeError`（PR #230、#227、TENG-45）。
+- `backend/app_factory.py`：錯誤碼對照抽成 `HTTP_ERROR_CODES` 並補上 `429 → rate_limited`；直接請求 `/index.html` 改走 `_index_response()`，帶 `Cache-Control: no-cache, must-revalidate`（PR #231、#229、TENG-47）。
+- `backend/services/accounts.py`：`logout_everywhere()` 與 `set_timezone()` 以 `id + backup_id + token_version` 條件寫入並檢查列數，帳號已刪除、被取代或 session 已撤銷時回 409；刪除帳號只清 `account_rate_limit_buckets()` 列出的 (scope, key) 限流桶（PR #232、#228、TENG-46）。
+- `backend/services/email_codes.py`：`request_password_reset()` 查詢與簽發收進同一 `write_transaction` 並只用交易內取得的信箱寄信；`_redeem()` 先在交易內確認請求帳號仍存在，不符回 409／`BAD_CODE`（PR #233、#226、TENG-44）。
+- 回滾：無 schema 或資料遷移，直接部署 v5.7.7 image 即可；新增的 409 回應僅出現在帳號併發變動時。Asset 5.7.8／shell v173，schema 16、備份 v7 與既有 API 形狀不變（`429` 的 `error.code` 由 `http_error` 改為 `rate_limited`）。
+
 ### Stop Hook 總逾時預算與訊號回收、架構棘輪補漏、CI 診斷上傳與瀏覽器程序清理（v5.7.7）
 
 - `scripts/claude_stop_hook.py`、`scripts/claude_stop_hook_launcher.cjs`：整個 Stop Hook 改為共用 570 秒單調時鐘總逾時預算，動態縮短 `browser_runner.py` watchdog 並於不足 90 秒時跳過版面檢查，逾時或收到 `SIGTERM`／`SIGINT`／`SIGHUP` 時轉送訊號並回收子程序樹（PR #218、#217、TENG-39）。

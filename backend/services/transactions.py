@@ -11,6 +11,10 @@ from sqlalchemy.orm import Session
 from backend.models import User, WriteContext
 from backend.services.retention import prune_account_history
 
+# db.info key whose presence marks an open application transaction. Its value is
+# the owning user id, which is None for account-less writes such as registration,
+# so presence (not the value) decides whether a call is nested.
+_TRANSACTION_OWNER = "application_transaction"
 
 def reserve_user_write(db: Session, user_id: int | None) -> None:
     # An actual SQL write starts the SQLite transaction before any business read.
@@ -28,15 +32,14 @@ def write_transaction(
     db: Session, user_id: int | None = None, *, reason: str = "application.write",
     operation_id: str | None = None,
 ) -> Iterator[None]:
-    owner = db.info.get("application_transaction")
-    if owner is not None:
-        if owner != user_id:
+    if _TRANSACTION_OWNER in db.info:
+        if db.info[_TRANSACTION_OWNER] != user_id:
             raise RuntimeError("Nested transaction cannot change user scope")
         yield
         return
     try:
         reserve_user_write(db, user_id)
-        db.info["application_transaction"] = user_id
+        db.info[_TRANSACTION_OWNER] = user_id
         if user_id is not None:
             statement = sqlite_insert(WriteContext).values(
                 user_id=user_id, operation_id=operation_id or str(uuid4()), reason=reason
@@ -56,4 +59,4 @@ def write_transaction(
         db.rollback()
         raise
     finally:
-        db.info.pop("application_transaction", None)
+        db.info.pop(_TRANSACTION_OWNER, None)

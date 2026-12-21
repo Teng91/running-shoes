@@ -3,6 +3,7 @@
 import re
 import smtplib
 import ssl
+from contextlib import contextmanager
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -573,6 +574,9 @@ def test_email_writes_refuse_a_session_revoked_by_sign_out_everywhere(client, db
         else:
             email_codes.remove_email(db, user)
     assert _user(db, "Stale").email == "stale@example.com"
+    if action == "confirm":  # TENG-44: the stale session neither spends nor counts the pending code
+        pending = db.query(models.EmailCode).filter(models.EmailCode.user_id == user.id).one()
+        assert pending.attempts == 0
 
 
 @pytest.mark.parametrize("reuse", [False, True])
@@ -599,3 +603,113 @@ def test_email_writes_for_a_deleted_account_never_touch_the_account_reusing_its_
     if reuse:
         assert _user(db, "Innocent").email == "innocent@example.com"
     assert db.query(models.EmailCode).count() == 0
+
+
+def _around_first_transaction(monkeypatch, *, before=None, after=None):
+    """Run a concurrent change just before, or just after, the service's first transaction (TENG-44)."""
+    real = email_codes.write_transaction
+    fired = []
+
+    @contextmanager
+    def once(db, *args, **kwargs):
+        first = not fired
+        fired.append(True)
+        if first and before:
+            before()
+        with real(db, *args, **kwargs):
+            yield
+        if first and after:
+            after()
+
+    monkeypatch.setattr(email_codes, "write_transaction", once)
+
+
+def _codes(db, user_id):
+    db.expire_all()
+    return [(row.purpose, row.email, row.code_hash, row.attempts)
+            for row in db.query(models.EmailCode).filter(models.EmailCode.user_id == user_id)]
+
+
+@pytest.mark.parametrize("reuse", [False, True])
+def test_a_reset_request_racing_a_deletion_never_fails_or_reaches_the_account_reusing_its_id(
+        client, db, outbox, monkeypatch, reuse):
+    """TENG-44: the account is looked up and its code issued in one transaction, before any deletion."""
+    headers = _account(client, "Gone")
+    assert _bind(client, outbox, headers, "gone@example.com").status_code == 200
+    gone_id = _user(db, "Gone").id
+    innocent_codes = []
+
+    def replace():
+        accounts.delete_account(db, _user(db, "Gone"), PASSWORD)
+        if reuse:
+            innocent = _account(client, "Innocent")
+            assert _user(db, "Innocent").id == gone_id, "SQLite reused the freed highest id"
+            assert _bind(client, outbox, innocent, "innocent@example.com").status_code == 200
+            assert client.post("/api/auth/password-reset/request",
+                               json={"identifier": "Innocent"}).status_code == 200
+            innocent_codes.extend(_codes(db, gone_id))
+
+    _around_first_transaction(monkeypatch, before=replace)
+    sent = len(outbox.messages)
+    assert client.post("/api/auth/password-reset/request", json={"identifier": "gone@example.com"}).json() == {"ok": True}
+    assert len(outbox.messages) == sent + 2 * reuse, "nothing is mailed for the deleted account"
+    assert _codes(db, gone_id) == innocent_codes, "the new account keeps its own reset code"
+
+
+@pytest.mark.parametrize("reuse", [False, True])
+def test_a_reset_code_is_mailed_to_the_address_it_was_issued_for(client, db, outbox, monkeypatch, reuse):
+    """TENG-44: a deletion (or id reuse) after the code is issued neither fails nor redirects the mail."""
+    headers = _account(client, "Gone")
+    assert _bind(client, outbox, headers, "gone@example.com").status_code == 200
+    gone_id = _user(db, "Gone").id
+
+    def replace():
+        accounts.delete_account(db, _user(db, "Gone"), PASSWORD)
+        if reuse:
+            innocent = _account(client, "Innocent")
+            assert _user(db, "Innocent").id == gone_id, "SQLite reused the freed highest id"
+            assert _bind(client, outbox, innocent, "innocent@example.com").status_code == 200
+
+    _around_first_transaction(monkeypatch, after=replace)
+    sent = len(outbox.messages)
+    assert client.post("/api/auth/password-reset/request", json={"identifier": "Gone"}).json() == {"ok": True}
+    resets = [to for to, _subject, body in outbox.messages[sent:] if "用途：重設密碼" in body]
+    assert resets == ["gone@example.com"], "the code goes only to the address it was issued for"
+
+
+@pytest.mark.parametrize("action", ["confirm", "reset"])
+def test_codes_of_the_account_reusing_an_id_are_never_counted_or_spent_by_the_old_account(
+        client, db, outbox, monkeypatch, action):
+    """TENG-44: redeeming checks the verified account inside the code's own transaction."""
+    headers = _account(client, "Gone")
+    assert _bind(client, outbox, headers, "gone@example.com").status_code == 200
+    user = _user(db, "Gone")
+    db.expunge(user)  # the request's snapshot of the account, taken before the deletion
+    secret_key = app.state.settings.secret_key
+
+    def replace():
+        accounts.delete_account(db, _user(db, "Gone"), PASSWORD)
+        innocent = _account(client, "Innocent")
+        assert _user(db, "Innocent").id == user.id, "SQLite reused the freed highest id"
+        assert _bind(client, outbox, innocent, "innocent@example.com").status_code == 200
+        if action == "confirm":
+            assert client.post("/api/auth/email/request", headers=innocent,
+                               json={"email": "next@example.com"}).status_code == 200
+        else:
+            assert client.post("/api/auth/password-reset/request",
+                               json={"identifier": "Innocent"}).status_code == 200
+
+    if action == "confirm":
+        replace()
+        before = _codes(db, user.id)
+        with pytest.raises(Conflict):
+            email_codes.confirm_email_binding(db, user, "000000", secret_key=secret_key)
+    else:
+        # The reset looks "Gone" up, then the account is replaced before its code is redeemed.
+        _around_first_transaction(monkeypatch, before=replace)
+        assert _reset(client, "Gone", "000000", "hijacked-pass1").status_code == 400
+        before = None
+    after = _codes(db, user.id)
+    assert len(after) == 1 and after[0][3] == 0, "no attempt of the new account is spent"
+    if before is not None:
+        assert after == before

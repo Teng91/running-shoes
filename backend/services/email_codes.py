@@ -98,8 +98,13 @@ def _send(send: Send, email: str, purpose: str, code: str) -> None:
     )
 
 
-def _redeem(db: Session, user_id: int, purpose: str, code: str, secret_key: str) -> str:
+def _redeem(db: Session, account: tuple, user_id: int, purpose: str, code: str, secret_key: str,
+            *, mismatch: Exception) -> str:
     """Spend one attempt, then compare; returns the code's email or raises one generic error.
+
+    `account` names the exact account the request verified (TENG-44): if it was deleted, its id
+    reused or its session revoked, `mismatch` is raised before any code is counted or spent, so a
+    stale caller never touches the codes of the account now holding that id.
 
     SPEC-085: the attempt is counted by a single conditional UPDATE before the comparison,
     so concurrent guesses cannot get past MAX_ATTEMPTS by all reading the same count.
@@ -111,6 +116,8 @@ def _redeem(db: Session, user_id: int, purpose: str, code: str, secret_key: str)
     expected = _digest(secret_key, user_id, purpose, code.strip())
     email = None
     with write_transaction(db):
+        if db.query(models.User.id).filter(*account).first() is None:
+            raise mismatch
         spent = db.query(models.EmailCode).filter(
             *current, models.EmailCode.expires_at > _now(), models.EmailCode.attempts < MAX_ATTEMPTS,
         ).update({models.EmailCode.attempts: models.EmailCode.attempts + 1}, synchronize_session=False)
@@ -160,7 +167,8 @@ def confirm_email_binding(db: Session, user: models.User, code: str, *, secret_k
     # Snapshot before the code is spent: that commit releases the writer, and the account may
     # be deleted and its id reused before the second transaction below starts.
     user_id, account = user.id, _same_account(user)
-    address = _redeem(db, user_id, VERIFY_EMAIL, code, secret_key)
+    address = _redeem(db, account, user_id, VERIFY_EMAIL, code, secret_key,
+                      mismatch=Conflict(CREDENTIALS_CHANGED))
     with write_transaction(db):
         owner = _email_owner(db, address)
         if owner is not None and owner.id != user_id:
@@ -221,10 +229,17 @@ def attempt_key(db: Session, identifier: str) -> str:
 
 def request_password_reset(db: Session, identifier: str, *, send: Send, secret_key: str) -> dict:
     """Always the same answer: whether the account or its email exists is never revealed."""
-    user = _account(db, identifier)
-    if user is not None and user.email:
-        code = _issue(db, user.id, RESET_PASSWORD, user.email, secret_key)
-        _send(send, user.email, RESET_PASSWORD, code)
+    target = code = None
+    # TENG-44: look the account up and issue its code in one writer reservation, and mail only
+    # plain snapshots taken there: the account may be deleted, or its id reused by another
+    # account, as soon as the commit releases the writer.
+    with write_transaction(db):
+        user = _account(db, identifier)
+        if user is not None and user.email:
+            target = str(user.email)
+            code = _issue(db, user.id, RESET_PASSWORD, target, secret_key)
+    if target is not None and code is not None:
+        _send(send, target, RESET_PASSWORD, code)
     return {"ok": True}
 
 
@@ -236,7 +251,8 @@ def redeem_password_reset(db: Session, identifier: str, code: str, new_password:
     if user is None:
         raise Invalid(BAD_CODE)
     user_id, backup_id = user.id, user.backup_id
-    redeemed_email = _redeem(db, user_id, RESET_PASSWORD, code, secret_key)
+    account = (models.User.id == user_id, models.User.backup_id == backup_id)
+    redeemed_email = _redeem(db, account, user_id, RESET_PASSWORD, code, secret_key, mismatch=Invalid(BAD_CODE))
     hashed_password = get_password_hash(new_password)
     with write_transaction(db):
         # The code proves only the address it was sent to: if that address is no longer the

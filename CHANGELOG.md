@@ -3,7 +3,17 @@
 ## [Unreleased]
 
 ### Changed
-- **Stop Hook 預算由逾時上限推導、文件補上 v5.6.9～v5.7.7**：`scripts/claude_stop_hook.py` 的 `HOOK_BUDGET_SECONDS` 改由 `HOOK_TIMEOUT_SECONDS` 扣掉 `HOOK_KILL_HEADROOM_SECONDS`（30 秒）算出，測試核對 `HOOK_TIMEOUT_SECONDS` 與 `.claude/settings.json` 的 Stop hook `timeout` 相同；`docs/architecture.md` 的演進順序補上 v5.6.9～v5.7.7，`AGENTS.md` 說明 `release-check` 也保留並上傳重跑與失敗的診斷資料。執行行為不變。
+- **Stop Hook 預算由逾時上限推導、文件補上 v5.6.9～v5.7.8**：`scripts/claude_stop_hook.py` 的 `HOOK_BUDGET_SECONDS` 改由 `HOOK_TIMEOUT_SECONDS` 扣掉 `HOOK_KILL_HEADROOM_SECONDS`（30 秒）算出，測試核對 `HOOK_TIMEOUT_SECONDS` 與 `.claude/settings.json` 的 Stop hook `timeout` 相同；`docs/architecture.md` 的演進順序補上 v5.6.9～v5.7.8，`AGENTS.md` 說明 `release-check` 也保留並上傳重跑與失敗的診斷資料。執行行為不變。
+
+## [5.7.8] - 2026-12-21
+
+### Fixed
+- **所有 `429` 回應統一回傳 `error.code = "rate_limited"`，直接請求 `/index.html` 也帶 `Cache-Control: no-cache, must-revalidate`**（PR #231、#229、TENG-47）：`app_factory.http_exception_handler` 的狀態碼對照表原本漏列 `429`，認證／登入鎖定／AI／還原預覽／Strava／驗證碼等 SQLite 限流與單槽忙碌的 `429` 回傳 `"http_error"`，與 `ApiRateLimitMiddleware` 的 `"rate_limited"` 不一致；對照表抽成 `HTTP_ERROR_CODES` 並補上 `429`。直接請求 `/index.html` 原本以一般靜態檔回傳而遺漏 SPA 外殼的重新驗證標頭，現在與 `/` 一樣走 `_index_response()`。
+
+### Security
+- **`write_transaction()` 在外層 `user_id=None` 時正確辨識巢狀交易**（PR #230、#227、TENG-45）：`backend/services/transactions.py` 原以 `db.info.get("application_transaction") is not None` 判斷是否已在交易中，外層以 `user_id=None` 開啟（如 `email_codes.request_email_binding`、註冊、改密碼、邀請碼）時，內層 `write_transaction()` 會誤以為沒有外層交易而提早 `commit`，使外層 `rollback()` 失效，且 `None` ↔ 具體 `user_id` 的跨帳號 scope 檢查被繞過。現在改以鍵是否存在判斷，同 scope 的巢狀呼叫共用外層交易（只 commit 一次），不同 scope（含 `None` 與具體帳號互換）一律拋出 `RuntimeError("Nested transaction cannot change user scope")`；`unit_tests/test_transactional_features.py` 新增巢狀回滾、雙向 scope 切換與寄送綁定碼只 commit 一次的回歸測試。
+- **「登出所有裝置」與更改時區驗證帳號身分與 session 版本；刪除帳號只清以帳號 ID 命名的限流桶**（PR #232、#228、TENG-46）：`accounts.logout_everywhere()` 與 `set_timezone()` 原本只以 `users.id` 更新，驗證後帳號若被刪除會因 `write_contexts` 外鍵失敗回 500；若 SQLite 已把同一 ID 重用給新帳號，會把新帳號強制登出或改掉其時區；已撤銷的舊 session 也能在取鎖後寫入。現在以請求當下的 `id + backup_id + token_version` 條件寫入並檢查列數，帳號已刪除、已被取代或 session 已撤銷時回 409。刪除帳號清理 `rate_limit_buckets` 改依 `accounts.account_rate_limit_buckets()` 的 (scope, key) 配對，不再誤刪名稱與該 ID 相同帳號（如 `"1"`）的 `auth-failure-account` 登入鎖定。
+- **密碼重設請求與驗證碼核銷在交易內核對帳號身分**（PR #233、#226、TENG-44）：`email_codes.request_password_reset()` 原本在交易外查詢帳號、commit 後再讀 ORM 的 `user.email` 寄信，查詢與簽發之間帳號被刪除會因外鍵失敗回 500，ID 被 SQLite 重用時會覆寫新帳號的重設碼並把碼寄到新帳號信箱，簽發後被刪除則拋 `ObjectDeletedError`。現在查詢與簽發收進同一個 `write_transaction`，只用交易內取得的信箱字串寄信。`_redeem()` 改為先在同一交易內確認請求驗證的帳號（綁定：`id + backup_id + token_version`；重設：`id + backup_id`）仍存在，不符即拋 409／`BAD_CODE`，不再遞增或刪除 ID 重用後新帳號、或已撤銷 session 的驗證碼。Asset 5.7.8／shell v173，schema 16 不變。
 
 ## [5.7.7] - 2026-12-20
 
