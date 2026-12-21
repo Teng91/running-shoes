@@ -75,6 +75,11 @@ async def validation_exception_handler(request: Request, exc: Exception) -> Resp
 UNSERVED_FRONTEND_ENTRIES = frozenset({"templates", "css", "assets.json"})
 
 
+# Machine-readable error codes for HTTPException responses; 429 matches ApiRateLimitMiddleware.
+HTTP_ERROR_CODES = {400: "invalid", 401: "unauthorized", 403: "forbidden", 409: "conflict",
+                    413: "too_large", 422: "validation", 429: "rate_limited"}
+
+
 def _index_response(frontend_dir: Path) -> FileResponse:
     return FileResponse(
         frontend_dir / "index.html",
@@ -87,8 +92,7 @@ async def http_exception_handler(request: Request, exc: Exception) -> Response:
     exc = cast(StarletteHTTPException, exc)
     if exc.status_code != 404:
         return JSONResponse(
-            {"detail": exc.detail, "error": {"code": getattr(exc, "code", None) or {400: "invalid", 401: "unauthorized",
-                403: "forbidden", 409: "conflict", 413: "too_large", 422: "validation"}.get(exc.status_code, "http_error"),
+            {"detail": exc.detail, "error": {"code": getattr(exc, "code", None) or HTTP_ERROR_CODES.get(exc.status_code, "http_error"),
                 "message": exc.detail}}, status_code=exc.status_code, headers=exc.headers
         )
     path = request.url.path
@@ -100,7 +104,8 @@ async def http_exception_handler(request: Request, exc: Exception) -> Response:
     except (OSError, ValueError):
         return _index_response(frontend_dir)
     root = frontend_dir.resolve()
-    if root in candidate.parents and candidate.is_file():
+    # The SPA shell must always revalidate, whether requested as "/" or "/index.html".
+    if root in candidate.parents and candidate.is_file() and candidate != root / "index.html":
         if candidate.relative_to(root).parts[0].casefold() not in UNSERVED_FRONTEND_ENTRIES:
             return FileResponse(candidate)
     return _index_response(frontend_dir)
