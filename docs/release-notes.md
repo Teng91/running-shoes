@@ -4,6 +4,12 @@
 每版的摘要見 [CHANGELOG.md](../CHANGELOG.md)；目前的功能與操作方式以 [README](../README.md) 為準。
 這裡保留當時的文字，後續版本可能已調整其中的行為。
 
+### Stop Hook 預算由逾時上限推導與架構文件補齊演進紀錄（v5.7.9）
+
+- `scripts/claude_stop_hook.py`：`HOOK_BUDGET_SECONDS` 改由 `HOOK_TIMEOUT_SECONDS` 扣掉 `HOOK_KILL_HEADROOM_SECONDS`（30 秒）算出，數值仍是 570 秒；`unit_tests/test_claude_stop_hook.py` 核對 `HOOK_TIMEOUT_SECONDS` 與 `.claude/settings.json` 的 Stop hook `timeout` 相同（PR #235）。
+- `docs/architecture.md` 的演進順序補上 v5.6.9～v5.7.8；`AGENTS.md` 說明 `release-check` 也保留並上傳重跑與失敗的診斷資料（PR #235）。
+- 回滾：只改開發工具與文件，直接部署 v5.7.8 image 即可；Asset 5.7.9／shell v174，schema 16、備份 v7 與 API 形狀不變。
+
 ### 交易巢狀辨識、帳號身分驗證強化與 429 錯誤碼統一（v5.7.8）
 
 - `backend/services/transactions.py`：`write_transaction()` 改以 `application_transaction` 鍵是否存在判斷巢狀交易，外層 `user_id=None` 時內層不再提早 commit；不同 scope（含 `None` 與具體帳號互換）一律拋 `RuntimeError`（PR #230、#227、TENG-45）。
