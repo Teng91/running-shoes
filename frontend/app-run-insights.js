@@ -61,7 +61,7 @@ function renderRunLog() {
   document.getElementById('run-table').innerHTML = filtered.length ? filtered.map(run => {
     const shoe = runLog.runShoe(run.shoe_id);
     const color = shoe ? shoeFormat.shoeColor(shoe.id) : '#64748b';
-    const shoeText = shoe ? `${esc(shoe.brand)} ${esc(shoe.model)}` : '鞋款已刪除';
+    const shoeText = shoe ? `${esc(shoe.brand)} ${esc(shoe.model)}` : shoeFormat.DELETED_SHOE_NAME;
     const source = run.strava_id ? '<span class="run-source strava">Strava</span>' : '<span class="run-source">手動</span>';
     const time = run.duration_seconds ? runFormat.formatRunDuration(run.duration_seconds) : '—';
     const activity = run.activity_type && run.activity_type !== 'road'
@@ -153,7 +153,7 @@ function renderRunCalendar(filtered, month) {
     const items = dayRuns.map(run => {
       if (run.shoes) return run.shoes.map(group => {
         const shoe = runLog.runShoe(group.shoe_id);
-        return `<button class="calendar-run" data-click="filter-run-day" data-date="${date}">${esc(shoe?.model || '已刪除')}</button>`;
+        return `<button class="calendar-run" data-click="filter-run-day" data-date="${date}">${esc(shoe?.model || shoeFormat.DELETED_SHOE_NAME)}</button>`;
       }).join('');
       const shoe = runLog.runShoe(run.shoe_id);
       return `<button class="calendar-run" data-click="open-run" data-run-id="${run.id}">${esc(shoe?.model || '跑鞋')}</button>`;
@@ -171,7 +171,7 @@ function renderRunShoeChart(shoeStats) {
   const legend = document.getElementById('run-shoe-legend');
   legend.innerHTML = entries.length ? entries.map(([, stats], index) => {
     const shoe = shoeList[index];
-    const name = shoe ? `${shoe.brand} ${shoe.model}` : '鞋款已刪除';
+    const name = shoe ? `${shoe.brand} ${shoe.model}` : shoeFormat.DELETED_SHOE_NAME;
     const percentage = total > 0 ? stats.km / total * 100 : 0;
     return `<div class="run-shoe-legend-row"><div class="run-shoe-legend-name"><span class="run-shoe-legend-dot" style="background:${colors[index]}"></span><span>${esc(name)}</span></div><span class="run-shoe-legend-pct">${percentage.toFixed(1)}%</span><span class="run-shoe-legend-km">${stats.km.toFixed(2)} km</span><span class="run-shoe-legend-count">${stats.count} 次</span></div>`;
   }).join('') : '<div class="empty-state">這個月還沒有鞋款里程。</div>';
@@ -179,7 +179,7 @@ function renderRunShoeChart(shoeStats) {
   const cardBg = getThemeColor('--card', '#1a1d2e');
   appCharts.drawChart('runShoes', 'chart-run-shoes', {
     type: 'doughnut',
-    data: { labels: shoeList.map(shoe => shoe ? `${shoe.brand} ${shoe.model}` : '鞋款已刪除'), datasets: [{ data: entries.map(([, stats]) => stats.km), backgroundColor: colors, borderColor: cardBg, borderWidth: 3 }] },
+    data: { labels: shoeList.map(shoe => shoe ? `${shoe.brand} ${shoe.model}` : shoeFormat.DELETED_SHOE_NAME), datasets: [{ data: entries.map(([, stats]) => stats.km), backgroundColor: colors, borderColor: cardBg, borderWidth: 3 }] },
     options: { maintainAspectRatio: false, cutout: '60%', plugins: { legend: { display: false }, tooltip: { callbacks: { label: context => ` ${context.label}: ${total > 0 ? (context.raw / total * 100).toFixed(1) : '0.0'}% / ${context.raw.toFixed(2)} km / ${entries[context.dataIndex][1].count} 次` } } } },
   });
 }

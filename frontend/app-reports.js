@@ -24,7 +24,7 @@ registerFeatureReset('monthly-reports', () => {
 });
 
 function previousMonthValue(now = new Date()) {
-  // 依服務的台灣日曆（SPEC-093）；當月尚未結束，預設回上個完整月
+  // 依帳號時區的日曆（SPEC-147）；當月尚未結束，預設回上個完整月
   const { year, month: currentMonth } = appCalendar.appCalendarDate(now);
   const month = currentMonth - 1; // 0-based
   const prevMonth = month === 0 ? 12 : month;

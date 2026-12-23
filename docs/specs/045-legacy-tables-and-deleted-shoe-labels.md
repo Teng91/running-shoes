@@ -2,6 +2,7 @@
 
 - 狀態：Implemented
 - Owner：Running Shoes maintainers
+- 後續調整：v5.7.11 起堆疊圖系列與日曆標籤都改稱「鞋款已刪除」，與後端 `DELETED_SHOE_NAME` 一致。
 - 關聯 issue／ADR：[SPEC-017](017-consistent-statistics-and-feature-lifecycles.md)、[SPEC-044](044-annual-goal-overview.md)
 
 ## Problem

@@ -102,9 +102,9 @@ def _redeem(db: Session, account: tuple, user_id: int, purpose: str, code: str, 
             *, mismatch: Exception) -> str:
     """Spend one attempt, then compare; returns the code's email or raises one generic error.
 
-    `account` names the exact account the request verified (TENG-44): if it was deleted, its id
-    reused or its session revoked, `mismatch` is raised before any code is counted or spent, so a
-    stale caller never touches the codes of the account now holding that id.
+    `account` names the exact account the request verified (TENG-44): if it was deleted or its
+    session revoked, `mismatch` is raised before any code is counted or spent, so a stale caller
+    never touches an account's codes.
 
     SPEC-085: the attempt is counted by a single conditional UPDATE before the comparison,
     so concurrent guesses cannot get past MAX_ATTEMPTS by all reading the same count.
@@ -138,9 +138,9 @@ def _email_owner(db: Session, email: str) -> models.User | None:
 def _same_account(user: models.User) -> tuple:
     """Filters naming exactly the signed-in account as it was verified (SPEC-093, TENG-22).
 
-    SQLite reuses the highest user id, so the id alone may already name a newer account once
-    the verified one was deleted; a sign-out everywhere or password change also revokes the
-    session that asked for the write.
+    The verified account may have been deleted since, and a sign-out everywhere or password
+    change revokes the session that asked for the write. User ids are never reused (v5.7.10);
+    `backup_id` stays as a second check.
     """
     return (models.User.id == user.id, models.User.backup_id == user.backup_id,
             models.User.token_version == user.token_version)
@@ -165,7 +165,7 @@ def request_email_binding(db: Session, user: models.User, email: str, *, send: S
 
 def confirm_email_binding(db: Session, user: models.User, code: str, *, secret_key: str) -> dict:
     # Snapshot before the code is spent: that commit releases the writer, and the account may
-    # be deleted and its id reused before the second transaction below starts.
+    # be deleted before the second transaction below starts.
     user_id, account = user.id, _same_account(user)
     address = _redeem(db, account, user_id, VERIFY_EMAIL, code, secret_key,
                       mismatch=Conflict(CREDENTIALS_CHANGED))
@@ -231,8 +231,8 @@ def request_password_reset(db: Session, identifier: str, *, send: Send, secret_k
     """Always the same answer: whether the account or its email exists is never revealed."""
     target = code = None
     # TENG-44: look the account up and issue its code in one writer reservation, and mail only
-    # plain snapshots taken there: the account may be deleted, or its id reused by another
-    # account, as soon as the commit releases the writer.
+    # plain snapshots taken there: the account may be deleted as soon as the commit releases
+    # the writer.
     with write_transaction(db):
         user = _account(db, identifier)
         if user is not None and user.email:

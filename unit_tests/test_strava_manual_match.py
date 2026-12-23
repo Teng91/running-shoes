@@ -9,6 +9,7 @@ import json
 import pytest
 
 from backend.models import MonthlyMileage, Run, Shoe
+from backend.read_models.shoe_matching import DELETED_SHOE_NAME
 from backend.strava_import import (
     ConflictChoiceError,
     DuplicateConflictLinkError,
@@ -194,6 +195,17 @@ def test_the_user_links_or_imports_a_conflict_and_mileage_follows_the_choice(cli
 
     again = upload(client, user, "/api/runs/import/strava/preview", csv_text).json()
     assert (again["manual_conflict_count"], again["duplicate_count"], again["importable_count"]) == (0, 2, 0)
+
+
+def test_a_conflict_candidate_never_shows_a_deleted_shoes_original_name(client, db):
+    """A run kept on a deleted shoe is still offered, under the shared deleted-shoe label (TENG-51)."""
+    user, shoe = owner(db, "conflict-deleted-shoe")
+    typed = client.post("/api/runs", headers=headers(user), json={"date": "2026-11-13", "km": 10, "shoe_id": shoe.id}).json()["id"]
+    assert client.delete(f"/api/shoes/{shoe.id}", headers=headers(user)).status_code == 200
+    preview = upload(client, user, "/api/runs/import/strava/preview",
+                     STRAVA_HEADER + strava_row("c13", "11月13日", 5000, 1500)).json()
+    assert preview["manual_conflicts"][0]["candidates"] == [
+        {"run_id": typed, "km": 10.0, "duration_seconds": None, "shoe_name": DELETED_SHOE_NAME}]
 
 
 def test_a_conflict_with_its_own_gear_can_be_mapped_and_two_links_to_one_run_are_refused(client, db):

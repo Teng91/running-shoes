@@ -69,10 +69,15 @@ async function renderPaceAnalysis() {
     ]);
   } catch (error) {
     console.error('載入比賽準備失敗:', error);
+    if (requestId === racePrepRequestId) appShell.markPanelStale('monthly');
     return;
   }
   if (!race || !pace || requestId !== racePrepRequestId) return;
-  if (document.querySelector('.tab-panel.active')?.dataset.panel !== 'monthly') return;
+  // Race preparation that arrives on another tab is drawn when the panel is shown again.
+  if (document.querySelector('.tab-panel.active')?.dataset.panel !== 'monthly') {
+    appShell.markPanelStale('monthly');
+    return;
+  }
   destroyPaceCharts();
   raceGoalViews.forEach(view => view(race.goal));
   const colors = {
@@ -110,6 +115,7 @@ async function renderPersonalBests() {
     bests = await readAnalytics('personal-bests', '/analytics/personal-bests', value => Array.isArray(value?.distances));
   } catch (error) {
     console.error('載入個人最佳失敗:', error);
+    if (requestId === personalBestsRequestId) appShell.markPanelStale('monthly');
     return;
   }
   if (!bests || requestId !== personalBestsRequestId) return;

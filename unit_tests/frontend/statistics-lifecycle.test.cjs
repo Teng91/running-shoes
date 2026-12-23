@@ -85,7 +85,7 @@ test('SPEC-017 deleted shoes remain in annual stacked mileage totals', async () 
   const data = context.chartInstances.shoeStacked.config.data.datasets;
   assert.equal(Math.round(data.reduce((sum, row) => sum + row.data.reduce((a, b) => a + b, 0), 0) * 100) / 100, 38.17);
   // SPEC-045: deleted shoes share one grey series and no internal ID is shown.
-  assert.deepEqual(Array.from(data, row => row.label), ['A Visible', '已刪除的鞋款']);
+  assert.deepEqual(Array.from(data, row => row.label), ['A Visible', '鞋款已刪除']);
   assert.deepEqual(Array.from(data[1].data.slice(0, 2)), [10, 8.17]);
   assert.doesNotMatch(JSON.stringify(Array.from(data, row => row.label)), /#\d|歷史鞋款/);
 });
@@ -221,7 +221,7 @@ test('SPEC-031 calendar shows shoe names and distance without run counts', () =>
   const html = nodes['run-calendar'].innerHTML;
   assert.match(html, /12\.00 km/);
   assert.match(html, /data-click="filter-run-day" data-date="2026-08-05">Daily Runner<\/button>/);
-  assert.match(html, />已刪除<\/button>/);
+  assert.match(html, />鞋款已刪除<\/button>/);
   assert.doesNotMatch(html, /\d+ 次/);
   context.renderRunCalendar([], '2026-08');
   assert.equal((nodes['run-calendar'].innerHTML.match(/class="calendar-number"/g) || []).length, 31);

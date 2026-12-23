@@ -159,10 +159,10 @@ def _void_email_codes(db: Session, user_id: int) -> None:
 def _update_same_account(db: Session, user: models.User, values: dict) -> None:
     """Write ``values`` only to the account and session state the request verified (TENG-46).
 
-    The snapshot is taken before the writer is reserved: SQLite reuses the highest user id,
-    so the id alone may already name a newer account, and a sign-out everywhere or password
-    change since then revokes the verifying session. ``users`` is not audited, so the write
-    needs no write context that would fail its foreign key for a deleted account.
+    The snapshot is taken before the writer is reserved: the account may be deleted since then,
+    and a sign-out everywhere or password change revokes the verifying session. User ids are
+    never reused (v5.7.10); ``backup_id`` stays as a second check. ``users`` is not audited, so
+    the write needs no write context that would fail its foreign key for a deleted account.
     """
     user_id, backup_id, token_version = user.id, user.backup_id, user.token_version
     with write_transaction(db):
@@ -222,8 +222,9 @@ def _require_unchanged_account(db: Session, user_id: int, backup_id: str,
                                previous_hash: str, previous_version: int) -> None:
     """Refuse a write whose verified account changed while bcrypt ran without the writer lock.
 
-    SQLite reuses the highest user id, so the id alone may already name a newer account
-    (SPEC-093); a password change or sign-out everywhere also revokes the verifying session.
+    The account may have been deleted (SPEC-093), and a password change or sign-out everywhere
+    revokes the verifying session. User ids are never reused (v5.7.10); ``backup_id`` stays as
+    a second check.
     """
     unchanged = db.query(models.User.id).filter(
         models.User.id == user_id,
@@ -241,8 +242,8 @@ def _delete_account_rows(db: Session, user_id: int) -> None:
     # Deleting audited rows wrote fresh audit events and a write context; clear them last.
     db.execute(delete(models.AuditEvent).where(models.AuditEvent.user_id == user_id))
     db.execute(delete(models.WriteContext).where(models.WriteContext.user_id == user_id))
-    # SPEC-093: SQLite reuses the highest user id, so per-account throttling windows keyed
-    # by the id must go too, or the next account would inherit today's AI and upload use.
+    # SPEC-093: per-account throttling windows are keyed by the id without a foreign key, so
+    # they are removed here with the rest of the account.
     db.execute(delete(models.RateLimitBucket).where(or_(*(
         and_(models.RateLimitBucket.scope == scope, models.RateLimitBucket.bucket_key == key)
         for scope, key in account_rate_limit_buckets(user_id)))))
@@ -284,8 +285,8 @@ def admin_reset_password(db: Session, username: str) -> dict:
     temporary = secrets.token_urlsafe(9)
     hashed_password = get_password_hash(temporary)
     with write_transaction(db):
-        # The id may have been freed and reused while bcrypt ran (SPEC-093): only the
-        # account that was looked up may receive the temporary password.
+        # The account may have been deleted while bcrypt ran (SPEC-093): only the account that
+        # was looked up may receive the temporary password.
         changed = db.query(models.User).filter(
             models.User.id == user_id, models.User.backup_id == backup_id,
         ).update(

@@ -37,6 +37,19 @@ test('SPEC-094 shoes arrive as sorted copies and monthly history keeps or picks 
   assert.equal(years.chooseAnalysisYear(null), 2026);
 });
 
+test('a year picked in the menu stays while the menu offers it, even without records', () => {
+  const years = nodeVm.createContext({
+    coreData: { monthlyMileages: [{ year: 2026, month: 12 }], runningGoal: { start_year: 2024 } },
+    appCalendar: { appCalendarDate: () => ({ year: 2027, month: 1, day: 2 }) } });
+  nodeVm.runInContext(['analysisYearOptions', 'chooseAnalysisYear'].map(extract).join('\n'), years);
+  assert.deepEqual([...years.analysisYearOptions()], [2027, 2026, 2024]);
+  // A reload of the monthly history used to jump back to the newest year with records.
+  assert.deepEqual([2027, 2024].map(year => years.chooseAnalysisYear(year, true)), [2027, 2024]);
+  assert.equal(years.chooseAnalysisYear(2027), 2026, 'a default year still follows the records');
+  years.coreData = { ...years.coreData, runningGoal: { start_year: 2026 } };
+  assert.equal(years.chooseAnalysisYear(2024, true), 2026, 'a year the menu dropped is not kept');
+});
+
 test('SPEC-094 each resource owns its fields and malformed payloads are refused', () => {
   const goal = { version: 3, start_year: 2026, monthly_km: 150, yearly_km: 1800 };
   assert.deepEqual(rules.coreDataPatch('goal', goal), { runningGoal: goal });
