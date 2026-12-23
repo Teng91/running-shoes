@@ -1,5 +1,6 @@
 """Transactional Strava import orchestration independent of FastAPI."""
 
+from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import Any, cast
 
@@ -65,8 +66,9 @@ def preview(
     rows: list[dict[str, object]],
     invalid: int,
     warnings: list[str],
+    outside: Sequence[dict[str, object]] = (),
 ) -> dict[str, object]:
-    return build_preview(db, user_id, rows, invalid, warnings)
+    return build_preview(db, user_id, rows, invalid, warnings, outside)
 
 
 def import_runs(

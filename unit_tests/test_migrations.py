@@ -562,3 +562,23 @@ def test_schema_sixteen_adds_finished_races_and_rolls_back_dropping_them(tmp_pat
         db.add(RaceResult(user_id=user_id, version=1, **race))
         db.commit()
     engine.dispose()
+
+
+def test_startup_keeps_race_result_ids_above_the_stored_ones(tmp_path):
+    """SPEC-170 AC-6: races saved before the allocator knew them are counted at the next start."""
+    from backend.models import RaceResult
+    from backend.services.identifiers import allocate_id
+
+    engine, sessions = _file_engine(tmp_path, "race-ids.sqlite")
+    run_startup_migrations(engine, sessions)
+    user_id, _ = _account(sessions, "race-ids-owner")
+    with sessions() as db:
+        db.add(RaceResult(id=7, user_id=user_id, version=1, race_name="", race_date="2026-03-29", distance_km=10.0,
+                          target_seconds=3000, plan_weeks=4))
+        db.commit()
+    run_startup_migrations(engine, sessions)
+    with sessions() as db:
+        assert allocate_id(db, "race_results") == 8
+        db.query(RaceResult).delete()
+        assert allocate_id(db, "race_results") == 9, "an unused or deleted id is not handed out again"
+    engine.dispose()

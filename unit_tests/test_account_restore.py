@@ -1233,6 +1233,28 @@ def test_backup_v6_round_trips_the_race_goal(workspace):
         assert stored(db) == (RACE, 3)
 
 
+def test_an_imported_race_goal_starts_above_a_deleted_one(workspace):
+    """SPEC-170 AC-5: a tab still open on the deleted goal cannot overwrite the one an archive brings back."""
+    from datetime import date
+
+    from backend import schemas
+    from backend.services import race_goals
+
+    day = date(2026, 11, 25)
+    with workspace.sessions() as db:
+        race_goals.save_race_goal(db, 2, schemas.RaceGoalUpdate(**RACE), day)
+        race_goals.save_race_goal(db, 2, schemas.RaceGoalUpdate(**RACE, expected_version=1), day)
+        payload = {**archive(db), "race_goal": RACE}
+        race_goals.delete_race_goal(db, 2, 2, day)
+        preview = account_restore.preview_restore(db, 2, json.dumps(payload).encode(), workspace.config, "merge")
+        account_restore.apply_restore(db, 2, preview["token"], "race-above-deleted", workspace.config)
+        db.expire_all()
+        assert db.query(models.RaceGoal).filter_by(user_id=2).one().version == 3
+        for stale in (1, 2):
+            with pytest.raises(Conflict):
+                race_goals.save_race_goal(db, 2, schemas.RaceGoalUpdate(**RACE, expected_version=stale), day)
+
+
 def test_only_v6_archives_carry_a_valid_race_goal(workspace):
     """SPEC-126 AC-3: earlier versions stay valid without it, and the race goal is validated like the API."""
     with workspace.sessions() as db:

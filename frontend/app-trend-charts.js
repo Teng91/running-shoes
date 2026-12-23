@@ -138,11 +138,11 @@ function renderRunHeatmap(trends) {
   const runDays = trends.daily.length;
   const { longest_days: longest, current_days: current } = trends.streaks;
   target.setAttribute('aria-label', `${year} 年跑步 ${runDays} 天，最長連續 ${longest} 天`);
-  const ongoing = trends.end_date && trends.end_date < `${year}-12-31`;
   stats.innerHTML = [
     `<span><strong>${runDays}</strong> 天有跑</span>`,
     `<span>最長連續 <strong>${longest}</strong> 天</span>`,
-    ongoing ? `<span>目前連續 <strong>${current}</strong> 天</span>` : '',
+    // Only the year in progress has a current streak (SPEC-170).
+    current === null ? '' : `<span>目前連續 <strong>${current}</strong> 天</span>`,
   ].join('');
 }
 

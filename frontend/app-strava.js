@@ -49,25 +49,30 @@ function openStravaModal() {
   const walkHike = document.getElementById('strava-walk-hike');
   if (walkHike) walkHike.hidden = true;
   renderStravaImportHistory();
+  const range = stravaDefaultRange();
+  document.getElementById('strava-start-date').value = range.start;
+  document.getElementById('strava-end-date').value = range.end;
+  document.getElementById('strava-modal').classList.add('active');
+}
+
+// SPEC-170: the next import starts at the last run the previous one brought in, that day included
+// (the backend recognises what is already stored). Its range usually ends on the day of the import,
+// so starting after that end would skip every run made between the export and the import.
+function stravaDefaultRange() {
+  const last = coreData.stravaImports[0];
+  const reached = last?.latest_run_date || last?.start_date || '';
+  const today = appCalendar.localDateISO();
+  if (/^\d{4}-\d{2}-\d{2}$/.test(reached)) return { start: reached <= today ? reached : today, end: today };
   const rangeKey = stravaRangeKey();
   let savedRange = null;
   try { savedRange = rangeKey ? JSON.parse(appStorage.readStoredValue(rangeKey)) : null; } catch {}
   // Calendar arithmetic on the account's date (SPEC-147), not the device's zone.
   const calendar = appCalendar.appCalendarDate();
-  const defaultStart = new Date(calendar.year, calendar.month - 1 - 13, 1);
-  const defaultEnd = new Date(calendar.year, calendar.month - 1, 0);
   const formatDate = date => `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
-  const lastEnd = coreData.stravaImports[0]?.end_date;
-  let nextStart = '';
-  const today = appCalendar.localDateISO();
-  if (/^\d{4}-\d{2}-\d{2}$/.test(lastEnd || '')) {
-    const next = new Date(`${lastEnd}T00:00:00`);
-    next.setDate(next.getDate() + 1);
-    nextStart = formatDate(next) <= today ? formatDate(next) : today;
-  }
-  document.getElementById('strava-start-date').value = nextStart || savedRange?.start || formatDate(defaultStart);
-  document.getElementById('strava-end-date').value = nextStart ? today : savedRange?.end || formatDate(defaultEnd);
-  document.getElementById('strava-modal').classList.add('active');
+  return {
+    start: savedRange?.start || formatDate(new Date(calendar.year, calendar.month - 1 - 13, 1)),
+    end: savedRange?.end || formatDate(new Date(calendar.year, calendar.month - 1, 0)),
+  };
 }
 
 function renderStravaImportHistory() {
@@ -147,6 +152,7 @@ async function previewStravaFile() {
       stravaDateCorrectionText(stravaController.state.preview) +
       stravaDurationBackfillText(stravaController.state.preview) +
       stravaManualMatchText(stravaController.state.preview) +
+      stravaOutsideText(stravaController.state.preview) +
       (unknown ? `有 ${unknown} 個鞋款需要手動配對或略過。` : '待匯入鞋款已全部自動配對。');
     const shoeOptions = runLog.allRunShoes().map(shoe => `<option value="${shoe.id}">${esc(shoeFormat.shoeLabel(shoe))}</option>`).join('');
     mapping.innerHTML = stravaController.state.preview.gear_groups.map((group, index) => `
@@ -189,6 +195,14 @@ function stravaDateCorrectionText(preview) {
 function stravaDurationBackfillText(preview) {
   const count = Number(preview?.duration_backfill_count || 0);
   return count ? `另有 ${count} 筆既有紀錄會補上跑步時間，用來計算配速。` : '';
+}
+
+// SPEC-170: activities the account does not have yet that the chosen dates leave out.
+function stravaOutsideText(preview) {
+  const count = Number(preview?.outside_new_count || 0);
+  if (!count) return '';
+  const [first, last] = [preview.outside_new_first_date, preview.outside_new_last_date].map(day => String(day).replace(/-/g, '/'));
+  return `檔案裡還有 ${count} 筆尚未匯入的活動不在這段日期內（${first === last ? first : `${first} ～ ${last}`}），要匯入請調整上方日期。`;
 }
 
 // SPEC-062: activities already entered by hand are linked to that run, never imported again.

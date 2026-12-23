@@ -1,6 +1,6 @@
 // Resource ownership and caches are independent of DOM, transport and auth storage.
 function dataRefreshPolicy(mutation) {
-  const policies = { monthly: ['monthly'], shoe: ['shoes'],
+  const policies = { shoe: ['shoes'],
     run: ['shoes', 'monthly', 'runs'], strava: ['shoes', 'monthly', 'runs'] };
   if (mutation && !policies[mutation]) throw new Error('Unknown mutation: ' + mutation);
   return { resources: [...(policies[mutation] || ['shoes', 'monthly', 'runs', 'goal'])],

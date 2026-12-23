@@ -16,6 +16,7 @@ from backend import models, schemas
 from backend.race_result_rules import goal_edit_patch
 from backend.run_metrics import is_plausible_duration
 from backend.services.errors import Conflict, Invalid, NotFound
+from backend.services.identifiers import allocate_id
 from backend.services.retention import RACE_RESULTS_PER_USER
 from backend.services.transactions import write_transaction
 
@@ -54,7 +55,7 @@ def keep_finished_goal(db: Session, goal: models.RaceGoal, today: date) -> None:
     if date.fromisoformat(goal.race_date) > today or _count(db, goal.user_id) >= RACE_RESULTS_PER_USER:
         return
     db.execute(sqlite_insert(models.RaceResult)
-               .values(user_id=goal.user_id, version=1, **_snapshot(goal))
+               .values(id=allocate_id(db, "race_results"), user_id=goal.user_id, version=1, **_snapshot(goal))
                .on_conflict_do_nothing(index_elements=["user_id", "race_date"]))
 
 
@@ -72,7 +73,8 @@ def record_result(db: Session, user_id: int, payload: schemas.RaceResultCreate, 
         row = db.query(models.RaceResult).filter_by(user_id=user_id, race_date=goal.race_date).one_or_none()
         if row is None:
             ensure_room(db, user_id)
-            row = models.RaceResult(user_id=user_id, version=1, finish_seconds=payload.finish_seconds, **_snapshot(goal))
+            row = models.RaceResult(id=allocate_id(db, "race_results"), user_id=user_id, version=1,
+                                    finish_seconds=payload.finish_seconds, **_snapshot(goal))
             db.add(row)
         else:
             for name, value in _snapshot(goal).items():

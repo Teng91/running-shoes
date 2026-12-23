@@ -12,6 +12,12 @@ AUDITED = {"shoes": models.Shoe, "runs": models.Run,
            "race_results": models.RaceResult}
 # Entities whose events an account archive carries; race goal and race result events stay out.
 ARCHIVED_HISTORY_ENTITIES = ("shoes", "runs", "monthly_mileages", "running_goals")
+# Deleting one of these rows raises its `entity_sequences` floor past the deleted value, so
+# `services/identifiers.py` never hands it out again: (sequence name, column) per table. A target
+# race is addressed by its version, not an ID (SPEC-170).
+RACE_GOAL_VERSIONS = "race_goal_versions"
+_DELETED_FLOORS = {"runs": ("runs", "id"), "monthly_mileages": ("monthly_mileages", "id"),
+                   "race_results": ("race_results", "id"), "race_goals": (RACE_GOAL_VERSIONS, "version")}
 
 
 def install_audit_triggers(engine: Engine) -> None:
@@ -36,11 +42,13 @@ def install_audit_triggers(engine: Engine) -> None:
                         )
                         snapshots.append(f"json_object({fields})")
                 # Identifiers come exclusively from model metadata, never input.
-                sequence = (
-                    f"INSERT INTO entity_sequences(name,next_id) VALUES ('{table}',OLD.id+1) "
-                    "ON CONFLICT(name) DO UPDATE SET next_id=max(next_id,excluded.next_id);"
-                    if action == "DELETE" and table in {"runs", "monthly_mileages"} else ""
-                )
+                sequence = ""
+                if action == "DELETE" and table in _DELETED_FLOORS:
+                    name, column_name = _DELETED_FLOORS[table]
+                    sequence = (
+                        f"INSERT INTO entity_sequences(name,next_id) VALUES ('{name}',OLD.{column_name}+1) "
+                        "ON CONFLICT(name) DO UPDATE SET next_id=max(next_id,excluded.next_id);"
+                    )
                 connection.exec_driver_sql(f"DROP TRIGGER IF EXISTS audit_{table}_{action.lower()}")
                 connection.exec_driver_sql(f"""
                     CREATE TRIGGER audit_{table}_{action.lower()}

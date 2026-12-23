@@ -156,3 +156,30 @@ test('SPEC-070 the summary shows the Strava running total next to the shoe total
   assert.equal(run.sub.textContent, 'km · 210 次跑步');
   assert.doesNotMatch(extract('renderCards'), /需補鞋類別/);
 });
+
+test('SPEC-170 a failed run total and a failed run-log analysis are read again when shown again', async () => {
+  const sub = { textContent: '' }, value = { textContent: '' }, insights = { innerHTML: '' };
+  const drawn = new Map([['shoes', 'drawn'], ['runs', 'drawn'], ['monthly', 'drawn']]);
+  let online = false;
+  const context = runContext({ esc, renderedPanels: drawn, authToken: 'synthetic', localDateISO: () => '2026-12-23',
+    selectedRunMonth: () => '2026-12', renderDashboardInsights: () => { insights.innerHTML = 'cards'; },
+    document: { getElementById: id => (id === 'run-total'
+      ? { querySelector: selector => (selector === '.card-value' ? value : sub) } : insights) },
+    apiGet: async path => {
+      if (!online) throw new Error('offline');
+      return path === '/runs/totals' ? { run_count: 2, total_km: 15 } : {};
+    } });
+  vm.runInContext(`${lifecycleConstants}\n${['floorShoeKm', 'formatKmTotal'].map(extract).join('\n')}\n`
+    + `let runTotalsRequestId = 0;\nlet dashboardAnalyticsRequest = 0;\n${['renderRunTotalCard', 'loadDashboardAnalytics'].map(extract).join('\n')}`, context);
+  await context.renderRunTotalCard();
+  assert.equal(sub.textContent, '暫時無法載入');
+  assert.deepEqual([...drawn.keys()], ['runs', 'monthly'], 'the shoes panel is drawn again on the next visit');
+  await context.loadDashboardAnalytics('2026-12');
+  assert.match(insights.innerHTML, /進階分析暫時無法載入：offline/);
+  assert.deepEqual([...drawn.keys()], ['monthly']);
+
+  online = true; drawn.set('shoes', 'drawn'); drawn.set('runs', 'drawn');
+  await context.renderRunTotalCard(); await context.loadDashboardAnalytics('2026-12');
+  assert.equal(value.textContent, '15.0'); assert.equal(insights.innerHTML, 'cards');
+  assert.deepEqual([...drawn.keys()].sort(), ['monthly', 'runs', 'shoes'], 'a successful read keeps what is drawn');
+});

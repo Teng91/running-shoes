@@ -34,8 +34,8 @@
 - `backend/read_models/run_statistics.py`: shared calendar ranges and bounded distance aggregates for goals, dashboard and reports.
 - `backend/read_models/shoes.py`, `shoe_statistics.py`, `spending.py`, `mileage.py`, `runs.py`: shoe inventory and comparison, per-shoe run aggregates, calendar-month spending, monthly mileage history, and run lists, summaries and import history.
 - `backend/read_models/shoe_matching.py`: shoe name resolution (an ambiguous name never picks a row) and the one label of a deleted shoe: every read model names shoes with `shoe_label()`, so a deleted pair shows `DELETED_SHOE_NAME`, never its original name; the frontend mirrors it as `shoeFormat.DELETED_SHOE_NAME`.
-- `backend/read_models/strava_preview.py`: matching of a Strava CSV against the user's stored, hand-entered and deleted runs, shared by the preview and the import.
-- `backend/read_models/trends.py`: user-scoped daily heatmap, streaks, weekly load, goal pace line and shoe rotation timeline.
+- `backend/read_models/strava_preview.py`: matching of a Strava CSV against the user's stored, hand-entered and deleted runs, shared by the preview and the import; the preview also counts the new activities outside the date range (SPEC-170).
+- `backend/read_models/trends.py`: user-scoped daily heatmap, streaks (they go on across 1 January, SPEC-170), weekly load, goal pace line and shoe rotation timeline.
 - `backend/read_models/highlights.py`: user-scoped next-shoe suggestion, year review and distance mix.
 - `backend/read_models/saved_reports.py`: user-scoped saved monthly report summaries and bodies.
 - `backend/read_models/rounding.py`: shared aggregate rounding (`round_metric`); do not redefine local `_round` helpers.
@@ -59,7 +59,7 @@
 - `backend/services/account_import.py`: plan execution inside the caller-owned transaction; no independent commits.
 - `backend/services/history.py`: user-scoped audit and conflict-aware deletion recovery.
 - `backend/services/run_identity.py`: user-scoped deletion tombstones (`run_tombstones`, never inferred from audit rows; schema 8 keeps the Strava activity so a CSV re-import never recreates a deleted run) and recovered source aliases; caller-owned transactions.
-- `backend/services/identifiers.py`: monotonic user/run/month primary-key allocation metadata; a deleted ID is never reused, so accounts are created only with `allocate_id(db, "users")`.
+- `backend/services/identifiers.py`: monotonic user/run/month/finished-race primary keys and target race versions (`entity_sequences`; `audit_schema._DELETED_FLOORS` raises them on delete, SPEC-170); a deleted ID or goal version is never reused, so accounts and race results are created only with `allocate_id(db, …)` and target races start at `first_race_goal_version(db)`.
 - `backend/migrations.py`: ordered SQLite schema upgrades and the current schema version (16); read-only lookup indexes such as `idx_shoes_user_id` are created idempotently by `_ensure_lookup_indexes` without a schema bump (SPEC-089); `scripts/rollback_schema_sixteen.sql` (drops `race_results` and its audit events), `scripts/rollback_schema_fifteen.sql`, `scripts/rollback_schema_fourteen.sql`, `scripts/rollback_schema_thirteen.sql`, `scripts/rollback_schema_twelve.sql`, `scripts/rollback_schema_eleven.sql`, `scripts/rollback_schema_ten.sql`, `scripts/rollback_schema_nine.sql`, `scripts/rollback_schema_eight.sql` and `scripts/rollback_schema_seven.sql` are the documented 16 → 15, 15 → 14, 14 → 13, 13 → 12, 12 → 11, 11 → 10, 10 → 9, 9 → 8, 8 → 7 and 7 → 6 rollbacks.
 - `backend/rate_limits.py`: SQLite fixed-window throttling for authentication, AI, backup previews and Strava uploads, consumed all-or-nothing on its own transaction with limits from app settings; never commits the request session.
 - `docs/architecture.md`: current SDD, module boundaries, diagrams, and evolution sequence.
@@ -82,6 +82,13 @@
 - `frontend/runtime/core-data.mjs`: DOM-independent store of the core data (shoes, monthly mileage, goal, Strava history, spending): load rules, defaults and a read-only view with frozen arrays; scripts read it as `coreData.<field>`, and `architecture-check` rejects writes and reads of the removed globals.
 - `frontend/runtime/race-plan-view.mjs`: DOM-independent layout of the weekly race plan's table rows and note (SPEC-127); `app-pace-charts.js` and `app-race-results.js` import it and inject `raceFormat.racePlanFormat()`; a finished race's plan (`kept`) leaves out the next-goal advice (SPEC-155).
 - `scripts/browser_runner.py`: outer browser deadlines and bounded process-tree cleanup.
+- `scripts/browser_artifacts.cjs`, `worker_update.cjs`: helpers the browser suites share: failure diagnostics (error first, then time-limited screenshot/trace/close) and the service-worker update observer.
+- `scripts/diagnostics_drill.cjs`, `verify_diagnostics.py`: the synthetic diagnostics roundtrip behind `diagnostics-generate` and `diagnostics-verify`; no server, accounts or credentials.
+- `scripts/check_architecture.py`, `check_docs.py`, `check_secrets.py`: `architecture-check`, `docs-check` and `security-check`.
+- `scripts/claude_stop_hook_launcher.cjs`, `claude_stop_hook.py`: the Claude Code Stop hook: the launcher finds the project Python on every platform, the hook runs the local checks for a changed turn within one time budget and sends nothing to a service.
+- `scripts/database_backup.py`, `offsite_backup.py`: SQLite backup, checksum, retention and restore, and the Fly snapshot pull with its isolated restore drill; neither ever restores production on its own.
+- `scripts/render_icons.cjs`: rasterizes `frontend/icons/app-icon.svg` into the PWA PNGs on a developer's machine, never in CI.
+- `scripts/rollback_preview_schema.sql`: the schema 6 → 5 rollback; it discards only temporary restore previews.
 - `frontend/runtime/feature-lifecycle.mjs`: DOM-independent native module for feature lifecycle ownership.
 - `frontend/runtime/run-controller.mjs`: native run state/operation owner with injected transport, session and key factory; DOM remains in the bridge.
 - `frontend/runtime/strava-controller.mjs`: native Strava preview/import/window ownership; DOM remains in `app-strava.js`.

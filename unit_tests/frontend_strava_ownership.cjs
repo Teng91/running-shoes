@@ -28,7 +28,7 @@ async function fixture(browser, url, scenario) {
       body = { ...shoe, ...payload, is_retired: retired, nickname, version: 2 };
     } else if (name === '/api/runs/import/strava/history') {
       historyCalls++;
-      body = importCalls ? [{ id: 1, imported_at: '2026-10-23T00:00:00+00:00', start_date: '2026-09-01', end_date: '2026-09-30', imported_count: 1, imported_km: 5, duplicate_count: 0, unmapped_count: 0, invalid_count: 0 }] : [];
+      body = importCalls ? [{ id: 1, imported_at: '2026-10-23T00:00:00+00:00', start_date: '2026-09-01', end_date: '2026-09-30', latest_run_date: '2026-09-28', imported_count: 1, imported_km: 5, duplicate_count: 0, unmapped_count: 0, invalid_count: 0 }] : [];
       if (scenario === 'history' && historyCalls === 1) { started.resolve(); await gate.promise; }
     } else if (name === '/api/runs/import/strava/preview') {
       body = { run_count: 1, importable_count: 1, importable_km: 5, duplicate_count: 0,
@@ -107,7 +107,7 @@ async function fixture(browser, url, scenario) {
         await page.waitForFunction(() => activeHttpRequests.size === 0);
         assert.equal(await page.evaluate(() => coreData.stravaImports.length), 1);
         await page.getByRole('button', { name: /匯入 Strava/ }).click();
-        assert.equal(await page.locator('#strava-start-date').inputValue(), '2026-10-01');
+        assert.equal(await page.locator('#strava-start-date').inputValue(), '2026-09-28', 'SPEC-170: from the last imported run');
         assert.equal(importCalls, 1); assert.equal(historyCalls, 2);
         console.log('PASS', browser.browserType().name(), 'SPEC-025 history retains committed import after older GET');
         assert.deepEqual(errors, []); return;

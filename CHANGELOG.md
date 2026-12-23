@@ -2,6 +2,21 @@
 
 ## [Unreleased]
 
+## [5.7.12] - 2026-12-23
+
+### Fixed
+- **Strava 匯入不再默默漏掉跑步**（SPEC-170）：匯入視窗原本從上次匯入結束日的隔天開始，匯出 CSV 之後到匯入當天的跑步因此永遠不在預設區間內，也沒有提示。現在從上次匯入帶進來的最後一筆跑步當天開始（重疊的活動由 Strava ID 判定重複）；檔案裡還有尚未匯入、但不在日期區間內的活動時，預覽會寫出筆數與日期。
+- **「目前連續」跨年不再歸零**（SPEC-170）：連續天數從前一年底接著算，12 月 31 日當天也會顯示；年度的最長連續、年度回顧與 AI 教練的 `training_trends` 用同一個算法。
+- **跑步里程卡片與進階分析載入失敗後會重試**（SPEC-170）：失敗一次後，切走再回到該分頁就會重新讀取，不必重新整理。
+- **過期的分頁不再改到別的比賽**（SPEC-170）：刪除目標賽事後新設的目標從更高的版本開始，比賽紀錄的 ID 也不再重用；還開著舊目標或舊紀錄的分頁儲存時會被拒絕，不會覆寫新的資料。
+
+### Changed
+- `GET /api/runs/import/strava/history` 每筆多回 `latest_run_date`；Strava 預覽多回 `outside_new_count`、`outside_new_first_date`、`outside_new_last_date`；`GET /api/analytics/trends` 的 `streaks.current_days` 在非進行中的年份為 `null`。
+- `AGENTS.md` 的模組地圖補上 13 個 `scripts/` 檔案。
+
+### Removed
+- 只有測試使用的 `monthly` 重新載入規則（`resource-store.mjs` 的 `dataRefreshPolicy`）。
+
 ## [5.7.11] - 2026-12-23
 
 ### Fixed

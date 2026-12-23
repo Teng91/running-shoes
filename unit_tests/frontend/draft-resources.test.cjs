@@ -95,8 +95,8 @@ test('SPEC-024 resources coalesce reads and reject superseded sessions and keys'
   const late = deferred(); const oldSession = store.read('monthly', { loader: () => late.promise });
   session.valid = false; session = { valid: true }; store.reset(); late.resolve(999);
   assert.equal(store.accept([await oldSession]).length, 0);
-  const latest = await store.refresh('monthly', { monthly: () => 200 });
-  assert.equal(store.accept(latest, 'monthly')[0].value, 200);
+  const latest = await store.refresh('shoe', { shoes: () => 200 });
+  assert.equal(store.accept(latest, 'shoe')[0].value, 200);
 });
 
 test('SPEC-024 independent resource failures preserve successful data and relevant caches', async () => {
@@ -111,12 +111,13 @@ test('SPEC-024 independent resource failures preserve successful data and releva
   invalidated.length = 0;
   store.accept(await store.refresh('shoe', { shoes: () => [8] }), 'shoe');
   assert.equal(store.hasErrors(), true); assert.deepEqual(invalidated.sort(), ['dashboard', 'spending']);
-  store.accept(await store.refresh('monthly', { monthly: () => [180] }), 'monthly');
+  const readers = km => ({ shoes: () => [8], monthly: () => [km], runs: () => [] });
+  store.accept(await store.refresh('run', readers(180)), 'run');
   assert.equal(store.hasErrors(), false);
   const delayed = deferred(); const old = store.read('monthly', { loader: () => delayed.promise });
-  const changed = await store.refresh('monthly', { monthly: () => [200] });
+  const changed = await store.refresh('run', readers(200));
   delayed.resolve([100]); assert.equal(store.accept([await old]).length, 0);
-  assert.deepEqual(store.accept(changed, 'monthly')[0].value, [200]);
+  assert.deepEqual(store.accept(changed, 'run').find(result => result.resource === 'monthly').value, [200]);
 });
 
 test('SPEC-024 coalesced dashboard loads apply run rows once despite partial failures', async () => {

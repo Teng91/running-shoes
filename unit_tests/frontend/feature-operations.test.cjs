@@ -79,17 +79,17 @@ test('SPEC-023 mutation refresh limits requests and preserves unrelated caches',
   const { context, calls } = refreshContext();
   await context.resourceStore.read('annual-summary', { loader: () => 1 });
   await context.resourceStore.read('goal-progress', { loader: () => 1 });
-  await context.loadData({ mutation: 'monthly' });
-  assert.deepEqual(calls, ['/monthly-mileage']);
-  assert.equal(context.resourceStore.peek('goal-progress'), 1); assert.equal(context.resourceStore.peek('annual-summary'), 1);
-  assert.equal(context.coreData.spendingSummary.retained, true);
-  calls.length = 0; await context.loadData({ mutation: 'shoe' });
+  await context.loadData({ mutation: 'shoe' });
   assert.deepEqual(calls, ['/shoes/active', '/shoes/retired']);
   assert.equal(context.coreData.spendingSummary, null);
   assert.equal(context.resourceStore.peek('goal-progress'), 1); assert.equal(context.resourceStore.peek('annual-summary'), 1);
   calls.length = 0; await context.loadData({ mutation: 'run' });
   assert.equal(calls.includes('/running-goal'), false); assert.equal(calls.includes('history'), false);
   assert.equal(calls.length, 5); assert.equal(context.resourceStore.peek('goal-progress'), undefined); assert.equal(context.resourceStore.peek('annual-summary'), undefined);
+  const other = refreshContext().context;
+  await other.loadData({ mutation: 'run' });
+  assert.equal(other.coreData.spendingSummary.retained, true, 'a run costs nothing');
+  assert.throws(() => context.resourceStore.policy('monthly'), /Unknown mutation/, 'month totals change only with runs (SPEC-039)');
 });
 
 test('SPEC-038 run changes refresh training trends and the rotation timeline; shoe edits refresh the timeline', async () => {
@@ -98,13 +98,11 @@ test('SPEC-038 run changes refresh training trends and the rotation timeline; sh
     await context.resourceStore.read('training-trends', { key: '2026', loader: () => 1 });
     await context.resourceStore.read('shoe-timeline', { loader: () => 1 });
   };
-  await prime(); await context.loadData({ mutation: 'monthly' });
-  assert.equal(context.resourceStore.peek('training-trends', '2026'), 1, 'monthly adjustments do not change daily runs');
-  assert.equal(context.resourceStore.peek('shoe-timeline'), 1);
-  await context.loadData({ mutation: 'run' });
+  await prime(); await context.loadData({ mutation: 'run' });
   assert.equal(context.resourceStore.peek('training-trends', '2026'), undefined);
   assert.equal(context.resourceStore.peek('shoe-timeline'), undefined);
   await prime(); await context.loadData({ mutation: 'shoe' });
+  assert.equal(context.resourceStore.peek('training-trends', '2026'), 1, 'shoe edits do not change daily runs');
   assert.equal(context.resourceStore.peek('shoe-timeline'), undefined);
 });
 
@@ -114,7 +112,7 @@ test('SPEC-023 overlapping full and mutation reloads reject stale resources and 
     if (url === '/monthly-mileage') return ++count === 1 ? oldMonthly.promise : [{ year: 2026, km: 180 }];
     return [{ id: 7 }];
   };
-  const old = context.loadData(); await Promise.resolve(); await context.loadData({ mutation: 'monthly' });
+  const old = context.loadData(); await Promise.resolve(); await context.loadData({ mutation: 'run' });
   // A successful goal write owns the newer value even if the full GET is pending.
   context.invalidateDataResources(['goal']); context.applyCoreResource('goal', { version: 2 });
   oldMonthly.resolve([{ year: 2026, km: 100 }]); await old;
@@ -123,18 +121,18 @@ test('SPEC-023 overlapping full and mutation reloads reject stale resources and 
   assert.equal(context.coreData.runningGoal.version, 2);
   const stale = deferred(); context.apiGet = () => stale.promise;
   const session = { current: true }; context.captureAuthSession = () => session; context.isCurrentAuthSession = value => value.current;
-  const pending = context.loadData({ mutation: 'monthly' }); session.current = false;
+  const pending = context.loadData({ mutation: 'run' }); session.current = false;
   stale.resolve([{ year: 2026, km: 999 }]); await pending;
   assert.equal(context.coreData.monthlyMileages[0].km, 180);
   const failed = refreshContext().context;
   failed.console.error = () => {};
   failed.apiGet = async url => { if (url === '/monthly-mileage') throw new Error('offline'); return []; };
-  await failed.loadData({ mutation: 'monthly' });
+  await failed.loadData({ mutation: 'run' });
   assert.equal(failed.document.getElementById('data-load-error').hidden, false);
   await failed.loadData({ mutation: 'shoe' });
   assert.equal(failed.document.getElementById('data-load-error').hidden, false, 'unrelated success cannot hide monthly failure');
   failed.apiGet = async () => [];
-  await failed.loadData({ mutation: 'monthly' });
+  await failed.loadData({ mutation: 'run' });
   assert.equal(failed.document.getElementById('data-load-error').hidden, true);
 });
 

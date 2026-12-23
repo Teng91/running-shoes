@@ -329,7 +329,7 @@ class RunTombstone(Base):
 
 
 class EntitySequence(Base):
-    """Global primary-key allocator metadata; contains no account records."""
+    """Global allocator metadata for primary keys and target race versions; contains no account records."""
     __tablename__ = "entity_sequences"
     name: Mapped[str] = mapped_column(String(30), primary_key=True)
     next_id: Mapped[int] = mapped_column(Integer, nullable=False)

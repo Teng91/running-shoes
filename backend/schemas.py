@@ -663,6 +663,8 @@ class StravaImportOut(BaseModel):
     duplicate_count: int
     unmapped_count: int
     invalid_count: int
+    # SPEC-170: the last Strava run on or before end_date; None when there is none.
+    latest_run_date: str | None
 
     @field_serializer("imported_at")
     def serialize_imported_at(self, value: datetime) -> str:

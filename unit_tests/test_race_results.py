@@ -102,8 +102,8 @@ def test_a_finished_race_is_kept_when_the_next_goal_replaces_it_or_the_goal_is_d
     assert kept(db, user) == [(past.isoformat(), None), (later.isoformat(), 7100)]
     assert client.get("/api/race-goal", headers=headers(user)).json() is None
 
-    save_goal(client, user, later, target_seconds=7300)
-    save_goal(client, user, today + timedelta(days=30), expected_version=1)
+    goal = save_goal(client, user, later, target_seconds=7300)
+    save_goal(client, user, today + timedelta(days=30), expected_version=goal["version"])
     assert kept(db, user)[1] == (later.isoformat(), 7100), "a kept race and its time stay as they were"
 
 
@@ -295,3 +295,31 @@ def test_a_full_history_refuses_to_recover_a_deleted_race(client, db):
     db.query(RaceResult).filter_by(user_id=user.id, race_date=first.isoformat()).delete()
     db.commit()
     assert restore(client, user, deleted["id"]).status_code == 200, "with room again the race comes back"
+
+
+def test_a_deleted_races_id_is_never_given_to_another_race(client, db):
+    """SPEC-170 AC-6: a form left open on a deleted race cannot write its time into the next one."""
+    user, _ = owner(db, "result-ids")
+    send = {"headers": headers(user)}
+    today = local_today()
+    save_goal(client, user, today - timedelta(days=30))
+    first = client.post("/api/race-results", **send, json={"finish_seconds": 7050}).json()
+    assert client.delete(f"/api/race-results/{first['id']}?expected_version={first['version']}", **send).status_code == 200
+
+    save_goal(client, user, today - timedelta(days=10))  # keeps the first race again, under a new id
+    ids = [race["id"] for race in client.get("/api/race-results", **send).json()["races"]]
+    assert len(ids) == 1 and ids[0] > first["id"]
+    client.post("/api/race-results", **send, json={"finish_seconds": 7100})
+    stale = client.put(f"/api/race-results/{first['id']}", **send,
+                       json={"finish_seconds": 7200, "expected_version": first["version"]})
+    assert stale.status_code == 404
+    assert [seconds for _, seconds in kept(db, user)] == [None, 7100]
+
+    # Deleting the newest race and recovering it from history gives it a new id too.
+    newest = client.get("/api/race-results", **send).json()["races"][0]
+    assert client.delete(f"/api/race-results/{newest['id']}", **send).status_code == 200
+    rows = client.get("/api/history?limit=50", **send).json()["rows"]
+    deleted = next(row for row in rows if row["entity"] == "race_results" and row["can_restore"])
+    assert client.post("/api/operations", **send, json={
+        "operation_id": uuid.uuid4().hex, "kind": "history.restore", "entity_id": deleted["id"]}).status_code == 200
+    assert client.get("/api/race-results", **send).json()["races"][0]["id"] > newest["id"]

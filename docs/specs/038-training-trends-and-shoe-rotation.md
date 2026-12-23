@@ -2,6 +2,7 @@
 
 - 狀態：Implemented
 - Owner：Running Shoes maintainers
+- 後續調整：v5.7.12 起連續天數跨過 1 月 1 日繼續累計（[SPEC-170](170-stale-data-and-missed-runs.md)）。
 - 關聯 issue／ADR：[SPEC-017](017-consistent-statistics-and-feature-lifecycles.md)、[SPEC-019](019-reliable-requests-and-release-gates.md)
 
 ## Problem

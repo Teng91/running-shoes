@@ -59,8 +59,29 @@ def _daily_km(db: Session, user_id: int, start: date, end: date) -> dict[date, D
     }
 
 
-def run_streaks(days: list[date], end: date) -> dict:
-    longest, longest_end, run, previous = 0, None, 0, None
+def days_run_before(db: Session, user_id: int, start: date) -> int:
+    """Consecutive days with a training run that end the day before ``start`` (SPEC-170)."""
+    days = (db.query(models.Run.date)
+            .filter(models.Run.user_id == user_id, TRAINING_RUN, models.Run.km > 0,
+                    models.Run.date < start.isoformat())
+            .distinct().order_by(models.Run.date.desc()))
+    count = 0
+    for (day,) in days:
+        if day != (start - timedelta(days=count + 1)).isoformat():
+            break
+        count += 1
+    return count
+
+
+def run_streaks(days: list[date], end: date, carried: int = 0, *, ongoing: bool = True) -> dict:
+    """The streaks of ``end``'s year; ``days`` are its running days (SPEC-038).
+
+    ``carried`` is the streak that reached 31 December of the year before (``days_run_before``):
+    it goes on in January instead of starting again (SPEC-170). Only the year in progress has a
+    current streak.
+    """
+    longest, longest_end, run = 0, None, carried
+    previous = date(end.year, 1, 1) - timedelta(days=1) if carried else None
     for day in days:
         run = run + 1 if previous is not None and day - previous == timedelta(days=1) else 1
         if run > longest:
@@ -68,10 +89,12 @@ def run_streaks(days: list[date], end: date) -> dict:
         previous = day
     # The current streak survives until a full day passes without a run.
     current = run if previous is not None and (end - previous).days <= 1 else 0
+    if current > longest:  # 1 January before that day's run
+        longest, longest_end = current, previous
     return {
         "longest_days": longest,
         "longest_end": longest_end.isoformat() if longest_end else None,
-        "current_days": current,
+        "current_days": current if ongoing else None,
     }
 
 
@@ -157,7 +180,7 @@ def training_trends(db: Session, user_id: int, year: int, as_of: date,
     }
     if end is None:
         return {
-            **base, "daily": [], "streaks": run_streaks([], as_of), "weekly": [],
+            **base, "daily": [], "streaks": run_streaks([], as_of, ongoing=False), "weekly": [],
             "weekly_window": {"end": None, "has_earlier": False, "has_later": False},
             "weekday": _weekday_mix({}, as_of, as_of),
             "cumulative": {
@@ -183,7 +206,7 @@ def training_trends(db: Session, user_id: int, year: int, as_of: date,
     return {
         **base,
         "daily": [{"date": day.isoformat(), "km": round_metric(daily[day][0])} for day in year_days],
-        "streaks": run_streaks(year_days, end),
+        "streaks": run_streaks(year_days, end, days_run_before(db, user_id, year_start), ongoing=year == as_of.year),
         "weekly": _weekly(daily, end, weekly_goal_km if goal_active else None, window_end),
         "weekly_window": window,
         "weekday": _weekday_mix(daily, year_start, end),
