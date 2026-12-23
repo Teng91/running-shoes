@@ -4,6 +4,7 @@
 
 ### Fixed
 - **OpenRouter 模型清單抓取失敗會寫入伺服器日誌並短暫退避**（TENG-52，#238）：`llm._get_models()` 抓取失敗時以 `running_shoes.llm` 記一筆 warning（只含錯誤摘要，不含回應內容或 API key）；失敗後 60 秒內（`_MODELS_FAILURE_BACKOFF`）一般請求直接沿用過期快取或空清單，不再於全域鎖下重複外呼 OpenRouter；手動重新整理（已限流）仍會立即重試，成功後清除退避。
+- **個人最佳成績遮蔽已刪除鞋款名稱，各 read model 統一刪除鞋款標示**（#237、TENG-51）：`personal_bests()` 原本 join `Shoe` 時未看 `is_deleted`，已軟刪除鞋款的品牌、型號與暱稱會照原樣出現在 `GET /api/analytics/personal-bests` 與比賽表單的參考成績。現在已刪除鞋款一律顯示「鞋款已刪除」，該筆跑步的成績照常計入。標示規則收斂到 `read_models/shoe_matching.py` 的 `DELETED_SHOE_NAME` 與 `shoe_label()`，`report_snapshot`、`insights._month_shoe_usage`、`shoes.shoe_names`（原為「原名（已刪除）」，Agent 年度回顧使用）與 `personal_bests` 共用同一規則。
 
 ## [5.7.9] - 2026-12-21
 

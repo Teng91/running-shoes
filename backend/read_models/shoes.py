@@ -5,7 +5,7 @@ from sqlalchemy.orm import Session
 from backend import models
 from backend.read_models import insights
 from backend.read_models.rounding import round_metric
-from backend.read_models.shoe_matching import resolve_shoe
+from backend.read_models.shoe_matching import resolve_shoe, shoe_label
 from backend.schemas import SHOE_CATEGORIES
 from backend.shoe_metrics import lifecycle_usage_percent, shoe_lifecycle, shoe_metrics
 
@@ -50,11 +50,11 @@ def _shoe_data(shoe: models.Shoe) -> dict:
 
 
 def shoe_names(db: Session, user_id: int) -> dict[int, str]:
-    """Every shoe of the account by id, deleted ones marked, for labelling runs."""
+    """Every shoe of the account by id, deleted ones masked, for labelling runs."""
     rows = db.query(models.Shoe.id, models.Shoe.brand, models.Shoe.model, models.Shoe.is_deleted).filter(
         models.Shoe.user_id == user_id
     )
-    return {shoe_id: f"{brand} {model}" + ("（已刪除）" if deleted else "") for shoe_id, brand, model, deleted in rows}
+    return {shoe_id: shoe_label(brand, model, deleted=deleted) for shoe_id, brand, model, deleted in rows}
 
 
 def shoes_by_status(db: Session, user_id: int, *, retired: bool) -> list[models.Shoe]:

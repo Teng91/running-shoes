@@ -17,6 +17,7 @@ from sqlalchemy.orm import Session
 from backend import models
 from backend.read_models.rounding import round_metric
 from backend.read_models.run_statistics import PACE_RUN
+from backend.read_models.shoe_matching import shoe_label
 from backend.run_metrics import pace_seconds_per_km
 
 # (key, label, km); the order the screen shows them in.
@@ -29,10 +30,6 @@ DISTANCES = (
 TOP_COUNT = 3
 # GPS often measures a race a little short; a run up to 1% under the distance still counts.
 DISTANCE_TOLERANCE = 0.01
-
-
-def _shoe_name(brand: str, model: str, nickname: str | None) -> str:
-    return f"{brand} {model}" + (f"（{nickname}）" if nickname else "")
 
 
 def _entry(rank: int, seconds: float, distance_km: float, run: tuple) -> dict:
@@ -62,7 +59,8 @@ def _bests(runs: list[tuple], distance_km: float) -> list[dict]:
 def personal_bests(db: Session, user_id: int, as_of: date) -> dict:
     rows = (
         db.query(models.Run.date, models.Run.km, models.Run.duration_seconds,
-                 models.Shoe.brand, models.Shoe.model, models.Shoe.nickname)
+                 models.Shoe.brand, models.Shoe.model, models.Shoe.nickname,
+                 models.Shoe.is_deleted)
         .join(models.Shoe, (models.Shoe.id == models.Run.shoe_id) & (models.Shoe.user_id == user_id))
         # Road runs only: trail climbs and hikes would distort pace (SPEC-096).
         .filter(models.Run.user_id == user_id, PACE_RUN, models.Run.duration_seconds.is_not(None),
@@ -71,8 +69,9 @@ def personal_bests(db: Session, user_id: int, as_of: date) -> dict:
         .order_by(models.Run.date, models.Run.id)
         .all()
     )
-    runs = [(day, float(km), seconds, _shoe_name(brand, model, nickname))
-            for day, km, seconds, brand, model, nickname in rows]
+    # A deleted shoe's runs still count; only its name is masked.
+    runs = [(day, float(km), seconds, shoe_label(brand, model, deleted=deleted, nickname=nickname))
+            for day, km, seconds, brand, model, nickname, deleted in rows]
     return {
         "as_of": as_of.isoformat(),
         "top_count": TOP_COUNT,

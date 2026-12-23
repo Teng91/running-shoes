@@ -23,10 +23,9 @@ from backend.read_models.run_statistics import (
     period_distances,
     run_period,
 )
+from backend.read_models.shoe_matching import DELETED_SHOE_NAME, shoe_label
 
 REPORT_SECTIONS = ["本月總覽", "趨勢解讀", "鞋款壽命與退役提醒", "下月建議"]
-# 與總覽儀表板（insights._month_shoe_usage）相同：已軟刪除或找不到的鞋款不揭露原名。
-DELETED_SHOE_NAME = "鞋款已刪除"
 
 
 def _month_run_stats(
@@ -61,7 +60,7 @@ def _month_run_stats(
             )
             .all()
         )
-        shoe_names = {row.id: f"{row.brand} {row.model}" for row in shoe_rows}
+        shoe_names = {row.id: shoe_label(row.brand, row.model) for row in shoe_rows}
         for run in runs:
             per_shoe[run.shoe_id] = per_shoe.get(run.shoe_id, 0.0) + run.km
             per_shoe_count[run.shoe_id] = per_shoe_count.get(run.shoe_id, 0) + 1
