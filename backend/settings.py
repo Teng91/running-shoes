@@ -192,9 +192,4 @@ def runtime_settings(config: Settings) -> Settings:
     return replace(config, secret_key=DEV_FALLBACK_SECRET_KEY)
 
 
-def default_secret_key() -> str:
-    """Signing key of the default (environment) settings, for scripts and tests."""
-    return settings.secret_key or DEV_FALLBACK_SECRET_KEY
-
-
 settings = Settings.from_env()

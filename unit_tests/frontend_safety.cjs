@@ -128,7 +128,7 @@ module.exports = async function checkFrontendSafety(browser, baseUrl) {
       switchTab('runs'); await frame(); switchTab('monthly'); await frame();
       check(created.length === count && annualReads === 1 && trendReads === 1, 'unchanged tabs reuse charts and annual data');
       switchTab('runs'); await frame();
-      toggleTheme();
+      setThemePreference(currentTheme === 'dark' ? 'light' : 'dark');
       check(created.slice(count).every(id => id === 'chart-run-shoes'), 'theme only redraws visible charts');
       const afterTheme = created.length;
       refreshPanels();

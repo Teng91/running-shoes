@@ -6,6 +6,7 @@ from sqlalchemy.orm import Session
 
 from backend import models
 from backend.credentials import get_password_hash
+from backend.services.identifiers import allocate_id
 from backend.settings import Settings
 
 
@@ -22,6 +23,7 @@ def seed_default_data(session_factory: Callable[[], Session], config: Settings) 
                     "Demo account has a known password."
                 )
             demo_user = models.User(
+                id=allocate_id(db, "users"),
                 username="Demo",
                 hashed_password=get_password_hash(config.migration_password),
             )

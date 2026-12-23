@@ -520,14 +520,24 @@ def _user(db, name):
     return db.query(models.User).filter(models.User.username == name).one()
 
 
+def _free_user_ids(db):
+    """Forget the ID allocator, so the next sign-up reuses a freed ID as SQLite does on its own.
+
+    The account checks these tests cover stay as a second line of defence.
+    """
+    db.query(models.EntitySequence).filter_by(name="users").delete()
+    db.commit()
+
+
 def _replace_with_new_account(client, db, name):
-    """Delete the account and register another that SQLite gives the same id (SPEC-093)."""
+    """Delete the account and register another that gets the same id (SPEC-093)."""
     old = _user(db, name)
     old_id = old.id
     accounts.delete_account(db, old, PASSWORD)
+    _free_user_ids(db)
     _account(client, "Innocent")
     innocent = _user(db, "Innocent")
-    assert innocent.id == old_id, "SQLite reused the freed highest id"
+    assert innocent.id == old_id, "the freed highest id is reused"
     return innocent
 
 
@@ -589,8 +599,9 @@ def test_email_writes_for_a_deleted_account_never_touch_the_account_reusing_its_
     db.expunge(user)  # the request's snapshot of the account, taken before the deletion
     accounts.delete_account(db, _user(db, "Gone"), PASSWORD)
     if reuse:
+        _free_user_ids(db)
         innocent = _account(client, "Innocent")
-        assert _user(db, "Innocent").id == user.id, "SQLite reused the freed highest id"
+        assert _user(db, "Innocent").id == user.id, "the freed highest id is reused"
         assert _bind(client, outbox, innocent, "innocent@example.com").status_code == 200
     sent = len(outbox.messages)
     with pytest.raises(Conflict):
@@ -642,8 +653,9 @@ def test_a_reset_request_racing_a_deletion_never_fails_or_reaches_the_account_re
     def replace():
         accounts.delete_account(db, _user(db, "Gone"), PASSWORD)
         if reuse:
+            _free_user_ids(db)
             innocent = _account(client, "Innocent")
-            assert _user(db, "Innocent").id == gone_id, "SQLite reused the freed highest id"
+            assert _user(db, "Innocent").id == gone_id, "the freed highest id is reused"
             assert _bind(client, outbox, innocent, "innocent@example.com").status_code == 200
             assert client.post("/api/auth/password-reset/request",
                                json={"identifier": "Innocent"}).status_code == 200
@@ -666,8 +678,9 @@ def test_a_reset_code_is_mailed_to_the_address_it_was_issued_for(client, db, out
     def replace():
         accounts.delete_account(db, _user(db, "Gone"), PASSWORD)
         if reuse:
+            _free_user_ids(db)
             innocent = _account(client, "Innocent")
-            assert _user(db, "Innocent").id == gone_id, "SQLite reused the freed highest id"
+            assert _user(db, "Innocent").id == gone_id, "the freed highest id is reused"
             assert _bind(client, outbox, innocent, "innocent@example.com").status_code == 200
 
     _around_first_transaction(monkeypatch, after=replace)
@@ -689,8 +702,9 @@ def test_codes_of_the_account_reusing_an_id_are_never_counted_or_spent_by_the_ol
 
     def replace():
         accounts.delete_account(db, _user(db, "Gone"), PASSWORD)
+        _free_user_ids(db)
         innocent = _account(client, "Innocent")
-        assert _user(db, "Innocent").id == user.id, "SQLite reused the freed highest id"
+        assert _user(db, "Innocent").id == user.id, "the freed highest id is reused"
         assert _bind(client, outbox, innocent, "innocent@example.com").status_code == 200
         if action == "confirm":
             assert client.post("/api/auth/email/request", headers=innocent,

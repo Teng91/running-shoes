@@ -108,11 +108,6 @@ function setThemePreference(preference) {
   }
 }
 
-// Switches the shown theme directly (used by browser checks to force a themed redraw).
-function toggleTheme() {
-  setThemePreference(currentTheme === 'dark' ? 'light' : 'dark');
-}
-
 // Following the system: redraw when the device switches between light and dark.
 systemLightQuery?.addEventListener?.('change', () => {
   if (themePreference === 'system') setThemePreference('system');

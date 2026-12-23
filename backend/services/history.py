@@ -1,6 +1,6 @@
 """User-scoped audit reads and conservative, mileage-aware deletion recovery."""
 
-
+import json
 from typing import Any
 
 from sqlalchemy.orm import Session
@@ -78,10 +78,27 @@ def _restore_run(db: Session, user_id: int, event: models.AuditEvent, data: dict
     return row
 
 
+# A run on a deleted shoe can still be deleted, recovered or moved to another shoe; that changes
+# the shoe's mileage and version without editing the shoe.
+_SHOE_MILEAGE_COLUMNS = frozenset({"version", "mileage"})
+
+
+def _shoe_edited_since(row: models.Shoe, snapshot: dict) -> bool:
+    """Whether anything but run mileage changed since the audited snapshot."""
+    for name, stored in snapshot.items():
+        if name in _SHOE_MILEAGE_COLUMNS or not hasattr(row, name):
+            continue
+        # The audit trigger stores the JSON categories column as text.
+        value = json.loads(stored) if name == "categories" and isinstance(stored, str) else stored
+        if getattr(row, name) != value:
+            return True
+    return False
+
+
 def _restore_shoe(db: Session, user_id: int, event: models.AuditEvent, data: dict, config: Settings) -> Any:
-    """A soft-deleted shoe is undeleted, unless it changed after the deletion."""
+    """A soft-deleted shoe is undeleted with its current mileage, unless it was edited after the deletion."""
     row = db.query(models.Shoe).filter_by(id=event.entity_id, user_id=user_id).first()
-    if row is None or not row.is_deleted or row.version != (event.after_json or {}).get("version"):
+    if row is None or not row.is_deleted or _shoe_edited_since(row, dict(event.after_json or {})):
         raise Conflict("鞋款已有後續異動，請重新載入")
     count = db.query(models.Shoe).filter_by(user_id=user_id, is_deleted=False).count()
     if count >= config.max_shoes_per_user:

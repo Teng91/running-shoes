@@ -16,6 +16,7 @@ from backend.credentials import (
 from backend.database import Base
 from backend.services import invites
 from backend.services.errors import CapacityExceeded, Conflict, Invalid, NotFound, Unauthorized
+from backend.services.identifiers import allocate_id
 from backend.services.transactions import write_transaction
 from backend.settings import account_name_key
 
@@ -85,7 +86,7 @@ def register(db: Session, username: str, password: str, *, max_users: int,
             raise Invalid(USERNAME_TAKEN)
         if user_count >= max_users:
             raise CapacityExceeded("Registration capacity has been reached")
-        user = models.User(username=username, hashed_password=hashed_password)
+        user = models.User(id=allocate_id(db, "users"), username=username, hashed_password=hashed_password)
         db.add(user)
     db.refresh(user)
     return user

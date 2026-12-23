@@ -295,6 +295,9 @@ def test_a_deleted_accounts_token_never_opens_a_new_account_with_the_same_name(c
     old_id = db.query(models.User).filter_by(username="leaver").one().id
     assert client.post("/api/auth/delete-account", headers=old_session, json={"password": PASSWORD}).status_code == 200
 
+    # User ids are no longer reused; forget the allocator so the token check is tested on its own.
+    db.query(models.EntitySequence).filter_by(name="users").delete()
+    db.commit()
     assert _register(client, "leaver").status_code == 200
     db.expire_all()
     newcomer = db.query(models.User).filter_by(username="leaver").one()

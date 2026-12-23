@@ -485,7 +485,7 @@ def _migrate_shoe_categories(engine: Engine) -> None:
 
 def _sync_entity_sequences(engine: Engine) -> None:
     with engine.begin() as connection:
-        for table in ("runs", "monthly_mileages"):
+        for table in ("users", "runs", "monthly_mileages"):
             connection.execute(text(
                 f"INSERT INTO entity_sequences (name,next_id) SELECT :name,coalesce(max(id),0)+1 FROM {table} WHERE 1 "
                 "ON CONFLICT(name) DO UPDATE SET next_id=max(entity_sequences.next_id,excluded.next_id)"
