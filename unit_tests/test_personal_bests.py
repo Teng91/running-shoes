@@ -4,6 +4,8 @@ from datetime import date
 
 from backend.models import Run, Shoe, User
 from backend.read_models.personal_bests import personal_bests
+from backend.read_models.shoe_matching import DELETED_SHOE_NAME
+from backend.read_models.shoes import shoe_names
 from unit_tests.test_run_pace import client, headers
 
 __all__ = ["client"]
@@ -89,3 +91,30 @@ def test_a_tie_goes_to_the_run_that_set_it_first_and_only_three_are_kept(db):
     five = _bests(personal_bests(db, user.id, date(2026, 6, 1)), "5k")
     assert [(row["rank"], row["seconds"], row["date"]) for row in five] == [
         (1, 1490, "2026-03-01"), (2, 1500, "2026-01-01"), (3, 1500, "2026-02-01")]
+
+
+def test_a_deleted_shoe_keeps_its_best_but_never_shows_its_name(db, client):
+    user, shoe = _owner(db, "pb-deleted", nickname="比賽鞋")
+    kept = Shoe(user_id=user.id, brand="Asics", model="Novablast", date="2025-01-01")
+    db.add(kept)
+    db.flush()
+    _runs(db, user, shoe, ("2026-05-01", 5.0, 1400, "road"))
+    _runs(db, user, kept, ("2026-05-02", 5.0, 1500, "road"))
+    shoe.is_deleted = True
+    db.commit()
+
+    response = client.get("/api/analytics/personal-bests", headers=headers(user))
+    assert response.status_code == 200
+    five = next(item for item in response.json()["distances"] if item["key"] == "5k")["bests"]
+    # The run still counts; only the deleted shoe's name and nickname are masked.
+    assert [(row["seconds"], row["shoe"]) for row in five] == [(1400, "鞋款已刪除"), (1500, "Asics Novablast")]
+    assert "Mizuno" not in response.text and "比賽鞋" not in response.text
+
+
+def test_shoe_names_masks_deleted_shoes_like_every_other_read_model(db):
+    user, shoe = _owner(db, "pb-names", nickname="比賽鞋")
+    kept = Shoe(user_id=user.id, brand="Asics", model="Novablast", date="2025-01-01")
+    db.add(kept)
+    shoe.is_deleted = True
+    db.commit()
+    assert shoe_names(db, user.id) == {shoe.id: DELETED_SHOE_NAME, kept.id: "Asics Novablast"}

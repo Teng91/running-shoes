@@ -14,6 +14,7 @@ from backend.read_models import goal_progress
 from backend.read_models.account_clock import account_today
 from backend.read_models.rounding import round_metric
 from backend.read_models.run_statistics import TRAINING_RUN, month_bounds, run_period
+from backend.read_models.shoe_matching import DELETED_SHOE_NAME, shoe_label
 from backend.read_models.shoe_statistics import shoe_run_statistics
 from backend.shoe_metrics import lifecycle_usage_percent, shoe_lifecycle, shoe_metrics
 
@@ -190,7 +191,7 @@ def _month_shoe_usage(db: Session, user_id: int, month_runs: list[models.Run], m
         km = round_metric(float(values["km"]))
         shoe_usage.append({
             "shoe_id": shoe_id,
-            "name": f"{shoe.brand} {shoe.model}" if shoe else "鞋款已刪除",
+            "name": shoe_label(shoe.brand, shoe.model) if shoe else DELETED_SHOE_NAME,
             "km": km,
             "count": int(values["count"]),
             "share_percent": round_metric(km / month_km * 100, 1) if month_km > 0 else 0.0,
