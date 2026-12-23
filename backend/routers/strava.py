@@ -51,7 +51,7 @@ def _parse_strava_csv(
 
 def _filter_strava_rows(
     rows: list[dict[str, object]], start_date: str, end_date: str
-) -> tuple[list[dict[str, object]], int]:
+) -> tuple[list[dict[str, object]], list[dict[str, object]]]:
     try:
         return strava_import.filter_rows(rows, start_date, end_date)
     except strava_import.InvalidCSVError as exc:
@@ -79,10 +79,11 @@ def _preview_upload(db: Session, user_id: int, zone: ZoneInfo, raw: bytes, start
                     config: Settings, include_walks_hikes: bool = False):
     """One sequential worker owns CSV parsing and all request-session DB work."""
     rows, invalid, warnings = _parse_strava_csv(raw, config.max_strava_csv_rows, zone)
-    rows, filtered_out = _filter_strava_rows(rows, start_date, end_date)
+    rows, outside = _filter_strava_rows(rows, start_date, end_date)
     rows, walk_hike_count, walk_hike_km = strava_import.split_shoe_only(rows, include_walks_hikes)
-    result = strava_imports.preview(db, user_id, rows, invalid, warnings)
-    result["filtered_out"] = filtered_out
+    outside_rows = strava_import.split_shoe_only(outside, include_walks_hikes)[0]
+    result = strava_imports.preview(db, user_id, rows, invalid, warnings, outside_rows)
+    result["filtered_out"] = len(outside)
     # SPEC-097: hikes and walks in range, and whether this preview includes them.
     result["walk_hike_count"] = walk_hike_count
     result["walk_hike_km"] = walk_hike_km
@@ -108,7 +109,7 @@ def _import_upload(db: Session, user_id: int, zone: ZoneInfo, raw: bytes, mappin
     parsed_mapping = _parsed_mapping(mapping)
     choices = _conflict_choices(conflicts)
     rows, invalid, _ = _parse_strava_csv(raw, config.max_strava_csv_rows, zone)
-    rows, filtered_out = _filter_strava_rows(rows, start_date, end_date)
+    rows, outside = _filter_strava_rows(rows, start_date, end_date)
     rows, walk_hike_count, _ = strava_import.split_shoe_only(rows, include_walks_hikes)
     try:
         result = strava_imports.import_runs(
@@ -119,7 +120,7 @@ def _import_upload(db: Session, user_id: int, zone: ZoneInfo, raw: bytes, mappin
             start_date=start_date,
             end_date=end_date,
             invalid=invalid,
-            filtered_out=filtered_out,
+            filtered_out=len(outside),
             max_runs=config.max_runs_per_user,
             history_limit=config.max_strava_import_history_per_user,
             conflict_choices=choices,

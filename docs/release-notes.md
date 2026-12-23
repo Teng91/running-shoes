@@ -4,6 +4,15 @@
 每版的摘要見 [CHANGELOG.md](../CHANGELOG.md)；目前的功能與操作方式以 [README](../README.md) 為準。
 這裡保留當時的文字，後續版本可能已調整其中的行為。
 
+### Strava 漏匯入、跨年連續天數與過期分頁（SPEC-170，v5.7.12）
+
+- 打開 Strava 匯入視窗時，起始日改為上次匯入帶進來的最後一筆跑步當天（原本是上次結束日的隔天），結束日仍是今天；重疊的活動依 Strava ID 顯示為重複。過去因此漏掉的跑步，用新的匯出檔預覽時會看到「檔案裡還有 N 筆尚未匯入的活動不在這段日期內」，把起始日調早即可補匯入。
+- `GET /api/runs/import/strava/history` 新增 `latest_run_date`；`POST /api/runs/import/strava/preview` 新增 `outside_new_count`、`outside_new_first_date`、`outside_new_last_date`。`filtered_out` 仍是區間外的全部筆數。
+- 連續天數跨過 1 月 1 日繼續累計；`streaks.longest_days` 是這一年中達到過的最長長度，可能包含前一年底接續的天數，因此跨年的年份在熱力圖與年度回顧的數字可能變大。`streaks.current_days` 只有進行中的年份有值，其他年份為 `null`。
+- 「跑步里程」卡片與「進階分析」載入失敗後，回到分頁會重新讀取。
+- 刪除目標賽事後，新目標的版本從更高的數字開始，不再固定為 1；比賽紀錄的 ID 不再重用。還開著舊資料的分頁會收到 409 或 404，重新載入即可。
+- 回滾：直接部署 v5.7.11 image 即可，沒有 schema 或資料變更；`entity_sequences` 多出的 `race_results`、`race_goal_versions` 兩列會被舊版忽略。Asset 5.7.12／shell v177，schema 16、備份 v7 不變，API 只新增欄位。
+
 ### 訓練分析頁空白、分析年份跳回與已刪除鞋款標示（v5.7.11）
 
 - 訓練趨勢或比賽準備的資料在使用者離開分頁後才到，或比賽準備、個人最佳、比賽紀錄載入失敗時，回到訓練分析分頁會重畫並重新讀取，不必重新整理頁面。

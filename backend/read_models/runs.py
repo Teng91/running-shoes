@@ -2,7 +2,7 @@
 
 from calendar import monthrange
 
-from sqlalchemy import func
+from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session
 
 from backend import models
@@ -138,11 +138,28 @@ def is_calendar_day(year: int, month: int, day: int) -> bool:
     return day <= monthrange(year, month)[1]
 
 
-def recent_strava_imports(db: Session, user_id: int, limit: int = 10) -> list[models.StravaImport]:
-    return (
-        db.query(models.StravaImport)
+def recent_strava_imports(db: Session, user_id: int, limit: int = 10) -> list[dict]:
+    """The newest imports, each with the last Strava run on or before its range's end.
+
+    SPEC-170: `latest_run_date` is where the next import starts. The end date usually is the day of
+    the import, later than the export, so starting after it would skip the runs in between.
+    """
+    latest_run = (
+        select(func.max(models.Run.date))
+        .where(
+            models.Run.user_id == user_id,
+            models.Run.strava_id.is_not(None),
+            or_(models.StravaImport.end_date == "", models.Run.date <= models.StravaImport.end_date),
+        )
+        .correlate(models.StravaImport)
+        .scalar_subquery()
+    )
+    rows = (
+        db.query(models.StravaImport, latest_run)
         .filter(models.StravaImport.user_id == user_id)
         .order_by(models.StravaImport.imported_at.desc(), models.StravaImport.id.desc())
         .limit(limit)
         .all()
     )
+    return [{**{column.key: getattr(row, column.key) for column in models.StravaImport.__table__.columns},
+             "latest_run_date": latest} for row, latest in rows]

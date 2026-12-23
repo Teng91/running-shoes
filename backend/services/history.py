@@ -8,7 +8,7 @@ from sqlalchemy.orm import Session
 from backend import models
 from backend.run_metrics import DEFAULT_ACTIVITY_TYPE
 from backend.services.errors import Conflict, Invalid, NotFound
-from backend.services.identifiers import allocate_id
+from backend.services.identifiers import allocate_id, first_race_goal_version
 from backend.services.mileage import apply_run_mileage_deltas
 from backend.services.race_results import ensure_room
 from backend.services.run_identity import relink_recovered_run
@@ -133,7 +133,7 @@ def _restore_race_goal(db: Session, user_id: int, event: models.AuditEvent, data
     """SPEC-128: a deleted target race comes back, unless the account already set a new one."""
     if db.query(models.RaceGoal.id).filter_by(user_id=user_id).first() is not None:
         raise Conflict("已經有新的目標賽事，請先刪除或直接修改")
-    row = models.RaceGoal(user_id=user_id, version=data["version"] + 1,
+    row = models.RaceGoal(user_id=user_id, version=max(first_race_goal_version(db), data["version"] + 1),
                           **{name: data.get(name) for name in models.RACE_GOAL_COLUMNS})
     db.add(row)
     db.flush()
@@ -146,7 +146,8 @@ def _restore_race_result(db: Session, user_id: int, event: models.AuditEvent, da
     if db.query(models.RaceResult.id).filter_by(user_id=user_id, race_date=data.get("race_date")).first() is not None:
         raise Conflict("這天的比賽已經有紀錄")
     ensure_room(db, user_id)
-    row = models.RaceResult(user_id=user_id, version=data["version"] + 1, finish_seconds=data.get("finish_seconds"),
+    row = models.RaceResult(id=allocate_id(db, "race_results"), user_id=user_id, version=data["version"] + 1,
+                            finish_seconds=data.get("finish_seconds"),
                             **{name: data.get(name) for name in models.RACE_GOAL_COLUMNS})
     db.add(row)
     db.flush()

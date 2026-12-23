@@ -240,7 +240,8 @@ def _activity_row(
 
 def filter_rows(
     rows: list[dict[str, object]], start_date: str, end_date: str
-) -> tuple[list[dict[str, object]], int]:
+) -> tuple[list[dict[str, object]], list[dict[str, object]]]:
+    """The rows inside the chosen date range and the rows outside it."""
     normalized_dates: list[str] = []
     for value, label in ((start_date, "起始"), (end_date, "結束")):
         if not value:
@@ -255,12 +256,13 @@ def filter_rows(
     normalized_start, normalized_end = normalized_dates
     if normalized_start and normalized_end and normalized_start > normalized_end:
         raise InvalidCSVError("起始日期不可晚於結束日期")
-    filtered = [
-        row for row in rows
-        if (not normalized_start or str(row["date"]) >= normalized_start)
-        and (not normalized_end or str(row["date"]) <= normalized_end)
-    ]
-    return filtered, len(rows) - len(filtered)
+    inside: list[dict[str, object]] = []
+    outside: list[dict[str, object]] = []
+    for row in rows:
+        day = str(row["date"])
+        in_range = (not normalized_start or day >= normalized_start) and (not normalized_end or day <= normalized_end)
+        (inside if in_range else outside).append(row)
+    return inside, outside
 
 
 def date_corrections(

@@ -65,7 +65,35 @@ def test_a_stale_form_never_brings_back_a_deleted_race_goal(client, db):
     assert client.get("/api/race-goal", headers=headers(user)).json() is None, "the deleted goal stays deleted"
 
     created = client.put("/api/race-goal", headers=headers(user), json={**HALF, "expected_version": 0})
-    assert created.status_code == 200 and created.json()["version"] == 1, "a form with no goal sends version 0"
+    assert created.status_code == 200 and created.json()["version"] == 2, "a form with no goal sends version 0"
+
+
+def test_a_form_opened_on_a_deleted_goal_never_overwrites_the_next_goal(client, db):
+    """SPEC-170 AC-5: a new, imported or recovered goal starts above every version a deleted one had."""
+    user, _ = owner(db, "race-replaced")
+    other, _ = owner(db, "race-replaced-other")
+    send = {"headers": headers(user)}
+    first = client.put("/api/race-goal", **send, json=HALF).json()
+    edited = client.put("/api/race-goal", **send, json={**HALF, "target_seconds": 7100, "expected_version": 1}).json()
+    assert (first["version"], edited["version"]) == (1, 2)
+    assert client.delete("/api/race-goal?expected_version=2", **send).status_code == 200
+    following = client.put("/api/race-goal", **send, json={**HALF, "race_name": "下一場", "expected_version": 0}).json()
+    assert following["version"] == 3
+    for stale in (1, 2):
+        refused = client.put("/api/race-goal", **send, json={**HALF, "race_name": "舊表單", "expected_version": stale})
+        assert refused.status_code == 409, stale
+        assert client.delete(f"/api/race-goal?expected_version={stale}", **send).status_code == 409
+    assert client.get("/api/race-goal", **send).json()["race_name"] == "下一場"
+
+    # The recovered first deletion was version 2, but the goal deleted since had reached 3.
+    assert client.delete("/api/race-goal?expected_version=3", **send).status_code == 200
+    rows = client.get("/api/history?limit=50", **send).json()["rows"]
+    oldest = [row["id"] for row in rows if row["entity"] == "race_goals" and row["action"] == "delete"][-1]
+    assert client.post("/api/operations", **send, json={
+        "operation_id": "recover-first-goal-0001", "kind": "history.restore", "entity_id": oldest}).status_code == 200
+    recovered = client.get("/api/race-goal", **send).json()
+    assert recovered["race_name"] == HALF["race_name"] and recovered["version"] == 4
+    assert client.put("/api/race-goal", headers=headers(other), json={**HALF, "expected_version": 0}).status_code == 200
 
 
 def test_prediction_and_zones_follow_the_goal_race_pace():

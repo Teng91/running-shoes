@@ -9,6 +9,7 @@ from backend import models, schemas
 from backend.read_models.race_plan import suggested_plan_weeks
 from backend.read_models.race_readiness import race_goal_values
 from backend.services.errors import Conflict
+from backend.services.identifiers import first_race_goal_version
 from backend.services.race_results import follow_goal_edit, keep_finished_goal
 from backend.services.transactions import write_transaction
 
@@ -59,7 +60,8 @@ def _expected_version(current: models.RaceGoal | None, expected_version: int | N
 
 def _upsert_goal(db: Session, user_id: int, values: dict, expected_version: int) -> None:
     """Insert the first goal or update the one at the expected version; anything else is a conflict."""
-    insert_statement = sqlite_insert(models.RaceGoal).values(user_id=user_id, version=1, **values)
+    insert_statement = sqlite_insert(models.RaceGoal).values(
+        user_id=user_id, version=first_race_goal_version(db), **values)
     statement = insert_statement.on_conflict_do_update(
         index_elements=["user_id"],
         set_={**values, "version": models.RaceGoal.version + 1},

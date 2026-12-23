@@ -52,6 +52,7 @@ async function renderRunTotalCard() {
     result = { status: 'rejected', error };
   }
   if (!resourceStore.current(result) || requestId !== runTotalsRequestId) return;
+  if (result.status === 'rejected') appShell.markPanelStale('shoes'); // read again the next time it is shown
   const card = document.getElementById('run-total');
   if (!card) return;
   if (result.status === 'rejected') {

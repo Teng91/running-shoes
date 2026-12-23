@@ -1,5 +1,6 @@
 """User-scoped CSV matching preview, independent of transport."""
 
+from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import cast
 
@@ -61,13 +62,31 @@ def stored_runs(db: Session, user_id: int) -> StoredRuns:
     return StoredRuns(strava, manual, deleted_strava_ids(db, user_id))
 
 
+def _new_outside(stored: StoredRuns, outside: list[dict[str, object]]) -> dict[str, object]:
+    """SPEC-170: activities the account does not have yet that the date range leaves out.
+
+    A run between an export and its import is in neither that file nor the next default range,
+    so the preview says so instead of dropping it silently.
+    """
+    links, conflicts = stored.manual_matches(outside)
+    known = set(stored.strava) | stored.deleted_ids | {str(item["strava_id"]) for item in links + conflicts}
+    days = {strava_id: str(row["date"]) for row in outside if (strava_id := str(row["strava_id"])) not in known}
+    return {
+        "outside_new_count": len(days),
+        "outside_new_first_date": min(days.values(), default=None),
+        "outside_new_last_date": max(days.values(), default=None),
+    }
+
+
 def build_preview(
     db: Session,
     user_id: int,
     rows: list[dict[str, object]],
     invalid: int,
     warnings: list[str],
+    outside: Sequence[dict[str, object]] = (),
 ) -> dict[str, object]:
+    """What importing `rows` would do; `outside` are the file's rows outside the date range."""
     stored = stored_runs(db, user_id)
     existing_dates = stored.existing_dates
     backfills = duration_backfills(rows, stored.durations)
@@ -164,6 +183,7 @@ def build_preview(
             for conflict in conflicts
         ],
         "invalid_count": invalid,
+        **_new_outside(stored, list(outside)),
         "gear_groups": sorted(groups.values(), key=lambda group: str(group["gear"])),
         "warnings": warnings,
     }

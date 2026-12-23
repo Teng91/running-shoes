@@ -15,7 +15,7 @@ from backend.clock import local_today
 from backend.dependencies import get_db
 from backend.main import app
 from backend.middleware import UploadLimitMiddleware
-from backend.models import MonthlyMileage, Run, Shoe, StravaImport
+from backend.models import MonthlyMileage, Run, RunTombstone, Shoe, StravaImport, User
 from backend.routers import strava as strava_routes
 from backend.routers.strava import _parse_strava_csv
 from backend.services.strava_imports import ImportResult
@@ -696,3 +696,70 @@ def test_strava_walks_and_hikes_are_opt_in(client, db, user_with_token):
     assert stored == {"o1": "road", "o2": "hike", "o3": "walk"}
     assert _post_strava(client, "/api/runs/import/strava/preview", token, csv_content,
                         include_walks_hikes="maybe").status_code == 422
+
+
+def _activities(*rows):
+    lines = "".join(f"{number},{day},{kind},{gear},{metres}\n" for number, day, kind, gear, metres in rows)
+    return "活動 ID,活動日期,活動類型,活動裝備,距離\n" + lines
+
+
+def test_history_tells_the_last_run_a_strava_import_reached(client, db, user_with_token):
+    """SPEC-170 AC-1: the next import starts at that run, not after the range the user typed."""
+    user, token = user_with_token
+    shoe = Shoe(user_id=user.id, brand="Mizuno", model="Wave Sky 7", date="2024-01-01")
+    other = User(username="strava-range-other", hashed_password="synthetic")
+    db.add_all([shoe, other])
+    db.flush()
+    foreign = Shoe(user_id=other.id, brand="Other", model="Shoe", date="2024-01-01")
+    db.add(foreign)
+    db.flush()
+    db.add_all([Run(user_id=other.id, shoe_id=foreign.id, date="2026-08-29", km=5, strava_id="foreign"),
+                Run(user_id=user.id, shoe_id=shoe.id, date="2026-08-29", km=5)])  # typed by hand
+    db.commit()
+
+    def history():
+        return client.get("/api/runs/import/strava/history", headers=_auth_header(token)).json()
+
+    def send(csv_content, start_date, end_date):
+        response = upload(client, "/api/runs/import/strava", token, f'{{"Shoe": {shoe.id}}}', start_date, csv_content, end_date)
+        assert response.status_code == 200, response.text
+
+    # Nothing imported yet in this range: no run to start from.
+    send(_activities(("1", "2026-08-20", "跑步", "Unmapped", 5000)), "2026-08-01", "2026-08-25")
+    assert [row["latest_run_date"] for row in history()] == [None]
+    # Exported on 08-26, imported on 08-30 with the range's end left at that day.
+    send(_activities(("2", "2026-08-26", "跑步", "Shoe", 5000)), "2026-08-01", "2026-08-30")
+    assert [row["latest_run_date"] for row in history()] == ["2026-08-26", None]
+    send(_activities(("3", "2026-09-02", "跑步", "Shoe", 5000)), "", "")
+    assert [row["latest_run_date"] for row in history()] == ["2026-09-02", "2026-08-26", None]
+
+
+def test_strava_preview_tells_new_activities_outside_the_range(client, db, user_with_token):
+    """SPEC-170 AC-2: only activities the account does not have yet; nothing outside the range is written."""
+    user, token = user_with_token
+    shoe = Shoe(user_id=user.id, brand="Mizuno", model="Wave Sky 7", date="2024-01-01")
+    db.add(shoe)
+    db.flush()
+    db.add_all([Run(user_id=user.id, shoe_id=shoe.id, date="2026-08-01", km=5, strava_id="stored"),
+                Run(user_id=user.id, shoe_id=shoe.id, date="2026-08-02", km=5),
+                RunTombstone(user_id=user.id, run_id=99, strava_id="deleted")])
+    db.commit()
+    content = _activities(
+        ("stored", "2026-08-01", "跑步", "Shoe", 5000), ("manual", "2026-08-02", "跑步", "Shoe", 5000),
+        ("deleted", "2026-08-03", "跑步", "Shoe", 5000), ("missed-1", "2026-08-04", "跑步", "Shoe", 5000),
+        ("missed-1", "2026-08-04", "跑步", "Shoe", 5000), ("walk", "2026-08-05", "步行", "Shoe", 3000),
+        ("inside", "2026-08-10", "跑步", "Shoe", 5000), ("missed-2", "2026-08-20", "跑步", "Shoe", 5000))
+
+    def preview(**fields):
+        response = client.post("/api/runs/import/strava/preview", headers=_auth_header(token), data=fields, files={
+            "file": ("activities.csv", io.BytesIO(content.encode()), "text/csv")})
+        assert response.status_code == 200, response.text
+        body = response.json()
+        return body["importable_count"], body["outside_new_count"], body["outside_new_first_date"], body["outside_new_last_date"]
+
+    span = {"start_date": "2026-08-08", "end_date": "2026-08-15"}
+    assert preview(**span) == (1, 2, "2026-08-04", "2026-08-20")
+    assert preview(**span, include_walks_hikes="true") == (1, 3, "2026-08-04", "2026-08-20")
+    assert preview(start_date="2026-08-04") == (3, 0, None, None)
+    imported = upload(client, "/api/runs/import/strava", token, f'{{"Shoe": {shoe.id}}}', "2026-08-08", content, "2026-08-15")
+    assert imported.json()["imported"] == 1 and imported.json()["filtered_out"] == 7

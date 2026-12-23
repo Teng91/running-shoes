@@ -162,8 +162,6 @@ def test_run_log_frontend_keeps_calendar_actions_and_select_state_safe():
     assert 'id="run-shoe-legend"' in source
     assert "percentage.toFixed(1)" in source
     assert "km.toFixed(2)} km" in source
-    assert "formatDate(next) <= today" in source
-    assert "nextStart ? today" in source
     assert "async function loadStravaHistory()" in source
     assert "resourceStore.read('strava-history'" in source
     assert "appApi.apiGet('/runs/import/strava/history')" in source

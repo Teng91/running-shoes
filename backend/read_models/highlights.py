@@ -11,7 +11,7 @@ from backend import models
 from backend.read_models import goal_progress
 from backend.read_models.rounding import round_metric
 from backend.read_models.run_statistics import TRAINING_RUN, sum_run_distance
-from backend.read_models.trends import run_streaks, trends_end
+from backend.read_models.trends import days_run_before, run_streaks, trends_end
 from backend.shoe_metrics import shoe_lifecycle, shoe_metrics
 
 # Distance buckets (km) in 5 km steps; 20 km and longer share the last bucket.
@@ -108,7 +108,7 @@ def year_review(db: Session, user_id: int, year: int, as_of: date) -> dict:
         "run_days": len(days),
         "active_day_percent": round_metric(len(days) / elapsed * 100, 1),
         "average_km": round_metric(total / len(runs)),
-        "longest_streak_days": run_streaks(days, end)["longest_days"],
+        "longest_streak_days": run_streaks(days, end, days_run_before(db, user_id, start))["longest_days"],
         **records,
         "top_shoe": {"shoe_id": top_id, "km": round_metric(top_km), "runs": len(by_shoe[top_id])},
         "shoes_bought": int(bought[0]),

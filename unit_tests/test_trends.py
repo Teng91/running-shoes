@@ -1,6 +1,6 @@
 """SPEC-038 training trends and shoe rotation read models."""
 
-from datetime import date
+from datetime import date, timedelta
 
 import pytest
 from fastapi.testclient import TestClient
@@ -9,6 +9,7 @@ from backend.credentials import get_password_hash
 from backend.dependencies import get_db
 from backend.main import app
 from backend.models import Run, RunningGoal, Shoe, User
+from backend.read_models.highlights import year_review
 from backend.read_models.trends import shoe_timeline, training_trends
 from unit_tests.token_helpers import token_for
 
@@ -50,6 +51,36 @@ def test_heatmap_merges_same_day_runs_and_counts_streaks(db, user_with_token):
     assert result["streaks"] == {"longest_days": 3, "longest_end": "2026-03-03", "current_days": 3}
     # A full day without a run ends the current streak.
     assert training_trends(db, user.id, 2026, date(2026, 3, 14))["streaks"]["current_days"] == 0
+
+
+def test_streaks_continue_across_new_year(db, user_with_token):
+    """SPEC-170 AC-3: a streak that began in December goes on in January; past years have no current one."""
+    user, _ = user_with_token
+    shoe = _shoe(db, user.id)
+    other = User(username="streak-other", hashed_password="synthetic")
+    db.add(other)
+    db.flush()
+    # 2026-12-13 .. 2027-01-02 without a break, after an older run; another account ran on 12-12.
+    streak = [(date(2026, 12, 13) + timedelta(days=offset)).isoformat() for offset in range(21)]
+    _runs(db, user.id, shoe.id, ("2026-12-10", 5), *((day, 5) for day in streak), ("2027-01-05", 5))
+    _runs(db, other.id, _shoe(db, other.id).id, ("2026-12-12", 5))
+
+    def streaks(year, as_of):
+        return training_trends(db, user.id, year, as_of)["streaks"]
+
+    assert streaks(2026, date(2026, 12, 31))["current_days"] == 19
+    # Not run yet on 1 January: the streak is still alive and nothing contradicts it.
+    db.query(Run).filter(Run.date >= "2027-01-01", Run.user_id == user.id).delete()
+    db.commit()
+    assert streaks(2027, date(2027, 1, 1)) == {"longest_days": 19, "longest_end": "2026-12-31", "current_days": 19}
+    assert streaks(2027, date(2027, 1, 2)) == {"longest_days": 0, "longest_end": None, "current_days": 0}
+    _runs(db, user.id, shoe.id, ("2027-01-01", 5), ("2027-01-02", 5), ("2027-01-05", 5))
+    assert streaks(2027, date(2027, 1, 2)) == {"longest_days": 21, "longest_end": "2027-01-02", "current_days": 21}
+    # The year keeps the length it reached after the streak ends, and the year review agrees.
+    assert streaks(2027, date(2027, 1, 5)) == {"longest_days": 21, "longest_end": "2027-01-02", "current_days": 1}
+    assert year_review(db, user.id, 2027, date(2027, 1, 5))["longest_streak_days"] == 21
+    assert streaks(2026, date(2027, 1, 5)) == {"longest_days": 19, "longest_end": "2026-12-31", "current_days": None}
+    assert streaks(2028, date(2027, 1, 5))["current_days"] is None, "a year that has not started"
 
 
 def test_weekly_load_flags_jump_over_previous_four_week_average(db, user_with_token):

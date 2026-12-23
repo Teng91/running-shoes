@@ -187,3 +187,35 @@ test('Strava keeps hikes and walks out until the box is ticked', () => {
   context.renderStravaWalkHike({ walk_hike_count: 3, walk_hike_km: 12.5, walk_hike_included: true });
   assert.match(elements['strava-walk-hike-note'].textContent, /已包含 3 筆健行／步行/);
 });
+
+test('SPEC-170 the next Strava import starts at the last imported run, not after the last range', () => {
+  const stored = { value: null };
+  const context = runContext({ localDateISO: () => '2026-12-23', captureAuthSession: () => ({ account: 'synthetic' }),
+    appCalendarDate: () => ({ year: 2026, month: 12, day: 23 }), readStoredValue: () => stored.value });
+  vm.runInContext(['stravaRangeKey', 'stravaDefaultRange'].map(extract).join('\n'), context);
+  const range = last => {
+    context.seedCoreData({ stravaImports: last ? [last, { latest_run_date: '2020-01-01' }] : [] });
+    return { ...context.stravaDefaultRange() };
+  };
+  // Exported on 12-18, imported on 12-20: the runs of 12-18 to 12-20 are only in the next export.
+  assert.deepEqual(range({ start_date: '2026-11-01', end_date: '2026-12-20', latest_run_date: '2026-12-18' }),
+    { start: '2026-12-18', end: '2026-12-23' });
+  assert.deepEqual(range({ start_date: '', end_date: '', latest_run_date: '2026-12-18' }), { start: '2026-12-18', end: '2026-12-23' });
+  assert.deepEqual(range({ start_date: '2026-11-01', end_date: '2026-12-20', latest_run_date: null }),
+    { start: '2026-11-01', end: '2026-12-23' }, 'an import that stored nothing is tried again from its own start');
+  assert.deepEqual(range({ start_date: '', end_date: '', latest_run_date: '2026-12-24' }), { start: '2026-12-23', end: '2026-12-23' });
+  assert.deepEqual(range(null), { start: '2025-11-01', end: '2026-11-30' });
+  stored.value = JSON.stringify({ start: '2026-02-01', end: '2026-03-01' });
+  assert.deepEqual(range(null), { start: '2026-02-01', end: '2026-03-01' }, 'the remembered range serves until an import succeeds');
+});
+
+test('SPEC-170 the Strava preview tells how many new activities the dates leave out', () => {
+  const context = vm.createContext({});
+  vm.runInContext(extract('stravaOutsideText'), context);
+  assert.equal(context.stravaOutsideText({ outside_new_count: 0, outside_new_first_date: null, outside_new_last_date: null }), '');
+  assert.equal(context.stravaOutsideText(undefined), '');
+  assert.equal(context.stravaOutsideText({ outside_new_count: 2, outside_new_first_date: '2026-08-04', outside_new_last_date: '2026-08-20' }),
+    '檔案裡還有 2 筆尚未匯入的活動不在這段日期內（2026/08/04 ～ 2026/08/20），要匯入請調整上方日期。');
+  assert.match(context.stravaOutsideText({ outside_new_count: 1, outside_new_first_date: '2026-08-04', outside_new_last_date: '2026-08-04' }), /（2026\/08\/04）/);
+  assert.match(extract('previewStravaFile'), /stravaOutsideText\(stravaController\.state\.preview\)/);
+});

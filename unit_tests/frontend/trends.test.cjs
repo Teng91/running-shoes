@@ -358,3 +358,16 @@ test('SPEC-072 a past year pages back 16 weeks at a time and never calls its las
   assert.equal(urls.at(-1), '/analytics/trends?year=2025');
   assert.equal(vm.runInContext('weeklyWindowEnd', context), null);
 });
+
+test('SPEC-170 the current streak shows through 31 December and never for another year', () => {
+  const nodes = elements();
+  const context = trendsContext(nodes);
+  vm.runInContext(['heatLevel', 'renderRunHeatmap'].map(extract).join('\n'), context);
+  const show = (end_date, current_days) => {
+    context.renderRunHeatmap({ ...sample, end_date, streaks: { longest_days: 19, longest_end: '2026-12-31', current_days } });
+    return nodes['streak-stats'].innerHTML;
+  };
+  assert.match(show('2026-12-31', 19), /目前連續 <strong>19<\/strong> 天/, 'the last day of the year still counts');
+  assert.match(show('2026-12-30', 0), /目前連續 <strong>0<\/strong> 天/);
+  assert.doesNotMatch(show('2026-12-31', null), /目前連續/, 'a past year has no current streak');
+});

@@ -116,6 +116,7 @@ def training_trends(db: Session, user_id: int, year: int | None = None) -> str:
         weekly_goal=data["weekly_goal"],
         thresholds=data["thresholds"],
         field_definitions={
+            "streaks": "連續跑步天數：longest_days 是這一年的最長連續，current_days 是到今天為止的連續（過去或還沒開始的年份為 null）；從前一年底接續的天數一併計入",
             "weekly": "近 16 週（週一起算）的跑量、4 週平均、相對前 4 週的變化百分比與最長一次",
             "spike": "比前 4 週平均多 thresholds.spike_percent% 以上的週次，代表跑量增加太快",
             "goal_met": "該週跑量是否達到 weekly_goal.km（年度目標 × 7 ÷ 全年天數）",

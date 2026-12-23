@@ -92,6 +92,7 @@ async function loadDashboardAnalytics(month) {
     renderDashboardInsights(data);
   } catch (error) {
     if (!isCurrentAuthSession(session) || requestId !== dashboardAnalyticsRequest) return;
+    appShell.markPanelStale('runs'); // read again the next time the run log is shown
     target.innerHTML = `<div class="insight-alert warning">進階分析暫時無法載入：${esc(error.message || '未知錯誤')}</div>`;
   }
 }

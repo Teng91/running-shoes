@@ -10,7 +10,7 @@ from backend.read_models.account_clock import account_today
 from backend.services.account_import_plan import ImportPlan
 from backend.services.errors import Conflict
 from backend.services.fingerprints import payload_hash
-from backend.services.identifiers import allocate_id
+from backend.services.identifiers import allocate_id, first_race_goal_version
 from backend.services.mileage import RunDelta, apply_run_mileage_deltas
 from backend.services.race_results import keep_finished_goal
 from backend.settings import Settings
@@ -164,7 +164,7 @@ def _import_race_goal(db: Session, uid: int, backup: AccountBackup, plan: Import
     if backup.race_goal is None:
         return
     if plan.race_goal is None:
-        db.add(models.RaceGoal(user_id=uid, version=1, **backup.race_goal.model_dump()))
+        db.add(models.RaceGoal(user_id=uid, version=first_race_goal_version(db), **backup.race_goal.model_dump()))
     elif update_existing:
         if "race_date" in plan.changes.race_goal:
             keep_finished_goal(db, plan.race_goal, account_today(db, uid))
@@ -179,7 +179,7 @@ def _import_race_results(db: Session, uid: int, backup: AccountBackup, plan: Imp
     """
     for race in backup.race_results:
         if race.race_date not in plan.race_results:
-            db.add(models.RaceResult(user_id=uid, version=1, **race.model_dump()))
+            db.add(models.RaceResult(id=allocate_id(db, "race_results"), user_id=uid, version=1, **race.model_dump()))
     if update_existing:
         for day, patch in plan.changes.race_results.items():
             _update_fields(plan.race_results[day], patch)
