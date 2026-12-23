@@ -43,8 +43,6 @@ def export_shoes(
         raise HTTPException(status_code=404, detail="沒有可匯出的跑鞋資料") from exc
     except export_service.ExportDependencyError as exc:
         raise HTTPException(status_code=500, detail=str(exc)) from exc
-    if export_file is None:
-        return None
     return Response(
         content=export_file.content,
         media_type=export_file.media_type,

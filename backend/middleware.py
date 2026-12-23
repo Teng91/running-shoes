@@ -63,8 +63,8 @@ def client_address(fly_client_ip: str | None, peer_host: str | None, settings: S
 class ApiRequestLimiter:
     """In-memory per-address budget for every API request (SPEC-073).
 
-    A flood must not cost a SQLite write per request, so unlike the windows above this
-    one lives in process memory: production runs one Uvicorn process, and a restart
+    A flood must not cost a SQLite write per request, so unlike the SQLite windows in
+    rate_limits.py this one lives in process memory: production runs one Uvicorn process, and a restart
     simply starts a fresh minute. At most ``max_clients`` addresses are tracked; the
     oldest windows are dropped first, so memory stays bounded under spoofed sources.
     """

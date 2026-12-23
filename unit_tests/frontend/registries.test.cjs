@@ -162,7 +162,7 @@ test('SPEC-154 shared state helpers, the identity and the run log are frozen nam
     'RUN_TRAINING_ACTIVITY_TYPES', 'RUN_PACE_ACTIVITY_TYPES', 'RUN_ACTIVITY_LABELS', 'plausibleRunPace', 'runPaceRangeText',
     'appCalendarDate', 'localDateISO', 'THEME_PREFERENCES', 'themePreference', 'currentTheme', 'selectedSpendingYear'];
   const owners = { 'app-state.js': stateNames, 'app-session.js': ['authToken', 'currentUser'],
-    'app-runs.js': ['runController', 'selectedRunMonth', 'RUN_PAGE_SIZE', 'runShoe', 'allRunShoes', 'runPage'] };
+    'app-runs.js': ['runController', 'selectedRunMonth', 'RUN_PAGE_SIZE', 'runShoe', 'allRunShoes', 'runPage', 'updateRunFormHints'] };
   // Theme state lives in the shell and the spending year in its feature, their only readers.
   const homes = { THEME_PREFERENCES: 'app-core.js', themePreference: 'app-core.js', currentTheme: 'app-core.js',
     selectedSpendingYear: 'app-spending.js' };
@@ -179,8 +179,9 @@ test('SPEC-154 shared state helpers, the identity and the run log are frozen nam
     registerResourceReader() {}, registerWorkspaceRuns() {}, registerWorkspaceEditor() {}, registerDataHooks() {} });
   vm.runInContext(['selectedRunMonth', 'runShoe', 'allRunShoes', 'runPage'].map(extract).join('\n')
     + `\nconst RUN_PAGE_SIZE = 200; const runController = { state: { rows: [{ id: 1 }], summary: null, offset: 0, hasMore: true, day: null } };
-    const runLog = Object.freeze({ RUN_PAGE_SIZE, selectedRunMonth, runPage, runShoe, allRunShoes });`, runs);
-  assert.match(readText('frontend/app-runs.js'), /const runLog = Object\.freeze\(\{ RUN_PAGE_SIZE, selectedRunMonth, runPage, runShoe, allRunShoes \}\);/);
+    function updateRunFormHints() {}
+    const runLog = Object.freeze({ RUN_PAGE_SIZE, selectedRunMonth, runPage, runShoe, allRunShoes, updateRunFormHints });`, runs);
+  assert.match(readText('frontend/app-runs.js'), /const runLog = Object\.freeze\(\{ RUN_PAGE_SIZE, selectedRunMonth, runPage, runShoe, allRunShoes, updateRunFormHints \}\);/);
   const page = vm.runInContext('runLog.runPage()', runs);
   assert.equal(Object.isFrozen(page), true);
   assert.deepEqual(JSON.parse(JSON.stringify(page)), { rows: [{ id: 1 }], summary: null, offset: 0, hasMore: true, day: null });

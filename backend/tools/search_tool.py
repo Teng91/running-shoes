@@ -51,10 +51,8 @@ _LOW_PRIORITY_DOMAINS = (
 _MARKETPLACE_LABELS = ("shopee", "amazon", "ebay")
 _PRICE_TERMS = ("price", "taiwan", "市價", "售價", "價格", "定價", "優惠", "折扣")
 
-# All failure messages (missing package, network error, no results) start with a
-# fullwidth left paren 「（」. agent.py relies on this prefix to count consecutive
-# web_search failures and force the model to converge. Define it here as the
-# single source of truth so the contract stays explicit.
+# Legacy text fallback for is_failure(); structured web_search results carry
+# {"tool": "web_search", "ok": false} and agent.py checks failures via is_failure().
 FAILURE_PREFIX = "（"
 
 

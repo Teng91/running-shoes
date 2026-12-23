@@ -17,7 +17,8 @@ async function inlineEditRow(arr, idx, field, el) {
     appInlineEdits.finishInlineEdit(editor);
     input.disabled = true;
     const val = parseFloat(input.value);
-    if (Number.isFinite(val) && val >= 0) {
+    const changed = shoe[field] == null || val !== Number(shoe[field]);
+    if (Number.isFinite(val) && val >= 0 && changed) {
       try {
         await appApi.apiPut('/shoes/' + shoe.id, { [field]: val, expected_version: shoe.version });
         if (operations.current(operation)) {
@@ -28,6 +29,9 @@ async function inlineEditRow(arr, idx, field, el) {
       } catch (e) {
         if (operations.current(operation) && e.name !== 'AbortError') alert(e.message || '更新失敗');
       }
+    } else if (operations.current(operation)) {
+      if (typeof discardWorkspaceEditor === 'function') discardWorkspaceEditor('shoe', shoe.id);
+      if (typeof persistWorkspaceDrafts === 'function') persistWorkspaceDrafts();
     }
     if (operations.current(operation)) appShell.refreshPanels('shoes');
   };

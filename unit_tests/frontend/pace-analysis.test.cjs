@@ -458,6 +458,24 @@ test('SPEC-136 a personal best fills the race form reference result and saves no
   assert.match(readText('frontend/app-race-goal.js'), /'use-personal-best': element => usePersonalBest\(element\)/);
 });
 
+test('SPEC-171 resetting the race goal form clears the saved status for the next account', () => {
+  let reset;
+  const nodes = new Proxy({}, { get: (target, id) => target[id] ||= {
+    id, value: '', textContent: '', hidden: false, setAttribute() {},
+  } });
+  const context = vm.createContext({
+    document: { getElementById: id => nodes[id] },
+    registerFeatureReset: (name, fn) => { if (name === 'race-goal-form') reset = fn; },
+    onRaceGoalShown() {}, registerUiActions() {},
+  });
+  vm.runInContext(readText('frontend/app-race-goal.js'), context);
+  nodes['race-settings-status'].textContent = '比賽目標已儲存。';
+  nodes['race-goal-summary'].textContent = '示範半馬';
+  reset();
+  assert.equal(nodes['race-settings-status'].textContent, '');
+  assert.equal(nodes['race-goal-summary'].textContent, '');
+});
+
 test('SPEC-064 classic scripts never redeclare a top-level name from another script', () => {
   // Classic scripts share one global scope: a repeated const/let/class aborts the later script.
   const { scriptPaths } = require('./helpers.cjs');

@@ -219,3 +219,58 @@ test('SPEC-170 the Strava preview tells how many new activities the dates leave 
   assert.match(context.stravaOutsideText({ outside_new_count: 1, outside_new_first_date: '2026-08-04', outside_new_last_date: '2026-08-04' }), /（2026\/08\/04）/);
   assert.match(extract('previewStravaFile'), /stravaOutsideText\(stravaController\.state\.preview\)/);
 });
+
+test('SPEC-171 previewing a broken or empty Strava file clears the previous walk-hike note without unchecking the box', async () => {
+  const { createStravaController } = await import('../../frontend/runtime/strava-controller.mjs');
+  let reply = async () => ({ run_count: 1, importable_count: 1, importable_km: 5, duplicate_count: 0,
+    walk_hike_count: 2, walk_hike_km: 9, walk_hike_included: false, gear_groups: [], manual_conflicts: [] });
+  const controller = createStravaController({
+    transport: { upload: (...args) => reply(...args) },
+    session: { capture: () => ({}), current: () => true },
+  });
+  controller.open();
+  const elements = new Proxy({}, { get: (target, id) => target[id] ||= {
+    id, value: '', textContent: '', innerHTML: '', hidden: false, disabled: false, checked: false, style: {}, files: [],
+  } });
+  elements['strava-file'].files = [{ name: 'good.csv', size: 100, lastModified: 1 }];
+  elements['strava-start-date'].value = '2026-12-01';
+  elements['strava-end-date'].value = '2026-12-23';
+  const context = vm.createContext({
+    stravaController: controller, esc: value => value,
+    document: { getElementById: id => elements[id], querySelectorAll: () => [] },
+    captureAuthSession: () => ({ account: 'aid-1' }), writeStoredValue() {},
+    allRunShoes: () => [],
+  });
+  vm.runInContext(['stravaRangeKey', 'stravaInputKey', 'stravaIncludesWalks', 'renderStravaWalkHike',
+    'stravaDeletedText', 'stravaDateCorrectionText', 'stravaDurationBackfillText', 'stravaManualMatchText',
+    'stravaOutsideText', 'stravaConflictsHtml', 'stravaConflictChoices', 'stravaConflictProblem',
+    'stravaConflictSummary', 'stravaHasChanges', 'updateStravaImportButton', 'setStravaMappingDisabled',
+    'previewStravaFile'].map(extract).join('\n'), context);
+
+  await context.previewStravaFile();
+  assert.equal(elements['strava-walk-hike'].hidden, false);
+  assert.match(elements['strava-walk-hike-note'].textContent, /2 筆健行／步行/);
+
+  // User opts in, then selects an invalid CSV: the old note hides and clears, but the opt-in stays checked.
+  elements['strava-include-walks'].checked = true;
+  elements['strava-file'].files = [{ name: 'bad.csv', size: 50, lastModified: 2 }];
+  reply = async () => { throw new Error('CSV 缺少必要欄位'); };
+  await context.previewStravaFile();
+  assert.equal(elements['strava-walk-hike'].hidden, true);
+  assert.equal(elements['strava-walk-hike-note'].textContent, '');
+  assert.equal(elements['strava-include-walks'].checked, true, 'user checkbox choice is preserved');
+  assert.equal(elements['strava-error'].textContent, 'CSV 缺少必要欄位');
+
+  // Re-previewing a valid file with the box still checked sends include_walks_hikes=true.
+  const sent = [];
+  elements['strava-file'].files = [{ name: 'good2.csv', size: 100, lastModified: 3 }];
+  reply = async (_url, _file, fields) => {
+    sent.push(fields);
+    return { run_count: 1, importable_count: 1, importable_km: 5, duplicate_count: 0,
+      walk_hike_count: 1, walk_hike_km: 4, walk_hike_included: true, gear_groups: [], manual_conflicts: [] };
+  };
+  await context.previewStravaFile();
+  assert.equal(sent[0].include_walks_hikes, 'true');
+  assert.equal(elements['strava-walk-hike'].hidden, false);
+  assert.match(elements['strava-walk-hike-note'].textContent, /已包含 1 筆健行／步行/);
+});

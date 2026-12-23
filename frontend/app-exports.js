@@ -14,7 +14,6 @@ function closeExportModal() {
 async function doExport() {
   const format = document.getElementById('export-format').value;
   const mode = document.getElementById('export-mode').value;
-  const backendMode = mode === 'retired' ? 'retired' : (mode === 'all' ? 'all' : 'active');
 
   const btn = document.querySelector('#export-modal .btn-primary');
   const originalText = btn.textContent;
@@ -26,7 +25,7 @@ async function doExport() {
   try {
     const params = new URLSearchParams({
       format: format,
-      mode: backendMode
+      mode: mode
     });
 
     const res = await appApi.authenticatedFetch(appApi.API_BASE + '/export?' + params.toString(), {
@@ -40,7 +39,7 @@ async function doExport() {
 
     // Get filename from Content-Disposition header
     const disposition = res.headers.get('Content-Disposition');
-    let filename = `running_shoes_${backendMode}_${appCalendar.localDateISO()}.${format}`;
+    let filename = `running_shoes_${mode}_${appCalendar.localDateISO()}.${format}`;
     if (disposition) {
       const match = disposition.match(/filename="([^"]+)"/);
       if (match) filename = match[1];

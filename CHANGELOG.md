@@ -2,6 +2,24 @@
 
 ## [Unreleased]
 
+## [5.7.13] - 2026-12-23
+
+### Fixed
+- **跨午夜後新增跑步的預設日期自動前進**（SPEC-171）：頁首日期跨過午夜更新時，還停在昨天預設值且沒有草稿的 `#run-date`（與跨月時的 `#run-month`）會一起前進到今天；使用者自己選過的日期、月份與草稿保持不動。
+- **跑步表單配速預覽與早於購買日提醒同步更新**（SPEC-171）：從本機草稿恢復新增／編輯表單、換鞋自動切換運動類型，或點擊月曆選日期時，一併透過 `updateRunFormHints()` 更新配速預覽、運動類型說明與早於購買日提醒。
+- **刪除帳號後不再回寫草稿到 IndexedDB**（SPEC-171）：`forgetLocalWorkspace()` 清除紀錄後立即 detach 工作區，避免隨後的登出流程（`sessionEnding`）把表單草稿寫回本機儲存。
+- **登出／換帳號清空比賽目標狀態文字**（SPEC-171）：`race-goal-form` 重置時清空 `#race-settings-status`，不再把前一帳號的「比賽目標已儲存。」留給下一帳號。
+- **比賽紀錄展開的課表隨資料更新**（SPEC-171）：補記跑步或異動使比賽紀錄重新載入時，若某筆比賽的課表正展開著會同步向後端重讀最新數字；同一份快取重畫時不重複請求。
+- **未修改的行內里程編輯不再送出 PUT**（SPEC-171）：雙擊跑鞋表格的數值欄位但未變更就離開時，不送請求、不遞增版本，也不會多出一筆無變更的異動紀錄。
+- **Strava 換檔預覽失敗清掉前一個檔案的健行筆數**（SPEC-171）：`previewStravaFile()` 開始預覽時清除並隱藏 `#strava-walk-hike` 說明文字，同時保留使用者的勾選狀態。
+- **更新匯入錯誤訊息對齊現況**（SPEC-171）：拒絕 v1 備份的提示從「v2/v3」改為「v2 以後」，與畫面選項及實際支援的 v2～v7 一致。
+
+### Removed
+- 移除不可達與無作用的程式碼：`backend/routers/exports.py` 與 `backend/services/exports.py` 的 `None` 分支、`frontend/app-exports.js` 的冗餘 `backendMode` 對應，以及 `frontend/app-monthly-charts.js` 永遠走不到的 `years.length === 0`。
+
+### Changed
+- 更新過時註解：`backend/services/account_restore.py`（每小時亦會執行過期預覽清理）、`backend/middleware.py`（SQLite 限流窗位於 `rate_limits.py`）、`backend/models.py`（運動類型補上 `walk`）、`backend/tools/search_tool.py`（`FAILURE_PREFIX` 為 `is_failure()` 的舊格式備援）。
+
 ## [5.7.12] - 2026-12-23
 
 ### Fixed

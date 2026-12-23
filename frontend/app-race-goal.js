@@ -16,6 +16,7 @@ registerFeatureReset('race-goal-form', () => {
   setRaceSettingsOpen(false);
   for (const [id, value] of Object.entries(raceFormValues(null))) document.getElementById(id).value = value;
   document.getElementById('race-goal-summary').textContent = '';
+  document.getElementById('race-settings-status').textContent = '';
 });
 
 // Weeks from this week to race week, both included, in the app's calendar (SPEC-093).

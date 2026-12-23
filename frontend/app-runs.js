@@ -18,8 +18,6 @@ registerFeatureReset('run-editor', () => {
   document.getElementById('run-km').value = '';
   document.getElementById('run-duration').value = '';
   document.getElementById('run-activity').value = 'road';
-  updateRunActivityHint('run');
-  updateRunPacePreview('run');
   document.getElementById('run-error').textContent = '';
   document.getElementById('run-load-error').hidden = true;
   document.getElementById('run-month').value = appCalendar.localDateISO().slice(0, 7);
@@ -27,6 +25,7 @@ registerFeatureReset('run-editor', () => {
   const select = document.getElementById('run-shoe');
   select.value = '';
   delete select.dataset.requiresSelection;
+  updateRunFormHints('run');
 });
 
 
@@ -114,13 +113,18 @@ function updateRunActivityHint(prefix) {
   else target.textContent = '';
 }
 
-function onRunShoeChange(prefix) {
+function updateRunFormHints(prefix) {
   updateRunDateWarning(prefix);
-  if (prefix !== 'run') return;
-  const shoeId = parseInt(document.getElementById('run-shoe').value, 10);
-  if (!shoeId) return;
-  document.getElementById('run-activity').value = lastActivityTypeForShoe(shoeId, runController.state.rows);
-  updateRunActivityHint('run');
+  updateRunActivityHint(prefix);
+  updateRunPacePreview(prefix);
+}
+
+function onRunShoeChange(prefix) {
+  if (prefix === 'run') {
+    const shoeId = parseInt(document.getElementById('run-shoe').value, 10);
+    if (shoeId) document.getElementById('run-activity').value = lastActivityTypeForShoe(shoeId, runController.state.rows);
+  }
+  updateRunFormHints(prefix);
 }
 
 function populateRunShoeSelects(selectedId = null) {
@@ -302,9 +306,8 @@ function openRunModal(runId) {
   document.getElementById('edit-run-km').value = run.km;
   document.getElementById('edit-run-duration').value = runFormat.formatRunDuration(run.duration_seconds);
   document.getElementById('edit-run-activity').value = run.activity_type || 'road';
-  updateRunActivityHint('edit-run');
-  updateRunPacePreview('edit-run');
   populateRunShoeSelects(run.shoe_id);
+  updateRunFormHints('edit-run');
   document.getElementById('edit-run-error').style.display = 'none';
   document.getElementById('run-modal').classList.add('active');
 }
@@ -383,7 +386,7 @@ registerWorkspaceRuns({
     Object.assign(runController.state, { rows: value.rows, summary: value.summary, hasMore: value.hasMore, offset: 0 });
   },
   shoes: () => allRunShoes(),
-  formRestored: () => updateRunActivityHint('run'),
+  formRestored: () => updateRunFormHints('run'),
 });
 
 // SPEC-108: an open run editor is a workspace draft and can be resumed later.
@@ -403,7 +406,7 @@ registerWorkspaceEditor('run', {
     populateRunShoeSelects(draft.base.shoe_id);
     document.getElementById('run-modal').classList.add('active');
   },
-  restored: () => updateRunActivityHint('edit-run'),
+  restored: () => updateRunFormHints('edit-run'),
 });
 
 // SPEC-135: Escape closes this dialog through the shared registry (app-lifecycle.js).
@@ -445,4 +448,4 @@ function runPage() {
   const { rows, summary, offset, hasMore, day } = runController.state;
   return Object.freeze({ rows, summary, offset, hasMore, day });
 }
-const runLog = Object.freeze({ RUN_PAGE_SIZE, selectedRunMonth, runPage, runShoe, allRunShoes });
+const runLog = Object.freeze({ RUN_PAGE_SIZE, selectedRunMonth, runPage, runShoe, allRunShoes, updateRunFormHints });

@@ -269,3 +269,47 @@ test('SPEC-161 a click after midnight leaves the redraw of date-based results to
     assert.deepEqual(calls, ['invalidate:9', 'refresh'], 'the same day redraws once');
   }
 });
+
+test('SPEC-171 crossing midnight advances an untouched run date and month without touching picks or drafts', () => {
+  const make = startDay => {
+    const listeners = {}, nodes = new Proxy({}, { get: (target, id) => target[id] ||= { id, value: '', max: '' } });
+    let today = startDay;
+    const context = nodeVm.createContext({
+      appCalendar: { localDateISO: () => today }, captureAuthSession: () => ({ token: 'synthetic' }),
+      resourceStore: { invalidate() {} }, appShell: { refreshPanels() {} },
+      document: { getElementById: id => nodes[id], visibilityState: 'visible', addEventListener: (type, fn) => { listeners['document:' + type] = fn; } },
+      window: { addEventListener: (type, fn) => { listeners['window:' + type] = fn; } },
+    });
+    nodeVm.runInContext(readText('frontend/app-dates.js'), context, { filename: 'app-dates.js' });
+    context.refreshDateLimits();
+    nodes['run-date'].value = startDay;
+    nodes['run-month'].value = startDay.slice(0, 7);
+    return { listeners, nodes, setToday: day => { today = day; } };
+  };
+
+  // Untouched defaults advance across both day and month boundaries, even after a post-midnight click.
+  const normal = make('2026-10-31');
+  normal.setToday('2026-11-01');
+  normal.listeners['document:pointerdown']();
+  normal.listeners['window:focus']();
+  assert.equal(normal.nodes['run-date'].value, '2026-11-01');
+  assert.equal(normal.nodes['run-month'].value, '2026-11');
+  assert.equal(normal.nodes['run-date'].max, '2026-11-01');
+
+  // An in-progress run draft keeps yesterday's date and month.
+  const drafted = make('2026-10-31');
+  drafted.nodes['run-km'].value = '7.5';
+  drafted.setToday('2026-11-01');
+  drafted.listeners['window:focus']();
+  assert.equal(drafted.nodes['run-date'].value, '2026-10-31');
+  assert.equal(drafted.nodes['run-month'].value, '2026-10');
+
+  // Manually picked date and month stay untouched.
+  const picked = make('2026-10-31');
+  picked.nodes['run-date'].value = '2026-10-20';
+  picked.nodes['run-month'].value = '2026-08';
+  picked.setToday('2026-11-01');
+  picked.listeners['window:focus']();
+  assert.equal(picked.nodes['run-date'].value, '2026-10-20');
+  assert.equal(picked.nodes['run-month'].value, '2026-08');
+});

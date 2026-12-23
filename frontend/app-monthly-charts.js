@@ -33,11 +33,6 @@ function chooseAnalysisYear(current, picked = false) {
 function populateYearSelect() {
   const sel = document.getElementById('year-select');
   const years = analysisYearOptions();
-  if (years.length === 0) {
-    sel.innerHTML = '<option value="">無資料</option>';
-    selectedYear = null;
-    return;
-  }
   if (!selectedYear || !years.includes(selectedYear)) selectedYear = years[0];
   sel.innerHTML = years.map(y => `<option value="${y}" ${y === selectedYear ? 'selected' : ''}>${y}</option>`).join('');
 }

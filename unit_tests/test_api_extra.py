@@ -807,7 +807,7 @@ def test_static_asset_and_non404_http_errors(client):
 
     service_worker = client.get("/service-worker.js")
     assert service_worker.status_code == 200
-    assert "running-shoes-shell-v177" in service_worker.text
+    assert "running-shoes-shell-v178" in service_worker.text
 
     agent_script = client.get("/app-agent.js")
     assert agent_script.status_code == 200
@@ -907,9 +907,7 @@ def test_xlsx_export_reports_missing_openpyxl(client, db, user_with_token, monke
     assert "缺少 openpyxl" in response.json()["detail"]
 
 
-def test_export_defensive_empty_rows_and_unknown_direct_format(
-    db, user_with_token, monkeypatch
-):
+def test_export_defensive_empty_rows(db, user_with_token, monkeypatch):
     user, _ = user_with_token
     _add_export_shoes(db, user.id)
     monkeypatch.setattr(
@@ -919,11 +917,9 @@ def test_export_defensive_empty_rows_and_unknown_direct_format(
 
     csv_response = export_shoes(format="csv", mode="all", current_user=user, db=db)
     xlsx_response = export_shoes(format="xlsx", mode="all", current_user=user, db=db)
-    unknown_response = export_shoes(format="pdf", mode="all", current_user=user, db=db)
 
     assert csv_response.media_type == "text/csv; charset=utf-8"
     assert xlsx_response.media_type.endswith("spreadsheetml.sheet")
-    assert unknown_response is None
 
 
 def test_agent_daily_budget_caps_each_account_and_the_whole_site(client, db, user_with_token, monkeypatch):

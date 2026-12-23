@@ -63,8 +63,9 @@ async function renderRaceResults() {
     return;
   }
   if (!value || requestId !== raceResultsRequestId) return;
+  const refreshed = value !== raceResultsShown;
   raceResultsShown = value;
-  renderRaceHistory(value);
+  renderRaceHistory(value, { refreshPlan: refreshed });
 }
 
 // "快 1:30" / "慢 0:20" / "相同": a gap is the finish minus the target or the prediction.
@@ -115,12 +116,14 @@ function raceHistoryRow(race) {
     </tr>`;
 }
 
-function renderRaceHistory({ current, races }) {
+function renderRaceHistory({ current, races }, { refreshPlan = true } = {}) {
   const box = document.getElementById('race-history');
   const rows = pendingRaceRow(current) + races.map(raceHistoryRow).join('');
   box.hidden = !rows;
   document.getElementById('race-history-table').innerHTML = rows;
-  if (!races.some(race => race.id === raceHistoryPlanId)) closeRaceHistoryPlan();
+  const openPlanRace = races.find(race => race.id === raceHistoryPlanId);
+  if (!openPlanRace) closeRaceHistoryPlan();
+  else if (refreshPlan) void loadRaceHistoryPlan(openPlanRace);
   if (raceResultTarget && !document.getElementById('race-result-form').hidden) {
     const race = raceResultTarget.current ? current : races.find(item => item.id === raceResultTarget.id);
     if (!race) closeRaceResultForm();
@@ -231,10 +234,7 @@ function closeRaceHistoryPlan() {
 }
 
 // A kept race's plan, rebuilt by the backend; the layout is the goal plan's (SPEC-127).
-async function showRaceHistoryPlan(element) {
-  const race = keptRace(element);
-  if (!race) return;
-  if (raceHistoryPlanId === race.id) { closeRaceHistoryPlan(); return; }
+async function loadRaceHistoryPlan(race) {
   const session = captureAuthSession();
   const requestId = ++raceHistoryPlanRequestId;
   raceHistoryPlanId = race.id;
@@ -254,6 +254,13 @@ async function showRaceHistoryPlan(element) {
     closeRaceHistoryPlan();
     status.textContent = failure.message || '課表載入失敗。';
   }
+}
+
+function showRaceHistoryPlan(element) {
+  const race = keptRace(element);
+  if (!race) return;
+  if (raceHistoryPlanId === race.id) { closeRaceHistoryPlan(); return; }
+  return loadRaceHistoryPlan(race);
 }
 
 // SPEC-105: the finished races follow race preparation on the analysis tab.
