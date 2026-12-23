@@ -117,7 +117,7 @@ def build_shoe_export(
     row_generator: RowGenerator = generate_shoe_rows,
     filename_factory: FilenameFactory = export_filename,
     zone: tzinfo = DEFAULT_ZONE,
-) -> ExportFile | None:
+) -> ExportFile:
     """Build a user-scoped CSV or XLSX export without HTTP response types."""
     query = db.query(models.Shoe).filter(
         models.Shoe.user_id == user_id,
@@ -134,9 +134,7 @@ def build_shoe_export(
     rows = list(row_generator(shoes, include_retired_status=mode != "retired"))
     if format == "csv":
         return _build_csv(rows, filename_factory("csv", mode, zone))
-    if format == "xlsx":
-        return _build_xlsx(rows, filename_factory("xlsx", mode, zone))
-    return None
+    return _build_xlsx(rows, filename_factory("xlsx", mode, zone))
 
 
 def _build_csv(rows: list[dict[str, Any]], filename: str) -> ExportFile:

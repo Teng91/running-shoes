@@ -162,7 +162,13 @@ function workspaceStorageError(error, session = null) {
 // SPEC-156: deleting the account drops this device's drafts and queue for it; the copy is the
 // workspace's, so the account settings ask for it instead of reaching into its controller.
 async function forgetLocalWorkspace() {
-  await localWorkspace.controller?.clear();
+  try {
+    await localWorkspace.controller?.clear();
+  } finally {
+    // Detach immediately so the sign-out after deleting the account cannot write its drafts back (SPEC-171).
+    localWorkspace.controller?.detach();
+    localWorkspace.editors = {};
+  }
 }
 
 function captureWorkspaceEditor() {

@@ -71,7 +71,7 @@ function featureContext(globals = {}) {
     + ['parseRunDuration', 'groupDurationDigits', 'formatDurationInput', 'runPaceMaxSeconds', 'runPaceRangeText', 'plausibleRunPace', 'updateRunPacePreview', 'readRunDuration'].map(extract).join('\n'), context);
   // SPEC-096 activity types: constants and the form/label helpers shared by run features.
   vm.runInContext(source.match(/const RUN_ACTIVITY_TYPES = [^\n]+\n(?:const RUN_[A-Z_]+ = [^\n]+\n){3}/)[0]
-    + ['lastActivityTypeForShoe', 'runActivityLabel', 'updateRunActivityHint'].map(extract).join('\n'), context);
+    + ['allRunShoes', 'runShoe', 'prePurchaseWarning', 'updateRunDateWarning', 'lastActivityTypeForShoe', 'runActivityLabel', 'updateRunActivityHint', 'updateRunFormHints'].map(extract).join('\n'), context);
   // SPEC-093, SPEC-147: calendar days come from the account's zone, shared by every feature.
   installAccountCalendar(context);
   // SPEC-106: features register their cache hooks when they load; install them like initializeDataResources().

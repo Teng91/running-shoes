@@ -30,7 +30,7 @@ MAX_PREVIEW_BYTES = 3 * MAX_BACKUP_BYTES
 def preview_restore(db: Session, user_id: int, raw: bytes, config: Settings, mode: RestoreMode = "merge") -> dict:
     backup = parse_backup(raw)
     if mode not in {"merge", "update"} or (mode == "update" and backup.version < 2):
-        raise Invalid("更新匯入需要 v2/v3 帳號資料檔；舊版檔案請選擇只新增")
+        raise Invalid("更新匯入需要 v2 以後的帳號資料檔；舊版檔案請選擇只新增")
     with write_transaction(db, user_id, reason="account.preview"):
         plan = build_import_plan(db, user_id, backup, mode)
         summary = summarize_import(plan, backup, config, mode)
@@ -86,7 +86,7 @@ def apply_restore(db: Session, user_id: int, token: str, operation_id: str, conf
 
 
 def discard_expired_previews(db: Session, now: datetime | None = None) -> int:
-    """Startup maintenance: drop every account's expired temporary previews.
+    """Scheduled and startup maintenance: drop every account's expired temporary previews.
 
     A preview holds a full backup (at most `MAX_BACKUP_BYTES`, and an account's previews
     at most `MAX_PREVIEW_BYTES`) and an abandoned one was otherwise kept until that same

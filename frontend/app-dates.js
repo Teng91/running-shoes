@@ -38,30 +38,34 @@ const CALENDAR_DAY_RESOURCES = Object.freeze([
   'training-trends', 'year-review', 'shoe-timeline', 'pace-analysis',
 ]);
 
+// Move the untouched default run date/month to the new calendar day; a picked date, month
+// or in-progress run draft stays untouched (SPEC-017 AC-3, SPEC-147, SPEC-171).
+function followCalendarDay(previous, today) {
+  if (previous === null || previous === today) return;
+  const hasDraft = Boolean(document.getElementById('run-km')?.value || document.getElementById('run-duration')?.value);
+  if (hasDraft) return;
+  const input = document.getElementById('run-date');
+  if (input && input.value === previous) input.value = today;
+  const month = document.getElementById('run-month');
+  if (month && month.value === previous.slice(0, 7)) month.value = today.slice(0, 7);
+}
+
 function resumeCalendarDay() {
+  const previous = lastResultsDay;
   refreshDateLimits();
-  const changed = lastResultsDay !== lastCalendarDay;
+  const changed = previous !== null && previous !== lastCalendarDay;
   lastResultsDay = lastCalendarDay;
-  if (!changed || !captureAuthSession().token) return;
-  // Invalidate date-based results, but leave tab, month, input values and drafts alone.
+  if (!changed) return;
+  followCalendarDay(previous, lastCalendarDay);
+  if (!captureAuthSession().token) return;
+  // Invalidate date-based results, but leave tab, picked month, picked date and drafts alone.
   resourceStore.invalidate(CALENDAR_DAY_RESOURCES);
   appShell.refreshPanels();
 }
 
 // SPEC-147: the account's zone can move "today" (app-state.js applies it first, since its
-// listener was added earlier). A run date or month still on the old default follows it before
-// panels redraw; a value the user picked stays, and the input's new limit flags a future date.
-window.addEventListener('account-timezone', () => {
-  const previous = lastCalendarDay;
-  const today = appCalendar.localDateISO();
-  if (previous !== null && today !== previous) {
-    const input = document.getElementById('run-date');
-    if (input && input.value === previous) input.value = today;
-    const month = document.getElementById('run-month');
-    if (month && month.value === previous.slice(0, 7)) month.value = today.slice(0, 7);
-  }
-  resumeCalendarDay();
-});
+// listener was added earlier).
+window.addEventListener('account-timezone', resumeCalendarDay);
 
 window.addEventListener('focus', resumeCalendarDay);
 document.addEventListener('visibilitychange', () => {

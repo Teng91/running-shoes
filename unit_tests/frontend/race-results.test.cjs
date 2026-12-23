@@ -138,6 +138,40 @@ test('SPEC-155 a kept race shows its plan with the goal plan layout and can be d
   assert.deepEqual([calls.invalidated, calls.refreshed], [['race-results'], ['race']]);
 });
 
+test('SPEC-171 refreshing race history reloads an open race plan', async () => {
+  let results = { current: null, races: [kept] };
+  const { context, nodes, calls } = resultsContext(results);
+  const zones = [{ key: 'easy', label: '輕鬆', min_pace: 386, max_pace: null }, { key: 'steady', label: '穩定', min_pace: 356, max_pace: 386 },
+    { key: 'race', label: '比賽配速', min_pace: 331, max_pace: 356 }, { key: 'fast', label: '更快', min_pace: null, max_pace: 331 }];
+  const planWith = (actualKm, status) => ({ goal: kept, zones, plan: { race_over: true, weeks_chosen: true, weeks_total: 4, weeks_done: status === 'done' ? 3 : 2, weeks_past: 4,
+    start_date: '2026-03-02', baseline_start: '2026-02-02', baseline_end: '2026-03-01', baseline_km: 25, runs_per_week: 4,
+    weeks: [{ week: 1, week_start: '2026-03-02', phase: 'build', km: 30, long_km: 12, actual_km: actualKm, actual_longest_km: actualKm, status, quality_runs: {}, zone_runs: {}, runs: [] }] } });
+  context.apiGet = async path => { calls.gets.push(path); return path === '/race-results' ? results : context.planResponse; };
+  context.planResponse = planWith(12, 'partial');
+
+  await context.renderRaceResults();
+  await context.showRaceHistoryPlan(button(5));
+  assert.match(nodes['race-history-plan-table'].innerHTML, /12\.0/);
+  assert.deepEqual(calls.gets, ['/race-results', '/race-results/5/plan']);
+
+  // Cached re-render (same object) does not re-fetch the plan.
+  await context.renderRaceResults();
+  assert.deepEqual(calls.gets, ['/race-results', '/race-results/5/plan', '/race-results']);
+
+  // Invalidated refresh (new object after adding a run) reloads the open plan with new numbers.
+  results = { current: null, races: [{ ...kept, plan: { weeks_total: 4, weeks_done: 3, weeks_partial: 0, weeks_missed: 1 } }] };
+  context.planResponse = planWith(32, 'done');
+  await context.renderRaceResults();
+  await new Promise(resolve => setImmediate(resolve));
+  assert.deepEqual(calls.gets, ['/race-results', '/race-results/5/plan', '/race-results', '/race-results', '/race-results/5/plan']);
+  assert.match(nodes['race-history-plan-table'].innerHTML, /32\.0/);
+
+  // Removing the race closes its open plan.
+  results = { current: null, races: [] };
+  await context.renderRaceResults();
+  assert.equal(nodes['race-history-plan'].hidden, true);
+});
+
 test('SPEC-155 a backup preview names the finished races it adds or updates', () => {
   const context = vm.createContext({});
   vm.runInContext(extract('restoreRaceResultsText'), context);

@@ -1035,7 +1035,7 @@ test('SPEC-108 runs and sign-in hooks reach the workspace only through registrat
     runController: { editor: { id: 3, version: 2, date: '2026-11-01', km: 10, shoe_id: 7, duration_seconds: 3000, activity_type: 'trail', extra: 'x' },
       openEditor: base => calls.push(`open ${base.id}`), state: {} },
     selectedRunMonth: () => '2026-11', allRunShoes: () => [{ id: 7 }], formatRunDuration: seconds => `${seconds}s`,
-    populateRunShoeSelects: id => calls.push(`shoes ${id}`), updateRunActivityHint: prefix => calls.push(`hint ${prefix}`),
+    populateRunShoeSelects: id => calls.push(`shoes ${id}`), updateRunFormHints: prefix => calls.push(`hints ${prefix}`),
     applyCoreResource() {}, inlineEditors: new Map(), activateLocalWorkspace: async () => calls.push('activate'),
     refreshAdminEntry: async () => calls.push('admin'), loadRegistrationMode: async () => calls.push('mode'),
     restoreAccountTimeZone: () => calls.push('zone'),
@@ -1052,7 +1052,7 @@ test('SPEC-108 runs and sign-in hooks reach the workspace only through registrat
   vm.runInContext("localWorkspace.editors['run:3'] = draft;", Object.assign(context, { draft: { ...draft, values: { 'edit-run-km': '12' } } }));
   context.closeWorkspaceModal = () => {};
   context.resumeWorkspaceEditor('run:3');
-  assert.deepEqual(calls.splice(0), ['open 3', 'shoes 7', 'show run-modal', 'hint edit-run']);
+  assert.deepEqual(calls.splice(0), ['open 3', 'shoes 7', 'show run-modal', 'hints edit-run']);
   assert.equal(elements['edit-run-duration'].value, '3000s'); assert.equal(elements['edit-run-km'].value, '12');
   assert.equal(context.applyLocalResource('runs', { month: '2026-11', rows: [1], summary: {}, hasMore: false }), true);
   assert.deepEqual(JSON.parse(JSON.stringify(context.runController.state)), { rows: [1], summary: {}, hasMore: false, offset: 0 });
@@ -1063,9 +1063,51 @@ test('SPEC-108 runs and sign-in hooks reach the workspace only through registrat
     ${featureRegistrations(/^onAuthView\(/gm)}
     runAuthViewHooks('sessionEnding'); runAuthViewHooks('appShown'); runAuthViewHooks('registerShown');`, context);
   assert.deepEqual(calls, ['persist', 'activate', 'zone', 'admin', 'chat', 'models', 'mode']);
-  for (const [file, names] of [['frontend/app-workspace.js', /runController|selectedRunMonth|allRunShoes|formatRunDuration|populateRunShoeSelects|updateRunActivityHint/],
+  for (const [file, names] of [['frontend/app-workspace.js', /runController|selectedRunMonth|allRunShoes|formatRunDuration|populateRunShoeSelects|updateRunActivityHint|updateRunFormHints/],
     ['frontend/app-auth.js', /persistWorkspaceDrafts|activateLocalWorkspace|refreshAdminEntry|loadRegistrationMode|function captureAuthSession/],
     ['frontend/app-api.js', /clearAuth|showLoginView/]]) {
     assert.doesNotMatch(fs.readFileSync(file, 'utf8').replace(/\/\/.*$/gm, ''), names, file);
   }
+});
+
+test('SPEC-171 deleting an account clears and detaches the local workspace so sign-out never re-saves drafts', async () => {
+  const { createWorkspaceController } = await import('../../frontend/runtime/workspace-controller.mjs');
+  const records = new Map();
+  const storage = {
+    list: async (account, kind) => [...records.values()].filter(row => row.key[0] === account && (!kind || row.key[1] === kind)),
+    update: async (key, fn) => { const id = JSON.stringify(key); const next = fn(records.get(id)); if (next) records.set(id, next); },
+    clear: async account => { for (const [id, row] of records) if (row.key[0] === account) records.delete(id); },
+  };
+  const session = { generation: 1, token: 'synthetic', name: 'runner', account: 'aid-1' };
+  const controller = createWorkspaceController({
+    storage, session: { capture: () => session, current: value => value === session },
+    clock: () => 1000, newKey: () => 'op-1', send: async () => ({}),
+  });
+  await controller.attach('http://test.local|aid:aid-1');
+
+  const elements = new Proxy({}, { get: (rows, id) => rows[id] ||= { id, value: '', textContent: '', dataset: {}, classList: { contains: () => false, add() {}, remove() {} }, replaceChildren() {} } });
+  elements['run-km'].value = '12.34';
+  const context = vm.createContext({
+    document: { getElementById: id => elements[id], querySelectorAll: () => [], addEventListener() {} },
+    window: { location: { origin: 'http://test.local' }, addEventListener() {} },
+    captureAuthSession: () => session, isCurrentAuthSession: value => value === session,
+    registerFeatureReset() {}, registerDataHooks() {}, onAuthView() {}, registerDialog() {}, registerUiActions() {},
+    newOperationKey: () => 'draft-1',
+    readForm: ids => Object.fromEntries(ids.map(id => [id, elements[id].value])),
+    activeInlineDraft: () => null,
+  });
+  vm.runInContext(fs.readFileSync('frontend/app-workspace.js', 'utf8'), context);
+  context._controller = controller;
+  vm.runInContext('localWorkspace.controller = _controller; localWorkspace.editors = { "run:1": { kind: "run" } };', context);
+
+  context.persistWorkspaceDrafts();
+  assert.equal(records.size, 1, 'drafts are written before account deletion');
+
+  await context.forgetLocalWorkspace();
+  assert.equal(records.size, 0, 'forgetLocalWorkspace clears IndexedDB records');
+  assert.equal(controller.account, null, 'workspace detaches immediately after clearing');
+
+  // Signing out triggers sessionEnding -> persistWorkspaceDrafts while run-km still holds 12.34.
+  context.persistWorkspaceDrafts();
+  assert.equal(records.size, 0, 'sign-out after account deletion never writes drafts back');
 });

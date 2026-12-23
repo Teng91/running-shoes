@@ -128,6 +128,7 @@ async function previewStravaFile() {
   summary.innerHTML = '';
   mapping.innerHTML = '';
   document.getElementById('strava-conflicts').innerHTML = '';
+  renderStravaWalkHike(null);
   error.style.display = 'none';
   document.getElementById('strava-import-btn').disabled = true;
   if (!file) return;

@@ -39,6 +39,34 @@ test('SPEC-026 inline editors defer table replacement and retain the original ve
   await handlers.blur(); assert.equal(writes.length, 1);
 });
 
+test('SPEC-171 blurring an unchanged inline edit sends no PUT and refreshes the table', async () => {
+  const writes = [], refreshed = [];
+  const makeCell = () => {
+    const handlers = {};
+    const input = { focus() {}, addEventListener: (name, fn) => { handlers[name] = fn; } };
+    const el = { querySelector: () => null, closest: () => ({ id: 'shoe-table' }), appendChild() {}, innerHTML: '' };
+    const context = vm.createContext({
+      document: { createElement: () => input, getElementById: assert.fail },
+      loadData: async () => { throw new Error('unchanged blur must not reload data'); },
+      refreshPanels: name => refreshed.push(name), alert: assert.fail,
+      apiPut: async (url, payload) => writes.push({ url, ...payload }),
+    });
+    vm.runInContext(extract('inlineEditRow'), context);
+    return { context, input, el, handlers };
+  };
+  const same = makeCell();
+  await same.context.inlineEditRow([{ id: 7, mileage: 100, version: 3 }], 0, 'mileage', same.el);
+  await same.handlers.blur();
+  assert.deepEqual(writes, [], 'leaving the value untouched sends no PUT');
+  assert.deepEqual(refreshed, ['shoes']);
+
+  const numericEqual = makeCell();
+  await numericEqual.context.inlineEditRow([{ id: 7, mileage: 100, version: 3 }], 0, 'mileage', numericEqual.el);
+  numericEqual.input.value = '100.0';
+  await numericEqual.handlers.blur();
+  assert.deepEqual(writes, [], 'numerically equal text sends no PUT');
+});
+
 test('SPEC-026 inline lifecycle cancels blur writes before removing account DOM', async () => {
   let reset, handler; const writes = [];
   const context = vm.createContext({ registerFeatureReset: (_, callback) => { reset = callback; },

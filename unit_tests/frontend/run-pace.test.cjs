@@ -253,3 +253,53 @@ test('SPEC-139 hikes and walks accept a slower pace; running types keep 60:00 pe
   assert.equal(elements['run-pace-preview'].textContent, '配速不合理（每公里 1:00–120:00），請確認時間與距離');
   assert.match(paceConstants, /RUN_SHOE_ONLY_PACE_MAX_SECONDS = 7200;/);
 });
+
+test('SPEC-171 changing shoes or restoring a run draft updates the pace preview', () => {
+  const elements = nodes({ 'run-shoe': '1', 'run-date': '2026-11-15', 'run-km': '2', 'run-duration': '23000', 'run-activity': 'road',
+    'edit-run-shoe': '1', 'edit-run-date': '2026-11-15', 'edit-run-km': '11', 'edit-run-duration': '55:00', 'edit-run-activity': 'road' });
+  const context = paceContext(elements);
+  context.seedCoreData({ shoes: [{ id: 1, brand: 'Asics', model: 'Road', date: '2026-01-01' }, { id: 2, brand: 'Hoka', model: 'Trail', date: '2026-01-01' }] });
+  context.runController.state.rows = [{ id: 9, shoe_id: 2, date: '2026-11-10', activity_type: 'hike' }];
+  vm.runInContext(extract('onRunShoeChange'), context);
+
+  context.onRunShoeChange('run');
+  assert.equal(elements['run-activity'].value, 'road');
+  assert.equal(elements['run-pace-preview'].textContent, '配速不合理（每公里 1:00–60:00），請確認時間與距離');
+
+  elements['run-shoe'].value = '2';
+  context.onRunShoeChange('run');
+  assert.equal(elements['run-activity'].value, 'hike');
+  assert.match(elements['run-activity-hint'].textContent, /只計入鞋子里程/);
+  assert.equal(elements['run-pace-preview'].textContent, '配速 75:00 /km', 'switching to a hiking shoe recalculates pace under the hike bound');
+
+  // Restoring a create or edit draft runs updateRunFormHints for that form.
+  elements['run-pace-preview'].textContent = '';
+  elements['edit-run-pace-preview'].textContent = '';
+  context.updateRunFormHints('run');
+  context.updateRunFormHints('edit-run');
+  assert.equal(elements['run-pace-preview'].textContent, '配速 75:00 /km');
+  assert.equal(elements['edit-run-pace-preview'].textContent, '配速 5:00 /km');
+  const runsSource = require('node:fs').readFileSync('frontend/app-runs.js', 'utf8');
+  assert.match(runsSource, /formRestored: \(\) => updateRunFormHints\('run'\)/);
+  assert.match(runsSource, /restored: \(\) => updateRunFormHints\('edit-run'\)/);
+});
+
+test('SPEC-171 picking a date on the run calendar updates the pre-purchase warning', () => {
+  const elements = nodes({ 'run-shoe': '1', 'run-date': '2026-11-15', 'run-month': '2026-11', 'run-km': '', 'run-duration': '', 'run-activity': 'road' });
+  let focused = false;
+  elements['run-km'].focus = () => { focused = true; };
+  const context = paceContext(elements);
+  context.seedCoreData({ shoes: [{ id: 1, brand: 'New', model: 'Pair', date: '2026-11-15' }] });
+  vm.runInContext(extract('selectRunCalendarDate'), context);
+
+  context.selectRunCalendarDate('2026-11-10', { target: { closest: () => null } });
+  assert.equal(elements['run-date'].value, '2026-11-10');
+  assert.equal(elements['run-month'].value, '2026-11');
+  assert.equal(focused, true);
+  assert.equal(elements['run-date-warning'].hidden, false);
+  assert.match(elements['run-date-warning'].textContent, /早於這雙鞋的購買日（2026\/11\/15）/);
+
+  context.selectRunCalendarDate('2026-11-15', { target: { closest: () => null } });
+  assert.equal(elements['run-date-warning'].hidden, true);
+  assert.equal(elements['run-date-warning'].textContent, '');
+});

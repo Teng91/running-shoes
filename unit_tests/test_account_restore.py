@@ -1434,3 +1434,25 @@ def test_merge_preview_counts_no_new_month_for_a_hike(workspace):
         assert preview["summary"]["new_months"] == 1
         account_restore.apply_restore(db, 2, preview["token"], "hike-month-preview", workspace.config)
         assert db.query(models.MonthlyMileage).filter_by(user_id=2).count() == 1
+
+
+def test_update_restore_error_mentions_v2_and_later(workspace):
+    """SPEC-171: rejecting a v1 archive in update mode tells the user v2 and later are supported."""
+    v1_backup = {
+        "format": "running-shoes-account-backup",
+        "version": 1,
+        "exported_at": "2026-01-01T00:00:00+00:00",
+        "username": "runner",
+        "shoes": [],
+        "runs": [],
+        "monthly_mileages": [],
+        "running_goal": None,
+        "monthly_reports": [],
+        "strava_imports": [],
+        "history": [],
+    }
+    with workspace.sessions() as db, pytest.raises(Invalid, match="v2 以後") as exc_info:
+        account_restore.preview_restore(
+            db, 2, json.dumps(v1_backup).encode(), workspace.config, "update"
+        )
+    assert "v2/v3" not in str(exc_info.value)

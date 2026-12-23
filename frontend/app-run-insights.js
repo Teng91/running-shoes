@@ -128,6 +128,7 @@ function selectRunCalendarDate(date, event) {
   if (event.target.closest('.calendar-run')) return;
   document.getElementById('run-date').value = date;
   document.getElementById('run-month').value = date.slice(0, 7);
+  runLog.updateRunFormHints('run');
   document.getElementById('run-km').focus();
 }
 
