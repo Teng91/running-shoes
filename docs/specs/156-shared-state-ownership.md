@@ -79,7 +79,7 @@ SPEC-154 之後仍有 97 個跨 script 共用名稱，其中幾個是可寫入�
 
 - [x] AC-1：Given 真正的 `app-lifecycle.js`、`app-inline-editors.js`、`app-charts.js`，When 讀取命名空間並畫圖，Then `appForms`、`appInlineEdits`、`appCharts` 是凍結物件；同 key 再畫會取代舊圖，`dropCharts`、`dropAllCharts` 會移除，`chartList` 列出目前的圖；`appForms.formSnapshotMatches` 會使用之後才載入的比對函式。
 - [x] AC-2：Given 每個其他 script，When 去掉註解後搜尋，Then `renderedPanels`、`drawnCharts`、`selectedYear`、`dashboardAnalyticsRequest`、`localWorkspace`、`inlineEditors`、`coreDataStore` 與換鞋門檻只出現在擁有它們的 script，也沒有其他 script 直接 `new Chart(` 或使用 `chartInstances`；跨 script 名稱基準是 77。
-- [x] AC-3：Given 月跑量資料，When store 套用它並由年份選單選年份，Then store 只保存資料，年份照原本的規則選出（保留有紀錄的年份、否則最新年份、否則今年）。
+- [x] AC-3：Given 月跑量資料，When store 套用它並由年份選單選年份，Then store 只保存資料，年份照原本的規則選出（保留有紀錄的年份、否則最新年份、否則今年；v5.7.11 起，使用者選過的年份在選單仍提供時也保留）。
 - [x] AC-4：Given 既有的前端回歸、版面、CRUD 與 PWA 測試，When 改經命名空間與擁有者，Then 全部照舊通過（圖表、重畫、年份切換、草稿與帳號刪除的行為不變）。
 
 ## Test traceability

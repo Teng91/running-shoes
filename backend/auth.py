@@ -42,9 +42,10 @@ def get_current_session(
     if payload.get("token_version", 0) != user.token_version:
         raise HTTPException(status_code=401, detail="Session expired; please log in again")
     # SPEC-087: a deleted account's token must not open a new account registered under the
-    # same name. User ids can be reused, so the token names backup_id, the account's random
-    # and never-reused identity. SPEC-093: every token issued since v4.24.2 carries "aid" and
-    # the older ones expired after ACCESS_TOKEN_EXPIRE_MINUTES (7 days), so it is required.
+    # same name. The token names backup_id, the account's random identity, so this holds even
+    # without relying on user ids never being reused (v5.7.10). SPEC-093: every token issued
+    # since v4.24.2 carries "aid" and the older ones expired after ACCESS_TOKEN_EXPIRE_MINUTES
+    # (7 days), so it is required.
     if payload.get("aid") != user.backup_id:
         raise HTTPException(status_code=401, detail="Session expired; please log in again")
     return user, payload

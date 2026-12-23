@@ -111,9 +111,13 @@ function shoeColor(shoeId) {
   return '#64748b';
 }
 
+// What every view calls a deleted shoe, mirrored from backend/read_models/shoe_matching.py (a
+// Python test keeps both sides equal); its original name is never shown.
+const DELETED_SHOE_NAME = '鞋款已刪除';
+
 function shoeName(shoeId) {
   const shoe = [...coreData.shoes, ...coreData.retiredShoes].find(item => item.id === shoeId);
-  if (!shoe) return '已刪除的鞋款';
+  if (!shoe) return DELETED_SHOE_NAME;
   return `${shoe.brand} ${shoe.model}${shoe.nickname ? `（${shoe.nickname}）` : ''}`;
 }
 
@@ -212,7 +216,7 @@ const LIFECYCLE_REPLACE_SOON_PERCENT = 90;
 const runFormat = Object.freeze({ parseRunDuration, formatRunDuration, formatPace, runActivityLabel });
 const shoeFormat = Object.freeze({
   calc, fmtDate, forecastSourceText, floorShoeKm, formatShoeMileage, progressColor, shoeColor, shoeName, shoeCategories, shoeLabel,
-  LIFECYCLE_MONITOR_PERCENT, LIFECYCLE_REPLACE_SOON_PERCENT,
+  LIFECYCLE_MONITOR_PERCENT, LIFECYCLE_REPLACE_SOON_PERCENT, DELETED_SHOE_NAME,
 });
 const raceFormat = Object.freeze({ raceClock, raceShortDate, raceDistanceName, paceClock, zoneColor, zoneRangeText, racePlanFormat });
 const goalFormat = Object.freeze({ dashboardGoalSummary });

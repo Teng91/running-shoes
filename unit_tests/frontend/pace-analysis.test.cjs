@@ -409,6 +409,34 @@ test('SPEC-136 personal bests lay out the backend ranking, the runners-up and th
   assert.match(htmlSource, /id="pb-title"[^>]*>個人最佳<\/h2>[\s\S]*id="personal-bests"[\s\S]*id="race-title"/, 'above race prep');
 });
 
+test('race preparation that arrives on another tab, or fails, is drawn when the panel is shown again', async () => {
+  const { context, nodes, charts } = racePrepContext({ race, pace, bests });
+  const respond = context.apiGet, drawn = () => { context.renderedPanels = new Map([['monthly', 'drawn']]); };
+  let panel = 'monthly';
+  context.document.querySelector = () => ({ dataset: { panel } });
+
+  drawn();
+  context.apiGet = async path => { panel = 'shoes'; return respond(path); };
+  await context.renderPaceAnalysis();
+  assert.equal(charts.length, 0, 'a hidden panel draws no chart');
+  assert.equal(context.renderedPanels.has('monthly'), false, 'left while loading');
+
+  panel = 'monthly';
+  context.apiGet = async () => { throw new Error('offline'); };
+  context.resourceStore.invalidate(['race-readiness', 'pace-analysis']);
+  for (const draw of ['renderPaceAnalysis', 'renderPersonalBests']) {
+    drawn();
+    await context[draw]();
+    assert.equal(context.renderedPanels.has('monthly'), false, `${draw} retries after a failed load`);
+  }
+
+  context.apiGet = respond; drawn();
+  await context.renderPaceAnalysis();
+  await context.renderPersonalBests();
+  assert.ok(charts.length > 0 && nodes['race-cards'].innerHTML && nodes['personal-bests'].innerHTML);
+  assert.equal(context.renderedPanels.has('monthly'), true, 'a drawn panel stays cached');
+});
+
 test('SPEC-136 a personal best fills the race form reference result and saves nothing', async () => {
   const puts = [];
   const { context, nodes } = racePrepContext({ race, pace, bests, puts });

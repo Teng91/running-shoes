@@ -84,6 +84,22 @@ test('SPEC-038 future years render no charts and malformed trends are not cached
   assert.equal(nodes['run-heatmap'].innerHTML.match(/heat-cell future/g).length, 365);
 });
 
+test('trends that arrive after leaving the analysis tab are drawn on return', async () => {
+  const nodes = elements(); nodes['year-select'].value = '2026';
+  let panel = 'monthly', release;
+  const context = trendsContext(nodes, { renderedPanels: new Map([['monthly', 'drawn']]),
+    apiGet: () => new Promise(resolve => { release = () => resolve(sample); }) });
+  context.document.querySelector = () => ({ dataset: { panel } });
+  vm.runInContext(`let trendsRequestId = 0;\n${weekdayLabels}\n${trendRenderers.map(extract).join('\n')}`, context);
+  const loading = context.renderTrends();
+  await new Promise(resolve => setImmediate(resolve));
+  panel = 'shoes'; release(); await loading;
+  assert.equal(context.chartInstances.weekly, undefined, 'a hidden panel draws no chart');
+  assert.equal(context.renderedPanels.has('monthly'), false, 'the panel is redrawn when it is shown again');
+  panel = 'monthly'; await context.renderTrends();
+  assert.ok(context.chartInstances.weekly);
+});
+
 test('SPEC-038 rotation timeline names active shoes and calls out idle ones without retired pairs', async () => {
   const nodes = elements();
   const context = trendsContext(nodes, { panel: 'shoes',

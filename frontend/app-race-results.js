@@ -59,6 +59,7 @@ async function renderRaceResults() {
     value = await readRaceResults();
   } catch (error) {
     console.error('載入比賽紀錄失敗:', error);
+    if (requestId === raceResultsRequestId) appShell.markPanelStale('monthly');
     return;
   }
   if (!value || requestId !== raceResultsRequestId) return;

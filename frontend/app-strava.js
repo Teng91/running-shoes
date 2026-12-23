@@ -52,7 +52,7 @@ function openStravaModal() {
   const rangeKey = stravaRangeKey();
   let savedRange = null;
   try { savedRange = rangeKey ? JSON.parse(appStorage.readStoredValue(rangeKey)) : null; } catch {}
-  // Calendar arithmetic on the service's date (SPEC-093), not the device's zone.
+  // Calendar arithmetic on the account's date (SPEC-147), not the device's zone.
   const calendar = appCalendar.appCalendarDate();
   const defaultStart = new Date(calendar.year, calendar.month - 1 - 13, 1);
   const defaultEnd = new Date(calendar.year, calendar.month - 1, 0);

@@ -1,4 +1,5 @@
 from datetime import date
+from pathlib import Path
 
 import pytest
 from fastapi.testclient import TestClient
@@ -7,6 +8,7 @@ from backend.dependencies import get_db
 from backend.main import app
 from backend.models import MonthlyMileage, Run, Shoe
 from backend.read_models import insights
+from backend.read_models.shoe_matching import DELETED_SHOE_NAME
 
 
 @pytest.fixture
@@ -329,8 +331,6 @@ def test_shoe_analytics_empty_history_has_zero_metrics(db, user_with_token):
 
 def test_lifespan_thresholds_are_one_policy_for_alerts_status_and_frontend(db, user_with_token):
     """SPEC-055: watch from 80%, replace from 90% on every page, alert and tool."""
-    from pathlib import Path
-
     from backend.read_models.shoes import list_my_shoes
     from backend.shoe_metrics import MONITOR_USAGE_PERCENT, REPLACE_SOON_USAGE_PERCENT
 
@@ -345,3 +345,8 @@ def test_lifespan_thresholds_are_one_policy_for_alerts_status_and_frontend(db, u
     thresholds = Path("frontend/app-format.js").read_text(encoding="utf-8")  # SPEC-156
     assert f"const LIFECYCLE_MONITOR_PERCENT = {MONITOR_USAGE_PERCENT:g};" in thresholds
     assert f"const LIFECYCLE_REPLACE_SOON_PERCENT = {REPLACE_SOON_USAGE_PERCENT:g};" in thresholds
+
+
+def test_the_frontend_mirrors_the_deleted_shoe_label():
+    source = Path("frontend/app-format.js").read_text(encoding="utf-8")
+    assert f"const DELETED_SHOE_NAME = '{DELETED_SHOE_NAME}';" in source

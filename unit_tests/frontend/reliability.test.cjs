@@ -195,5 +195,5 @@ test('SPEC-019 annual charts use one summary request rather than downloading ind
   vm.runInContext(extract('renderShoeStackedChart'), context);
   await context.renderShoeStackedChart(); await context.renderShoeStackedChart();
   assert.deepEqual(calls, ['/runs/year-summary?year=2026']);
-  assert.match(context.chartInstances.shoeStacked.config.data.datasets[0].label, /已刪除/);
+  assert.match(context.chartInstances.shoeStacked.config.data.datasets[0].label, /^鞋款已刪除$/);
 });

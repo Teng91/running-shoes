@@ -112,6 +112,11 @@ module.exports = async function checkFrontendSafety(browser, baseUrl) {
         if (String(url).includes('/analytics/shoe-distance-mix')) return json({ buckets: ['<5'], shoes: [] });
         if (String(url).includes('/analytics/year-review?')) return json({ year: 2026, end_date: '2026-01-31', complete: false, has_runs: false });
         if (String(url).includes('/analytics/home')) return json({ as_of: '2026-01-31', suggestion: [] });
+        // A failed load is retried when the tab is shown again, so these must be valid to stay cached.
+        if (String(url).includes('/analytics/race')) return json({ as_of: '2026-01-31', goal: null });
+        if (String(url).includes('/analytics/pace')) return json({ as_of: '2026-01-31', timed_run_count: 0, runs: [], rolling: [] });
+        if (String(url).includes('/analytics/personal-bests')) return json({ as_of: '2026-01-31', distances: [] });
+        if (String(url).includes('/race-results')) return json({ current: null, races: [] });
         return json({});
       };
       applyCoreResource('shoes', [[{ id: 1, brand: 'Test', model: 'Safety', date: '2026-01-01', size: 'US 9',

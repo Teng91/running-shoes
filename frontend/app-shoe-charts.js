@@ -312,12 +312,7 @@ async function loadShoeTimeline(requestId) {
 
 function shoeTimelineView(timeline) {
   const rows = timeline.shoes;
-  const known = new Map(coreData.shoes.map(shoe => [shoe.id, shoe]));
-  const names = rows.map(row => {
-    const shoe = known.get(row.shoe_id);
-    if (!shoe) return `鞋款 #${row.shoe_id}`;
-    return `${shoe.brand} ${shoe.model}${shoe.nickname ? `（${shoe.nickname}）` : ''}`;
-  });
+  const names = rows.map(row => shoeFormat.shoeName(row.shoe_id));
   const toTime = iso => { const [y, m, d] = iso.split('-').map(Number); return new Date(y, m - 1, d).getTime(); };
   return {
     rows, names, today: toTime(timeline.as_of),

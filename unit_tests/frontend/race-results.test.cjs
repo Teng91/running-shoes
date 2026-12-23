@@ -64,6 +64,20 @@ test('SPEC-155 finished races list their gaps and plan completion, with the goal
   assert.match(htmlSource, /id="race-history" hidden[\s\S]*id="race-history-table"[\s\S]*id="race-result-form" hidden[\s\S]*data-submit="save-race-result"[\s\S]*id="race-history-plan" hidden/);
 });
 
+test('finished races that failed to load are read again when the panel is shown again', async () => {
+  const { context, nodes } = resultsContext({ current, races: [kept] });
+  const respond = context.apiGet;
+  context.renderedPanels = new Map([['monthly', 'drawn']]);
+  context.apiGet = async () => { throw new Error('offline'); };
+  context.resourceStore.read = async (_name, { loader }) => loader().then(
+    value => ({ status: 'fulfilled', value }), error => ({ status: 'rejected', error }));
+  await context.renderRaceResults();
+  assert.equal(context.renderedPanels.has('monthly'), false);
+  context.apiGet = respond;
+  await context.renderRaceResults();
+  assert.equal(rowsOf(nodes['race-history-table'].innerHTML).length, 2);
+});
+
 test('SPEC-155 recording sends the goal version, a correction the race version, and the race-day run fills the time', async () => {
   const { context, nodes, calls } = resultsContext({ current, races: [kept, untimed] });
   await context.renderRaceResults();

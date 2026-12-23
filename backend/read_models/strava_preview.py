@@ -7,6 +7,7 @@ from sqlalchemy.orm import Session
 
 from backend import models
 from backend.read_models.rounding import round_metric
+from backend.read_models.shoe_matching import shoe_label
 from backend.strava_import import (
     ManualRun,
     date_corrections,
@@ -131,8 +132,9 @@ def build_preview(
     candidate_ids = {run_id for conflict in conflicts for run_id in cast(list[int], conflict["candidate_run_ids"])}
     conflict_candidates = {
         row.id: {"run_id": row.id, "km": float(row.km), "duration_seconds": row.duration_seconds,
-                 "shoe_name": f"{row.brand} {row.model}".strip() if row.brand else None}
-        for row in db.query(models.Run.id, models.Run.km, models.Run.duration_seconds, models.Shoe.brand, models.Shoe.model)
+                 "shoe_name": shoe_label(row.brand, row.model, deleted=row.is_deleted) if row.brand else None}
+        for row in db.query(models.Run.id, models.Run.km, models.Run.duration_seconds, models.Shoe.brand,
+                            models.Shoe.model, models.Shoe.is_deleted)
         .outerjoin(models.Shoe, (models.Shoe.id == models.Run.shoe_id) & (models.Shoe.user_id == user_id))
         .filter(models.Run.user_id == user_id, models.Run.id.in_(candidate_ids))
     } if candidate_ids else {}

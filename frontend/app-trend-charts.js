@@ -81,7 +81,11 @@ async function renderTrends() {
     if (requestId === trendsRequestId) appShell.markPanelStale('monthly');
     return;
   }
-  if (document.querySelector('.tab-panel.active')?.dataset.panel !== 'monthly') return;
+  // The panel dropped its old charts, so trends that arrive on another tab redraw it later.
+  if (document.querySelector('.tab-panel.active')?.dataset.panel !== 'monthly') {
+    appShell.markPanelStale('monthly');
+    return;
+  }
   renderRunHeatmap(trends);
   renderWeekPagers(trends.weekly_window);
   renderWeeklyChart(trends);

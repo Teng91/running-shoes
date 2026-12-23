@@ -293,6 +293,7 @@ function featureRegistrations(pattern = /^register(?:Panel|ResourceReader|DataHo
 // test drives renderActivePanel/switchTab/loadData through the real wiring.
 function panelWiring() {
   return `const panelHooks = new Map(), resourceReaders = new Map(), dataHooks = [];
+    let analysisYearPicked = false;
     ${['registerPanel', 'registerResourceReader', 'registerDataHooks', 'runsResourceReader', 'chooseAnalysisYear'].map(extract).join('\n')}
     ${featureRegistrations()}`;
 }

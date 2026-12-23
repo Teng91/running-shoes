@@ -4,26 +4,35 @@
 // SPEC-156: the year the analysis tab shows. This script owns it: the year selector changes it,
 // and loaded monthly history keeps it valid; other features read it with analysisYear().
 let selectedYear = null;
-registerFeatureReset('analysis-year', () => { selectedYear = null; });
+// Whether the user picked selectedYear in the menu, rather than the default chosen for them.
+let analysisYearPicked = false;
+registerFeatureReset('analysis-year', () => { selectedYear = null; analysisYearPicked = false; });
 
 function analysisYear() {
   return selectedYear;
 }
 
-// Keep a year that has records, else the newest year with records, else the account's year.
-function chooseAnalysisYear(current) {
+// Every year the menu offers: years with records, the goal's first year and the account's year.
+function analysisYearOptions() {
+  return [...new Set([
+    ...coreData.monthlyMileages.map(item => item.year),
+    coreData.runningGoal.start_year,
+    appCalendar.appCalendarDate().year,
+  ])].sort((a, b) => b - a);
+}
+
+// Keep a year that has records, or one the user picked while the menu still offers it; else the
+// newest year with records, else the account's year.
+function chooseAnalysisYear(current, picked = false) {
   const years = [...new Set(coreData.monthlyMileages.map(item => item.year))].sort((a, b) => b - a);
-  return current && years.includes(current) ? current : (years[0] || appCalendar.appCalendarDate().year);
+  if (current && (years.includes(current) || (picked && analysisYearOptions().includes(current)))) return current;
+  return years[0] || appCalendar.appCalendarDate().year;
 }
 
 // One year selector drives every year-scoped view on the monthly tab.
 function populateYearSelect() {
   const sel = document.getElementById('year-select');
-  const years = [...new Set([
-    ...coreData.monthlyMileages.map(m => m.year),
-    coreData.runningGoal.start_year,
-    appCalendar.appCalendarDate().year,
-  ])].sort((a, b) => b - a);
+  const years = analysisYearOptions();
   if (years.length === 0) {
     sel.innerHTML = '<option value="">無資料</option>';
     selectedYear = null;
@@ -38,6 +47,7 @@ function populateYearSelect() {
 function onYearChange() {
   const sel = document.getElementById('year-select');
   selectedYear = parseInt(sel.value, 10) || null;
+  analysisYearPicked = selectedYear !== null;
   appShell.markPanelStale('monthly');
   appShell.renderActivePanel();
 }
@@ -49,7 +59,7 @@ registerFeatureReset('shoe-stacked-chart', () => { shoeStackedRequestId++; });
 registerDataHooks({
   invalidated: () => { shoeStackedRequestId++; },
   // Loaded monthly history picks the year to show (before the panels redraw).
-  arrived: resource => { if (resource === 'monthly') selectedYear = chooseAnalysisYear(selectedYear); },
+  arrived: resource => { if (resource === 'monthly') selectedYear = chooseAnalysisYear(selectedYear, analysisYearPicked); },
 });
 
 // ====== Monthly Mileage Charts ======
@@ -115,7 +125,7 @@ async function renderShoeStackedChart() {
     borderRadius: 2,
   }));
   if (deletedKm.some(km => km > 0)) {
-    datasets.push({ label: '已刪除的鞋款', data: deletedKm.map(v => parseFloat(v.toFixed(2))),
+    datasets.push({ label: shoeFormat.DELETED_SHOE_NAME, data: deletedKm.map(v => parseFloat(v.toFixed(2))),
       backgroundColor: getThemeColor('--chart-muted', '#6b7684'), borderRadius: 2 });
   }
 

@@ -55,13 +55,13 @@ test('SPEC-040 run log suggests the next shoe without summary tiles', async () =
 
 test('SPEC-040 shoes keep one color in every chart regardless of list order', () => {
   const ctx = context(elements());
-  vm.runInContext(['brandColor', 'shoeColor', 'shoeName'].map(extract).join('\n'), ctx);
+  vm.runInContext(['brandColor', 'shoeColor'].map(extract).join('\n'), ctx);
   // Within a brand, colors follow shoe ids across active and retired pairs.
   assert.deepEqual([1, 2, 4, 3].map(id => ctx.shoeColor(id)), ['#m0', '#m1', '#m2', '#p0']);
   ctx.shoes = [...shoes].reverse();
   assert.equal(ctx.shoeColor(4), '#m2', 'reordering the list never changes a color');
   assert.equal(ctx.shoeColor(99), '#64748b');
-  assert.equal(ctx.shoeName(99), '已刪除的鞋款');
+  assert.equal(ctx.shoeFormat.shoeName(99), '鞋款已刪除');
   assert.match(htmlSource, /id="chart-distance-mix"/);
 });
 
@@ -114,13 +114,14 @@ test('SPEC-040 the shared year selector redraws every year view and the comparis
     monthlyMileages: [{ year: 2025, month: 1, km: 50 }, { year: 2026, month: 1, km: 80 }, { year: 2026, month: 2, km: 90 }],
     renderedPanels: new Map([['monthly', 'drawn'], ['runs', 'drawn']]), renderActivePanel: () => calls.push('renderActivePanel'),
   });
-  vm.runInContext(`let selectedYear = null;\nconst YEAR_LINE_COLORS = ['#a', '#b'];\n${['onYearChange', 'yearOverYearSeries', 'renderYearOverYearChart'].map(extract).join('\n')}`, ctx);
+  vm.runInContext(`let selectedYear = null, analysisYearPicked = false;\nconst YEAR_LINE_COLORS = ['#a', '#b'];\n${['onYearChange', 'yearOverYearSeries', 'renderYearOverYearChart'].map(extract).join('\n')}`, ctx);
   ctx.onYearChange();
   // SPEC-145: every year view (goal progress, trends, race readiness, these charts) is a monthly
   // panel hook, so a new year redraws the monthly panel instead of naming each feature.
   assert.deepEqual(calls, ['renderActivePanel']);
   assert.deepEqual([...ctx.renderedPanels.keys()], ['runs']);
   assert.equal(vm.runInContext('selectedYear', ctx), 2026);
+  assert.equal(vm.runInContext('analysisYearPicked', ctx), true, 'a data reload keeps the picked year');
   assert.doesNotMatch(extract('onYearChange'), /renderGoalProgress|renderTrends|weeklyWindowEnd/);
   ctx.renderYearOverYearChart();
   const { datasets } = ctx.chartInstances.yearOverYear.config.data;

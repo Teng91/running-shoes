@@ -1,7 +1,7 @@
 name: Verify and deploy
 
-# The repository is private, so every job minute counts against the monthly Actions
-# allowance (SPEC-158, SPEC-159).
+# The repository is public again (2026-12-09), so Actions minutes are free, but jobs stay as
+# few and as short as when it was private and every minute counted (SPEC-158, SPEC-159).
 # - pull_request: tests the merge of the branch into the current main. Branch pushes
 #   without a pull request run nothing, and a draft pull request runs nothing until it
 #   is marked ready for review. Changed files are classified inside verify (no extra job):
