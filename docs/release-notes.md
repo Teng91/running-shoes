@@ -4,6 +4,14 @@
 每版的摘要見 [CHANGELOG.md](../CHANGELOG.md)；目前的功能與操作方式以 [README](../README.md) 為準。
 這裡保留當時的文字，後續版本可能已調整其中的行為。
 
+### 刪除鞋款的復原、使用者 ID 不再重用與刪除鞋款名稱遮蔽（v5.7.10）
+
+- 刪除鞋款後再刪除或改配它的跑步，鞋款與跑步都能從異動歷史復原：復原改比對鞋款欄位（不含 `version`、`mileage`），並保留目前里程；刪除後真的被編輯過的鞋款仍會拒絕。刪鞋確認文字改為說明可以復原（PR #241）。
+- 刪除帳號的使用者 ID 不再給下一個註冊者：註冊與 demo seed 改用 `identifiers.allocate_id(db, "users")`，啟動時依既有帳號同步 `entity_sequences` 的 `users` 序號；`backup_id` 檢查保留為第二道防線（PR #241）。
+- 個人最佳成績、月報、首頁與 Agent 年度回顧共用 `shoe_label()`，已刪除鞋款一律顯示「鞋款已刪除」，成績照常計入（TENG-51、PR #240）。
+- OpenRouter 模型清單抓取失敗會寫入 `running_shoes.llm` 日誌，60 秒內沿用過期快取或空清單；手動重新整理仍立即重試（TENG-52、PR #239）。
+- 回滾：直接部署 v5.7.9 image 即可，舊版會忽略 `entity_sequences` 多出的 `users` 列；回滾期間使用者 ID 會恢復成可能重用，再升級時序號只增不減。Asset 5.7.10／shell v175，schema 16、備份 v7 與 API 形狀不變。
+
 ### Stop Hook 預算由逾時上限推導與架構文件補齊演進紀錄（v5.7.9）
 
 - `scripts/claude_stop_hook.py`：`HOOK_BUDGET_SECONDS` 改由 `HOOK_TIMEOUT_SECONDS` 扣掉 `HOOK_KILL_HEADROOM_SECONDS`（30 秒）算出，數值仍是 570 秒；`unit_tests/test_claude_stop_hook.py` 核對 `HOOK_TIMEOUT_SECONDS` 與 `.claude/settings.json` 的 Stop hook `timeout` 相同（PR #235）。
