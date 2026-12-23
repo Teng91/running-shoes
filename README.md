@@ -275,6 +275,7 @@ merge 到 main ─▶ 精確 tree SHA 已在 PR 全綠時跳過重複測試 → 
 | 2026-12-20 | v5.7.7 | 強化開發與發版防護：Claude Stop Hook 改為共用總逾時預算並轉送終止訊號、修正架構檢查前端單行函式與 `C901` 豁免掃描盲點、補齊 CI `release-check` 重跑／失敗診斷 artifact 上傳，以及 `browser_runner.py` 支援 `SIGTERM` 與同群組殘留程序回收 |
 | 2026-12-21 | v5.7.8 | 強化帳號與交易安全：`write_transaction()` 正確辨識外層 `user_id=None` 的巢狀交易並阻擋跨帳號 scope、登出所有裝置／更改時區與密碼重設／驗證碼核銷在交易內核對帳號身分防 ID 重用、刪除帳號只清自身限流桶；`429` 統一回 `rate_limited`，直接請求 `/index.html` 帶 no-cache |
 | 2026-12-21 | v5.7.9 | Claude Stop Hook 的總預算改由逾時上限推導並以測試核對設定；架構文件補齊 v5.6.9～v5.7.8 的演進紀錄，AGENTS.md 補上 `release-check` 診斷資料上傳 |
+| 2026-12-23 | v5.7.10 | 刪除鞋款後再刪除或改配它的跑步，鞋款仍可從異動歷史復原；刪除帳號的使用者 ID 不再重用；個人最佳成績遮蔽已刪除鞋款名稱；OpenRouter 模型清單抓取失敗會記錄並退避 60 秒 |
 
 ---
 
