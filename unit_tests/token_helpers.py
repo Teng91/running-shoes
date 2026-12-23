@@ -7,7 +7,12 @@ from sqlalchemy.orm import Session
 
 from backend import credentials
 from backend.models import User
-from backend.settings import default_secret_key
+from backend.settings import DEV_FALLBACK_SECRET_KEY, settings
+
+
+def default_secret_key() -> str:
+    """Signing key of the default (environment) settings."""
+    return settings.secret_key or DEV_FALLBACK_SECRET_KEY
 
 
 def create_access_token(data: dict, *, secret_key: str | None = None) -> str:

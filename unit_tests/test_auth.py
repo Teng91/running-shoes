@@ -3,8 +3,7 @@ from fastapi import HTTPException
 
 from backend.auth import decode_access_token
 from backend.credentials import get_password_hash, verify_password
-from backend.settings import default_secret_key
-from unit_tests.token_helpers import create_access_token
+from unit_tests.token_helpers import create_access_token, default_secret_key
 
 
 @pytest.mark.default_bcrypt_rounds

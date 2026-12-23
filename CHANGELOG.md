@@ -5,6 +5,13 @@
 ### Fixed
 - **OpenRouter 模型清單抓取失敗會寫入伺服器日誌並短暫退避**（TENG-52，#238）：`llm._get_models()` 抓取失敗時以 `running_shoes.llm` 記一筆 warning（只含錯誤摘要，不含回應內容或 API key）；失敗後 60 秒內（`_MODELS_FAILURE_BACKOFF`）一般請求直接沿用過期快取或空清單，不再於全域鎖下重複外呼 OpenRouter；手動重新整理（已限流）仍會立即重試，成功後清除退避。
 - **個人最佳成績遮蔽已刪除鞋款名稱，各 read model 統一刪除鞋款標示**（#237、TENG-51）：`personal_bests()` 原本 join `Shoe` 時未看 `is_deleted`，已軟刪除鞋款的品牌、型號與暱稱會照原樣出現在 `GET /api/analytics/personal-bests` 與比賽表單的參考成績。現在已刪除鞋款一律顯示「鞋款已刪除」，該筆跑步的成績照常計入。標示規則收斂到 `read_models/shoe_matching.py` 的 `DELETED_SHOE_NAME` 與 `shoe_label()`，`report_snapshot`、`insights._month_shoe_usage`、`shoes.shoe_names`（原為「原名（已刪除）」，Agent 年度回顧使用）與 `personal_bests` 共用同一規則。
+- **刪除鞋款後再刪除或改配它的跑步，鞋款仍可復原**：`mileage` 更新會遞增已刪除鞋款的 `version`，`history._restore_shoe()` 因此誤判「已有後續異動」，且跑步又要求先復原鞋款而互相卡死。現在改比對刪除當下的鞋款欄位（不含 `version`、`mileage`），鞋款以目前里程復原；刪除後真的被編輯過仍會拒絕。刪鞋確認文字也改為說明可從異動歷史復原。
+
+### Security
+- **刪除帳號的使用者 ID 不再重用**：SQLite 會把最高的已刪除 ID 給下一個註冊者，仍在進行的舊請求（例如 AI 串流）可能讀寫到新帳號。註冊與 demo seed 改用 `identifiers.allocate_id(db, "users")`，啟動時同步既有帳號的序號；schema 16 不變。既有的 `backup_id` 檢查保留為第二道防線。
+
+### Removed
+- 只有測試使用的 `toggleTheme()` 移除，`default_secret_key()` 移到 `unit_tests/token_helpers.py`。
 
 ## [5.7.9] - 2026-12-21
 

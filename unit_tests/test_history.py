@@ -5,7 +5,7 @@ from sqlalchemy import inspect, text
 
 from backend import models, schemas
 from backend.migrations import run_startup_migrations, schema_version
-from backend.services import history, monthly, runs, shoes
+from backend.services import accounts, history, monthly, runs, shoes
 from backend.services.errors import Conflict, NotFound
 from unit_tests.workspace_helpers import add_run, add_shoe
 from unit_tests.workspace_helpers import workspace as workspace
@@ -55,6 +55,38 @@ def test_restore_shoe_requires_capacity_and_original_state(workspace):
         history.restore_deleted(db, 1, event["id"], workspace.config)
         db.expire_all()
         assert not db.get(models.Shoe, shoe.id).is_deleted
+
+
+def test_deleted_shoe_and_its_deleted_run_can_both_be_restored(workspace):
+    """Deleting a run of a deleted shoe moves only its mileage; it must not block the recovery."""
+    with workspace.sessions() as db:
+        shoe = add_shoe(db)
+        before = shoe.mileage
+        run = add_run(db, shoe.id)
+        with_run = db.get(models.Shoe, shoe.id).mileage
+        shoes.delete_shoe(db, 1, shoe.id)
+        runs.delete_run(db, 1, run.id)
+        shoe_event = db.query(models.AuditEvent).filter_by(entity="shoes", reason="shoe.delete").one()
+        run_event = db.query(models.AuditEvent).filter_by(entity="runs", action="delete").one()
+        history.restore_deleted(db, 1, shoe_event.id, workspace.config)
+        db.expire_all()
+        assert (db.get(models.Shoe, shoe.id).is_deleted, db.get(models.Shoe, shoe.id).mileage) == (False, before)
+        history.restore_deleted(db, 1, run_event.id, workspace.config)
+        db.expire_all()
+        assert db.get(models.Shoe, shoe.id).mileage == with_run
+
+
+def test_deleted_shoe_can_be_restored_after_its_run_moved_to_another_shoe(workspace):
+    with workspace.sessions() as db:
+        gone, kept = add_shoe(db), add_shoe(db)
+        before = gone.mileage
+        run = add_run(db, gone.id)
+        shoes.delete_shoe(db, 1, gone.id)
+        runs.update_run(db, 1, run.id, schemas.RunUpdate(shoe_id=kept.id, expected_version=run.version))
+        event = db.query(models.AuditEvent).filter_by(entity="shoes", reason="shoe.delete").one()
+        history.restore_deleted(db, 1, event.id, workspace.config)
+        db.expire_all()
+        assert (db.get(models.Shoe, gone.id).is_deleted, db.get(models.Shoe, gone.id).mileage) == (False, before)
 
 
 def test_restore_run_requires_original_shoe_and_quota(workspace):
@@ -139,6 +171,24 @@ def test_deleted_identifiers_are_never_reused_by_new_records(workspace, entity):
             old_id = old.id
             monthly.delete_monthly_mileage(db, 1, old_id)
             assert monthly.create_monthly_mileage(db, 1, payload).id > old_id
+
+
+def test_deleted_user_ids_are_never_reused_even_after_a_restart(workspace):
+    """A request that outlives its account must not reach the account registered next."""
+    with workspace.sessions() as db:
+        # Highest ID of an existing database, created before user IDs had an allocator.
+        db.query(models.EntitySequence).filter_by(name="users").delete()
+        db.commit()
+    run_startup_migrations(workspace.engine, workspace.sessions)
+    with workspace.sessions() as db:
+        db.query(models.User).filter_by(id=2).delete()
+        db.commit()
+        third = accounts.register(db, "three", "synthetic-password", max_users=9)
+        assert third.id == 3
+        accounts.delete_account(db, third, "synthetic-password")
+    run_startup_migrations(workspace.engine, workspace.sessions)
+    with workspace.sessions() as db:
+        assert accounts.register(db, "four", "synthetic-password", max_users=9).id == 4
 
 
 def test_startup_rebuilds_stale_audit_triggers_from_current_columns(workspace):
@@ -252,7 +302,7 @@ def test_restore_refuses_to_overwrite_later_changes(workspace):
         gone = add_shoe(db)
         shoes.delete_shoe(db, 1, gone.id)
         shoe_event = db.query(models.AuditEvent).filter_by(entity="shoes", reason="shoe.delete").one()
-        db.query(models.Shoe).filter_by(id=gone.id).update({models.Shoe.version: models.Shoe.version + 1})
+        db.query(models.Shoe).filter_by(id=gone.id).update({models.Shoe.brand: "Edited"})
         db.commit()
         with pytest.raises(Conflict, match="後續異動"):
             history.restore_deleted(db, 1, shoe_event.id, workspace.config)

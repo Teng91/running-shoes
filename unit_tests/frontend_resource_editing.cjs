@@ -45,7 +45,7 @@ async function inspect(browser,baseUrl,scenario){
    holdGoal=false;gate.resolve();await page.evaluate(()=>window.__auditLoad);await page.waitForFunction(()=>activeHttpRequests.size===0);
    const count=await page.locator('.inline-input').count();
    assert.equal(count,1); assert.deepEqual(writes,[]);
-   await page.evaluate(()=>toggleTheme());
+   await page.evaluate(()=>setThemePreference(currentTheme === 'dark' ? 'light' : 'dark'));
    assert.equal(await page.locator('.inline-input').inputValue(),'1');
    // Also refresh the edited resource itself: the table must keep its live input.
    await page.evaluate(()=>loadData());

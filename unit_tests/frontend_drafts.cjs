@@ -63,12 +63,12 @@ module.exports = async function checkDrafts(browser, baseUrl) {
     });
     await page.locator('#goal-monthly-km').fill('180');
     await page.locator('#goal-start-year').focus();
-    await page.evaluate(() => { window.__resumeGoalPanel(); toggleTheme(); });
+    await page.evaluate(() => { window.__resumeGoalPanel(); setThemePreference(currentTheme === 'dark' ? 'light' : 'dark'); });
     assert.equal(await page.locator('#goal-monthly-km').inputValue(), '180', 'blurred goal draft survives theme redraw');
     await page.locator('#save-goal-btn').click(); await goalPending;
     await page.locator('#goal-monthly-km').fill('200');
     await page.locator('#goal-start-year').focus();
-    await page.evaluate(() => toggleTheme());
+    await page.evaluate(() => setThemePreference(currentTheme === 'dark' ? 'light' : 'dark'));
     holdGoal();
     await page.waitForFunction(() => !document.getElementById('save-goal-btn').disabled);
     assert.equal(goal.monthly_km, 180);

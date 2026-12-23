@@ -9,8 +9,7 @@ from fastapi.testclient import TestClient
 from backend import credentials
 from backend.dependencies import get_db
 from backend.main import app
-from backend.settings import default_secret_key
-from unit_tests.token_helpers import create_access_token, token_for
+from unit_tests.token_helpers import create_access_token, default_secret_key, token_for
 
 
 @pytest.fixture
