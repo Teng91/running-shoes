@@ -2,6 +2,9 @@
 
 ## [Unreleased]
 
+### Fixed
+- **OpenRouter 模型清單抓取失敗會寫入伺服器日誌並短暫退避**（TENG-52，#238）：`llm._get_models()` 抓取失敗時以 `running_shoes.llm` 記一筆 warning（只含錯誤摘要，不含回應內容或 API key）；失敗後 60 秒內（`_MODELS_FAILURE_BACKOFF`）一般請求直接沿用過期快取或空清單，不再於全域鎖下重複外呼 OpenRouter；手動重新整理（已限流）仍會立即重試，成功後清除退避。
+
 ## [5.7.9] - 2026-12-21
 
 ### Changed

@@ -24,7 +24,9 @@ def restore_model_cache(monkeypatch):
     monkeypatch.setattr(llm, "_config", None)
     cached_models = dict(llm._MODELS_CACHE)
     cache_meta = dict(llm._MODELS_CACHE_META)
+    llm._MODELS_FAILED_AT.clear()
     yield
+    llm._MODELS_FAILED_AT.clear()
     llm._MODELS_CACHE.clear()
     llm._MODELS_CACHE.update(cached_models)
     llm._MODELS_CACHE_META.clear()
@@ -408,6 +410,61 @@ def test_get_models_falls_back_to_empty_catalog_without_live_data(monkeypatch):
 
     assert models is llm.MODELS["openrouter"]
     assert models == []
+
+
+def test_get_models_logs_refresh_failure(monkeypatch, caplog):
+    llm._MODELS_CACHE.clear()
+    llm._MODELS_CACHE_META.clear()
+    monkeypatch.setattr(
+        llm,
+        "_fetch_free_models",
+        MagicMock(side_effect=llm.LLMError("抓取 OpenRouter 模型列表失敗：HTTP 401")),
+    )
+
+    with caplog.at_level("WARNING", logger="running_shoes.llm"):
+        assert llm._get_models(llm.LLMProvider.openrouter) == []
+
+    warnings = [r for r in caplog.records if r.levelname == "WARNING"]
+    assert len(warnings) == 1
+    assert "openrouter" in warnings[0].getMessage()
+    assert "HTTP 401" in warnings[0].getMessage()
+
+
+def test_get_models_backs_off_after_failure(monkeypatch):
+    now = [10_000.0]
+    cached = [{"id": "verified/free", "display": "Verified Free"}]
+    llm._MODELS_CACHE["openrouter"] = cached
+    llm._MODELS_CACHE_META["openrouter"] = now[0] - llm._MODELS_CACHE_TTL - 1
+    monkeypatch.setattr(llm.time, "time", lambda: now[0])
+    fetch = MagicMock(side_effect=llm.LLMError("offline"))
+    monkeypatch.setattr(llm, "_fetch_free_models", fetch)
+
+    assert llm._get_models(llm.LLMProvider.openrouter) is cached
+    now[0] += llm._MODELS_FAILURE_BACKOFF - 1
+    assert llm._get_models(llm.LLMProvider.openrouter) is cached
+    assert fetch.call_count == 1
+
+    # A forced refresh still tries again inside the window.
+    llm._get_models(llm.LLMProvider.openrouter, force=True)
+    assert fetch.call_count == 2
+
+    now[0] += llm._MODELS_FAILURE_BACKOFF
+    fetch.side_effect = None
+    fetch.return_value = [{"id": "new/free", "display": "New"}]
+    assert llm._get_models(llm.LLMProvider.openrouter)[0]["id"] == "new/free"
+    assert fetch.call_count == 3
+    assert "openrouter" not in llm._MODELS_FAILED_AT
+
+
+def test_get_models_backoff_without_cache_returns_empty_catalog(monkeypatch):
+    llm._MODELS_CACHE.clear()
+    llm._MODELS_CACHE_META.clear()
+    fetch = MagicMock(side_effect=llm.LLMError("offline"))
+    monkeypatch.setattr(llm, "_fetch_free_models", fetch)
+
+    assert llm._get_models(llm.LLMProvider.openrouter) == []
+    assert llm._get_models(llm.LLMProvider.openrouter) == []
+    assert fetch.call_count == 1
 
 
 def test_get_models_falls_back_when_successful_response_is_empty(monkeypatch):

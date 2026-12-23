@@ -92,6 +92,11 @@ _MODELS_CACHE_TTL = 900  # 15 分鐘；讓「今日免費」清單保持新鮮
 # transient OpenRouter outage does not immediately disable the UI.  After this
 # grace period we fail closed: an old model may no longer be free.
 _MODELS_CACHE_MAX_STALE = 3600
+# After a failed refresh, requests reuse the fallback for this long instead of
+# queueing on the lock for another outbound call. A forced refresh (the
+# rate-limited refresh route) still tries again.
+_MODELS_FAILURE_BACKOFF = 60
+_MODELS_FAILED_AT: dict[str, float] = {}  # provider -> last failed refresh
 
 _REMOVED_MODELS = {"openrouter/free"}
 
@@ -231,38 +236,58 @@ def _get_models(provider: LLMProvider, force: bool = False) -> list[dict[str, st
     """取得模型列表，優先使用快取，快取失效時從 OpenRouter API 抓取。
     預設模型會排到最前面。
     """
-    now = time.time()
-    cached = _MODELS_CACHE.get(provider.value)
-    cached_at = _MODELS_CACHE_META.get(provider.value, 0)
-    if not force and cached is not None and (now - cached_at) < _MODELS_CACHE_TTL:
+    cached = _fresh_models(provider, force)
+    if cached is not None:
         return cached
 
     with _MODELS_CACHE_LOCK:
-        # Another request may have filled the cold cache while this request
-        # waited for the lock. Avoid duplicate outbound catalog/ranking calls.
-        now = time.time()
-        cached = _MODELS_CACHE.get(provider.value)
-        cached_at = _MODELS_CACHE_META.get(provider.value, 0)
-        if not force and cached is not None and (now - cached_at) < _MODELS_CACHE_TTL:
+        # Another request may have filled the cold cache (or just failed) while this
+        # request waited for the lock. Avoid duplicate outbound catalog/ranking calls.
+        cached = _fresh_models(provider, force)
+        if cached is not None:
             return cached
+        now = time.time()
         try:
             models = _fetch_free_models()
             if not models:
                 raise LLMError("OpenRouter 沒有回傳可用的免費工具模型。")
-            # The optional OR_MODEL preference may move a model to the front only when
-            # it is present in today's live free list; it can never add a stale/paid ID.
-            preferred = current_config().default_model
-            if preferred in {model["id"] for model in models}:
-                models = sorted(models, key=lambda m: 0 if m["id"] == preferred else 1)
-            _MODELS_CACHE[provider.value] = models
-            _MODELS_CACHE_META[provider.value] = now
-            return models
-        except LLMError:
-            cached = _MODELS_CACHE.get(provider.value)
-            cached_at = _MODELS_CACHE_META.get(provider.value, 0)
-            if cached is not None and (time.time() - cached_at) <= _MODELS_CACHE_MAX_STALE:
-                return cached
-            return MODELS.get(provider.value, [])
+        except LLMError as exc:
+            # Provider detail goes to the server log only (never response bodies or keys).
+            logger.warning("Model catalog refresh failed (%s): %s", provider.value, exc)
+            _MODELS_FAILED_AT[provider.value] = time.time()
+            return _fallback_models(provider)
+        # The optional OR_MODEL preference may move a model to the front only when
+        # it is present in today's live free list; it can never add a stale/paid ID.
+        preferred = current_config().default_model
+        if preferred in {model["id"] for model in models}:
+            models = sorted(models, key=lambda m: 0 if m["id"] == preferred else 1)
+        _MODELS_CACHE[provider.value] = models
+        _MODELS_CACHE_META[provider.value] = now
+        _MODELS_FAILED_AT.pop(provider.value, None)
+        return models
+
+
+def _fresh_models(provider: LLMProvider, force: bool) -> list[dict[str, str]] | None:
+    """The models to answer without fetching: a fresh cache, or the fallback during backoff."""
+    if force:
+        return None
+    now = time.time()
+    cached = _MODELS_CACHE.get(provider.value)
+    if cached is not None and (now - _MODELS_CACHE_META.get(provider.value, 0)) < _MODELS_CACHE_TTL:
+        return cached
+    failed_at = _MODELS_FAILED_AT.get(provider.value)
+    if failed_at is not None and 0 <= now - failed_at < _MODELS_FAILURE_BACKOFF:
+        return _fallback_models(provider)
+    return None
+
+
+def _fallback_models(provider: LLMProvider) -> list[dict[str, str]]:
+    """The last verified catalog within its stale grace, else the empty static list."""
+    cached = _MODELS_CACHE.get(provider.value)
+    cached_at = _MODELS_CACHE_META.get(provider.value, 0)
+    if cached is not None and (time.time() - cached_at) <= _MODELS_CACHE_MAX_STALE:
+        return cached
+    return MODELS.get(provider.value, [])
 
 
 def resolve_allowed_model(provider: LLMProvider, requested_model: str | None) -> str:
