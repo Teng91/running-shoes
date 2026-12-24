@@ -39,7 +39,7 @@
 - **比賽表單**（`frontend/app-race-goal.js`）：`raceFormVersion` 在 `prepareRaceForm()` 填入欄位時一起記下，儲存與刪除都送它；表單開著時欄位與版本都不動。收到 409 時在背景重讀目標，取消後重開即為最新內容。
 - **匯出**（`backend/exporting.py`）：`spreadsheet_safe()` 先移除 XML 1.0 不允許的字元，再判斷公式開頭。
 - **認證錯誤**（`frontend/app-auth.js`）：`translateError()` 接受 422 的清單並對應 `FIELD_LIMITS_ZH`；`app-account.js` 的 `publicPost()` 共用它。
-- **本機工作區**：`runtime/workspace-controller.mjs` 的拒絕改丟 `WorkspaceBusyError`，`workspaceStorageError()` 只把它寫到同步狀態列；新增 `forget()`，先 detach 再清除且不檢查租約，由 `forgetLocalWorkspace()` 使用；清除成功後呼叫 `formRestored()`、結束儲存錯誤，並清空沒有同步進行時的同步狀態列。
+- **本機工作區**：同步中的拒絕由 TENG-59（PR #249）處理：`workspace-controller.mjs` 標註 `workspace_refusal`，`workspaceActionError()` 只把它寫到同步狀態列，清除成功後結束儲存錯誤並清空同步狀態列；本規格新增 `forget()`，先 detach 再清除且不檢查租約，由 `forgetLocalWorkspace()` 使用；清除成功後呼叫 `formRestored()` 更新配速預覽。
 - **長跑說明**（`frontend/app-trend-charts.js`）：最後一週正在進行時才寫「不含本週」，其餘寫「最後 N 個完整週」。
 - **整數上限**（`backend/schemas.py`）：新增 `SqliteInteger`，用於 routers、請求 schema 與備份格式的 ID、版本與位移。
 - **清理**：課表版面模組只由 `raceFormat.racePlanView()` 載入（原本 `app-pace-charts.js` 與 `app-race-results.js` 各一份）；`app-runs.js` 改用 `appApi.newOperationKey`；移除 `app-goals.js` 重複的失效與 `UploadLimitMiddleware._paths` 用不到的路徑；更正 `app_factory.py` 還原預覽上限的註解。
@@ -77,7 +77,7 @@
 | AC-2 | `unit_tests/frontend/pace-analysis.test.cjs::SPEC-172 an open race form saves and deletes the goal it shows, not a newer one read behind it`、`unit_tests/frontend/pace-analysis.test.cjs::SPEC-172 a refused race form reads the newest goal behind it and shows it when reopened` |
 | AC-3 | `unit_tests/test_api_extra.py::test_exports_drop_characters_a_spreadsheet_cannot_hold` |
 | AC-4 | `unit_tests/frontend/auth-editors.test.cjs::SPEC-172 a refused sign-in or sign-up field is named instead of [object Object]` |
-| AC-5 | `unit_tests/frontend/workspace.test.cjs::SPEC-172 a refusal while syncing passes, while a storage failure stays until a clear succeeds` |
+| AC-5 | `unit_tests/frontend/workspace.test.cjs::SPEC-172 clearing the local data refreshes the pace preview, a refused clear leaves the form alone`、`unit_tests/frontend/workspace.test.cjs::TENG-59 workspace refusals show sync feedback without setting storage failure`、`unit_tests/frontend/workspace.test.cjs::TENG-59 real storage errors still surface and clearLocalWorkspace clears them on success` |
 | AC-6 | `unit_tests/frontend/trends.test.cjs::SPEC-172 the long-run note says "this week" only for the window in progress` |
 | AC-7 | `unit_tests/test_api_extra.py::test_numbers_beyond_sqlite_integers_are_refused`、`unit_tests/test_api_extra.py::test_an_unknown_id_within_range_is_still_not_found`、`unit_tests/test_api_extra.py::test_every_integer_a_client_sends_has_an_upper_bound`、`unit_tests/test_strava_import.py::test_strava_import_rejects_a_shoe_mapping_that_is_no_number` |
 | AC-8 | `unit_tests/frontend/workspace.test.cjs::SPEC-172 deleting the account wipes a run being synced and nothing comes back`、`unit_tests/frontend/account.test.cjs::SPEC-172 a device copy that could not be wiped is reported after the account is deleted` |

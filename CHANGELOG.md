@@ -9,10 +9,10 @@
 - **比賽目標不再蓋掉另一台裝置的修改**（SPEC-172）：表單開著時背景讀到新版本，儲存與刪除仍送出畫面內容所屬的版本，過期時由伺服器拒絕。
 - **XLSX 匯出不再因控制字元失敗**（SPEC-172）：鞋款文字含試算表不能存放的字元時，匯出會去除它；去除後才判斷公式開頭。
 - **登入與註冊錯誤不再顯示「[object Object]」**（SPEC-172）：帳號或密碼超過長度上限時，以中文說明是哪個欄位；重設與更改密碼也一樣。
-- **「本機儲存失敗」不再誤報**（SPEC-172）：跑步同步中無法清除、移除或重新配對時，原因只寫在同步狀態列；真正的儲存失敗在清除成功後消失。
 - **刪除帳號一定清除本機資料**（SPEC-172）：有跑步正在同步也會清除草稿與待送紀錄；瀏覽器清除失敗時會提示。
 - **提示文字更新**（SPEC-172）：清除本機資料後配速預覽跟著清空；看過去年份的長跑說明不再寫「不含本週」。
 - **超出範圍的整數回 422**（SPEC-172）：大於 SQLite 整數上限的 ID、版本與位移不再造成 500。
+- **待送跑步同步中按移除、重新配對或清除本機資料不再誤報為「本機儲存失敗」**（#247、TENG-59）：`workspace-controller.mjs` 的三個狀態拒絕（`repairedRecord`、`removedRecord`、`refuseLeasedQueue`）改標註 `code: 'workspace_refusal'`；`app-workspace.js` 的 `workspaceActionError()` 將業務性拒絕顯示於 `#workspace-sync-status` 且不寫入 `localWorkspace.error`，同步進行中保持同步按鈕停用、同步完成後自動恢復正常狀態；真正的儲存錯誤維持現有行為，並於 `clearLocalWorkspace()` 成功清除後清掉過期的儲存錯誤。
 - **`app-local-store.js` 保留 IndexedDB request 層級錯誤並正確重試 `UnknownError`**（TENG-58、#246）：`runWorkspaceTransaction()` 原本在 `tx.onerror` 便以 `tx.error` 拒絕 Promise，但依 IndexedDB 規格此時 `tx.error` 仍為 `null`，導致所有 request 層級失敗都被蓋成一般的 `Error('無法存取本機資料')`，使 SPEC-120 的 `UnknownError` 重試失效且隱藏 `QuotaExceededError` 等真實原因。現在改在 `tx.onerror` 記錄 `event.target.error` 並等 `tx.onabort` 完成回滾後才拒絕，`fakeIndexedDB()` 也改為照真實事件順序與交易暫存回滾驗證。
 
 ### Changed
