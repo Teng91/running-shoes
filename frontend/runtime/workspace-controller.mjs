@@ -154,19 +154,24 @@ function queuedRecord(recordKey, operationId, payload, old, clock) {
     status: 'pending', lease: null, leaseUntil: 0, created: clock(), attempts: 0, message: '' };
 }
 
+// Refusals enforced by workspace state (such as an active sync lease), distinct from storage I/O failures.
+function workspaceRefusal(message) {
+  return Object.assign(Error(message), { code: 'workspace_refusal' });
+}
+
 // A blocked run re-paired with a shoe becomes a new pending operation.
 function repairedRecord(current, newRecordKey, newId, shoeId, clock) {
-  if (!current || current.status !== 'blocked' || current.leaseUntil > clock()) throw Error('請先確認這筆紀錄的同步結果');
+  if (!current || current.status !== 'blocked' || current.leaseUntil > clock()) throw workspaceRefusal('請先確認這筆紀錄的同步結果');
   return { ...current, key: newRecordKey, operation: { ...current.operation, operation_id: newId,
     payload: { ...current.operation.payload, shoe_id: shoeId } }, status: 'pending', message: '', lease: null, leaseUntil: 0 };
 }
 
 // A run being synced right now cannot be removed or cleared.
 function removedRecord(current, clock) {
-  if (current?.leaseUntil > clock()) throw Error('紀錄正在同步，請稍後再試');
+  if (current?.leaseUntil > clock()) throw workspaceRefusal('紀錄正在同步，請稍後再試');
   return null;
 }
 
 function refuseLeasedQueue(rows, clock) {
-  if (rows.some(row => row.key[1] === 'queue' && row.leaseUntil > clock())) throw Error('紀錄正在同步，請完成後再清除');
+  if (rows.some(row => row.key[1] === 'queue' && row.leaseUntil > clock())) throw workspaceRefusal('紀錄正在同步，請完成後再清除');
 }
