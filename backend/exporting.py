@@ -1,14 +1,24 @@
 """Spreadsheet-safe row generation for shoe exports."""
 
+import re
 from datetime import tzinfo
 
 from backend import clock, models
 from backend.shoe_metrics import shoe_metrics
 
+# Characters XML 1.0, and so an XLSX cell, cannot hold; text pasted from Word may carry them.
+_UNSTORABLE_CHARACTERS = re.compile("[\x00-\x08\x0b\x0c\x0e-\x1f\ufffe\uffff]")
+
 
 def spreadsheet_safe(value):
-    """Prevent user-controlled text becoming a CSV/XLSX formula."""
-    if isinstance(value, str) and value.lstrip().startswith(("=", "+", "-", "@")):
+    """Prevent user-controlled text becoming a CSV/XLSX formula or an unwritable cell.
+
+    Control characters go first (SPEC-172): one in front of ``=`` must not hide the formula.
+    """
+    if not isinstance(value, str):
+        return value
+    value = _UNSTORABLE_CHARACTERS.sub("", value)
+    if value.lstrip().startswith(("=", "+", "-", "@")):
         return "'" + value
     return value
 

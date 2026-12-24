@@ -180,3 +180,28 @@ test('run modal keeps its original version and does not close a newer modal afte
   await context.saveRun();
   assert.equal(elements['edit-run-error'].textContent, '409 conflict');
 });
+
+test('SPEC-172 a refused sign-in or sign-up field is named instead of [object Object]', async () => {
+  const { context, elements, state } = authOperationContext();
+  const limits = source.indexOf('const FIELD_LIMITS_ZH = {');
+  delete context.translateError;
+  vm.runInContext(`const ERROR_ZH = { 'Incorrect username or password': '帳號或密碼錯誤' };
+    ${source.slice(limits, source.indexOf('\n};', limits) + 3)}\n${extract('refusedFieldsText')}\n${extract('translateError')}`, context);
+  const refuse = (...fields) => async () => ({ ok: false, status: 422, json: async () => ({
+    detail: fields.map(field => ({ loc: ['body', field], msg: 'String should have at most 50 characters', type: 'string_too_long' })) }) });
+  elements['login-username'].value = 'b'.repeat(51); elements['login-password'].value = 'pass1234';
+  context.fetch = refuse('username');
+  await context.handleLogin();
+  assert.equal(state.writes.at(-1), '帳號最多 50 個字元');
+  context.fetch = refuse('username', 'password');
+  elements['login-password'].value = '密'.repeat(30);
+  await context.handleLogin();
+  assert.equal(state.writes.at(-1), '帳號最多 50 個字元；密碼最多 72 個位元組（約 24 個中文字）');
+  elements['reg-username'].value = 'Friend';
+  elements['reg-password'].value = elements['reg-password2'].value = '密'.repeat(30);
+  context.fetch = refuse('unknown_field');
+  await context.handleRegister();
+  assert.equal(state.writes.at(-1), '輸入資料格式不正確', 'an unlisted field still reads as Chinese');
+  assert.equal(context.translateError('Incorrect username or password'), '帳號或密碼錯誤');
+  assert.equal(context.translateError(undefined), undefined, 'the caller keeps its own fallback');
+});

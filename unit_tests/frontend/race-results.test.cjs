@@ -3,12 +3,6 @@ const { test, assert, vm, readText, htmlSource, extract } = require('./helpers.c
 
 const esc = value => String(value).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 
-// The plan view is a native module; the test VM cannot import, so it is installed directly.
-let racePlanModule;
-require('node:test').before(async () => {
-  racePlanModule = await import('../../frontend/runtime/race-plan-view.mjs');
-});
-
 const kept = {
   id: 5, version: 2, race_name: '示範半馬', race_date: '2026-03-29', distance_km: 21.0975, target_seconds: 7200,
   reference_distance_km: 10, reference_seconds: 3120, reference_temperature_c: null, plan_weeks: 4,
@@ -38,8 +32,6 @@ function resultsContext(results) {
     refreshPanels: resource => calls.refreshed.push(resource),
   });
   vm.runInContext(readText('frontend/app-race-results.js'), context);
-  context.installedModule = racePlanModule;
-  vm.runInContext('raceHistoryModule = installedModule;', context);
   return { context, nodes, calls };
 }
 

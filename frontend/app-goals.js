@@ -198,8 +198,6 @@ async function saveRunningGoal() {
     const values = appForms.getFormDraft('goal').acknowledge(serverValues, operation.form, appForms.readForm(Object.keys(serverValues)));
     for (const [id, value] of Object.entries(values)) setGoalField(id, value);
     if (typeof persistWorkspaceDrafts === 'function') persistWorkspaceDrafts();
-    resourceStore?.invalidate(['goal-progress']);
-    goalProgressRequestId += 1;
     const newerInput = Object.keys(values).some(id => values[id] !== serverValues[id]);
     status.textContent = newerInput ? '目標已儲存；新的變更尚未儲存。' : '目標已儲存。';
     if (!newerInput) {

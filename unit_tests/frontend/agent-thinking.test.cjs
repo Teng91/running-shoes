@@ -227,3 +227,23 @@ test('SPEC-086 a model that never thinks out loud still shows the waiting second
   assert.equal(view.bubble().innerHTML.startsWith('<p>你好！</p>'), true);
   assert.equal(view.timers.size, 0);
 });
+
+test('SPEC-172 the Enter that picks an input-method candidate never sends the question', () => {
+  let actions;
+  const sent = [];
+  const context = nodeVm.createContext({ console, registerFeatureReset() {}, registerBusyCheck() {}, onAuthView() {},
+    registerUiActions: value => { actions = value; }, document: { getElementById: () => null } });
+  nodeVm.runInContext(readText('frontend/app-agent.js'), context);
+  context.sendAgentMessage = () => sent.push('sent');
+  const press = event => {
+    let prevented = false;
+    actions.keydown['agent-compose'](null, { key: 'Enter', shiftKey: false, isComposing: false, keyCode: 13, preventDefault() { prevented = true; }, ...event });
+    return prevented;
+  };
+  assert.equal(press({ isComposing: true, keyCode: 229 }), false, 'Chromium and Firefox are still composing');
+  assert.equal(press({ keyCode: 229 }), false, 'WebKit ended the composition before this keydown');
+  assert.equal(press({ shiftKey: true }), false, 'Shift+Enter still breaks the line');
+  assert.deepEqual(sent, []);
+  assert.equal(press({}), true);
+  assert.deepEqual(sent, ['sent'], 'a plain Enter sends once');
+});

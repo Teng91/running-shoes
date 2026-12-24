@@ -56,8 +56,8 @@ Python 3.13 · FastAPI · SQLAlchemy · SQLite · 原生 JavaScript（不需要�
 | 項目 | 數量 |
 | --- | --- |
 | 正式版本 | 2026-06 開始，目前 v5.7；每個版本都有 tag 與 GitHub Release |
-| 自動化測試 | Python 1090 項、前端 Node 回歸 334 項、26 組版面設定（WebKit／Chromium × 亮色 10 種、暗色 3 種尺寸）、真實 CRUD E2E 與 PWA 升級／離線測試 |
-| 功能規格 | 170 份 SPEC，每份含 Goals、帳號隔離、migration／rollback 與 AC 追蹤 |
+| 自動化測試 | Python 1109 項、前端 Node 回歸 342 項、26 組版面設定（WebKit／Chromium × 亮色 10 種、暗色 3 種尺寸）、真實 CRUD E2E 與 PWA 升級／離線測試 |
+| 功能規格 | 171 份 SPEC，每份含 Goals、帳號隔離、migration／rollback 與 AC 追蹤 |
 | API | 76 個端點，與 `unit_tests/api_contract.json` 及下方 API 表自動比對 |
 | 資料庫 | SQLite schema 16，每一版都有守衛的回滾腳本 |
 | 部署 | Fly.io 1 台 256MB 機器＋加密 volume，閒置自動休眠 |
@@ -200,8 +200,8 @@ flowchart LR
 
 ## 品質：測試與規格
 
-- **Python 1090 項**：API、交易與並行、migration 與回滾、備份往返、帳號隔離、Agent 規劃與工具（外部 LLM 與搜尋一律 mock），一律使用暫存或記憶體資料庫，不碰正式 `shoes.db`。
-- **前端 Node 回歸 334 項**：以 `vm` 載入實際前端程式，驗證狀態、競態、草稿、串流與圖表資料。
+- **Python 1109 項**：API、交易與並行、migration 與回滾、備份往返、帳號隔離、Agent 規劃與工具（外部 LLM 與搜尋一律 mock），一律使用暫存或記憶體資料庫，不碰正式 `shoes.db`。
+- **前端 Node 回歸 342 項**：以 `vm` 載入實際前端程式，驗證狀態、競態、草稿、串流與圖表資料。
 - **瀏覽器**：Playwright 在 WebKit 與 Chromium 跑 26 組版面設定（含幾何對齊與無溢出）、真實 FastAPI＋暫存 SQLite 的 CRUD E2E、Service Worker 升級與離線；失敗時保存截圖與 trace。
 - **修 bug 先寫重現測試**：例如 v4.17.0 的 CI 抓到新圖表檔案重複宣告全域常數，修正時同時加上掃描所有 script 的測試。
 - **文件也被測**：`docs-check` 比對 README 的測試數、工具數、API 表、目錄樹與規格的 AC 追蹤，數字對不上 CI 就失敗。
@@ -279,6 +279,7 @@ merge 到 main ─▶ 精確 tree SHA 已在 PR 全綠時跳過重複測試 → 
 | 2026-12-23 | v5.7.11 | 訓練分析頁載入中切走分頁或載入失敗後，回來會重畫而不再空白；選好的分析年份不再自己跳回；Strava 匯入預覽遮蔽已刪除鞋款名稱，各畫面統一顯示「鞋款已刪除」 |
 | 2026-12-23 | v5.7.12 | Strava 匯入從上次最後一筆跑步開始，並提示日期區間外還有幾筆沒匯入；連續天數跨年不歸零；載入失敗的卡片回到分頁會重試；過期分頁不再改到新的目標賽事或別場比賽（SPEC-170） |
 | 2026-12-23 | v5.7.13 | 跨午夜自動更新未修改的新增跑步預設日期；換鞋、草稿恢復與點月曆同步更新表單提示；刪除帳號不再回寫草稿；換帳號清比賽目標狀態、比賽紀錄展開課表隨資料重讀、未改值的行內編輯不送 PUT、Strava 預覽清前檔健行提示，並對齊 v2 以後錯誤訊息（SPEC-171） |
+| 2026-12-24 | v5.7.14 | 聊天室用輸入法選字不再誤送；比賽目標表單不再蓋掉另一台裝置的修改；含控制字元的鞋款可以匯出 XLSX；登入錯誤以中文說明欄位；刪除帳號一定清除本機資料；超出範圍的整數回 422（SPEC-172） |
 
 ---
 
@@ -1012,7 +1013,7 @@ Playwright／Chromium／WebKit 齊全、且共用總預算（570 秒，低於 60
 避免每次停止都重跑。Hook 不會呼叫其他模型、外部 API，或傳送提示、diff、原始碼與測試輸出。
 GitHub Actions 會在 pull request 執行 `verify`，並以單一 `frontend-browser` job 依序執行完整版面矩陣、真實 CRUD E2E、PWA 升級／離線與 diagnostics 往返測試（各瀏覽器套件各自保留重跑與診斷；純後端改動只跑 E2E，純文件／Python 測試跳過）；push 到 main 時再依序快照、部署、檢查並發版（見「日常開發流程、自動部署與發版」）；Dependabot 每月以單一 PR 合併 GitHub Actions 更新；Python 只接收安全性更新 PR，例行升級依下方 `uv pip compile --universal` 步驟手動重編鎖定檔（Dependabot 產生的鎖定檔會遺失 Windows 條件）。
 
-本次驗證基線為 Python **1090 passed**、前端回歸測試 **334 passed**；測試數量會隨功能與修正持續增加，實際結果以 `python3 scripts/task.py verify` 與 CI 當次輸出為準。
+本次驗證基線為 Python **1109 passed**、前端回歸測試 **342 passed**；測試數量會隨功能與修正持續增加，實際結果以 `python3 scripts/task.py verify` 與 CI 當次輸出為準。
 版面檢查涵蓋 WebKit／Chromium、亮色模式的 10 組直橫向尺寸與暗色模式的 3 組（320、768、1440 寬；暗色只換顏色、不改版面），共 26 組設定，檢查四個功能分頁與月報、三個認證表單、圖表、全部彈窗、行內編輯、停用／錯誤及空資料狀態。
 
 主要表單、工具列與彈窗操作統一為 44px 控制項；桌面表格內的緊湊操作為 36px，手機至少 44px。

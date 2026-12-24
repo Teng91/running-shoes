@@ -53,7 +53,7 @@ def mutate(
 
 @router.get("/history")
 def get_history(
-    before: Annotated[int | None, Query(gt=0)] = None,
+    before: Annotated[schemas.SqliteInteger | None, Query(gt=0)] = None,
     limit: Annotated[int, Query(ge=1, le=100)] = 50,
     user: models.User = Depends(get_current_user), db: Session = Depends(get_db),
 ):

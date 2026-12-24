@@ -17,6 +17,7 @@ from fastapi.testclient import TestClient
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from backend import llm, models, rate_limits, schemas
+from backend.backup_contract import AccountBackup
 from backend.credentials import get_password_hash
 from backend.dependencies import get_db
 from backend.main import app
@@ -138,6 +139,23 @@ def test_exports_preserve_decimal_prices(client, db, user_with_token):
     headers = [cell.value for cell in sheet[1]]
     assert sheet.cell(2, headers.index("買價") + 1).value == 123.46
     assert sheet.cell(2, headers.index("原價") + 1).value == 200.99
+
+
+def test_exports_drop_characters_a_spreadsheet_cannot_hold(client, db, user_with_token):
+    """SPEC-172: a vertical tab pasted from Word used to fail the whole XLSX export with a 500."""
+    user, token = user_with_token
+    db.add(Shoe(user_id=user.id, brand="No\x0bva", model="\x01=1+1", nickname="日常\uffff鞋", date="2026-02-03"))
+    db.commit()
+
+    xlsx_response = client.get("/api/export?format=xlsx", headers=_auth(token))
+    assert xlsx_response.status_code == 200
+    sheet = openpyxl.load_workbook(io.BytesIO(xlsx_response.content))["跑鞋資料"]
+    xlsx_row = {header.value: cell.value for header, cell in zip(sheet[1], sheet[2], strict=True)}
+    csv_response = client.get("/api/export?format=csv", headers=_auth(token))
+    csv_row = next(csv.DictReader(io.StringIO(csv_response.content.decode("utf-8-sig"))))
+    for row in (xlsx_row, csv_row):
+        assert (row["品牌"], row["暱稱"]) == ("Nova", "日常鞋")
+        assert row["鞋款"] == "'=1+1", "a hidden control character must not let a formula through"
 
 
 def test_export_csv_retired_omits_status_column(client, db, user_with_token):
@@ -807,7 +825,7 @@ def test_static_asset_and_non404_http_errors(client):
 
     service_worker = client.get("/service-worker.js")
     assert service_worker.status_code == 200
-    assert "running-shoes-shell-v178" in service_worker.text
+    assert "running-shoes-shell-v179" in service_worker.text
 
     agent_script = client.get("/app-agent.js")
     assert agent_script.status_code == 200
@@ -980,3 +998,70 @@ def test_default_auth_budget_keeps_bcrypt_under_a_minute_of_cpu():
     config = Settings.from_env({})
     assert config.auth_rate_limit_per_minute == 20
     assert config.auth_global_rate_limit_per_minute * 0.3 < 60
+
+
+TOO_LARGE = 2**63
+
+
+@pytest.mark.parametrize(("method", "path", "body"), [
+    ("PUT", f"/api/runs/{TOO_LARGE}", {"km": 5}),
+    ("DELETE", f"/api/runs/{TOO_LARGE}", None),
+    ("DELETE", f"/api/runs/1?expected_version={TOO_LARGE}", None),
+    ("GET", f"/api/runs?limit=5&offset={TOO_LARGE}", None),
+    ("POST", "/api/runs", {"date": "2026-01-02", "km": 5, "shoe_id": TOO_LARGE}),
+    ("PUT", f"/api/shoes/{TOO_LARGE}", {"nickname": "x"}),
+    ("DELETE", f"/api/shoes/{TOO_LARGE}", None),
+    ("GET", f"/api/shoes/{TOO_LARGE}/analytics", None),
+    ("DELETE", f"/api/monthly-mileage/{TOO_LARGE}", None),
+    ("GET", f"/api/race-results/{TOO_LARGE}/plan", None),
+    ("DELETE", f"/api/race-goal?expected_version={TOO_LARGE}", None),
+    ("GET", f"/api/reports/{TOO_LARGE}/1", None),
+    ("GET", f"/api/history?before={TOO_LARGE}", None),
+    ("POST", "/api/operations", {"operation_id": "synthetic-operation", "kind": "run.delete",
+                                 "entity_id": TOO_LARGE, "expected_version": 0}),
+])
+def test_numbers_beyond_sqlite_integers_are_refused(client, user_with_token, method, path, body):
+    """SPEC-172: SQLite cannot bind them, which used to answer 500."""
+    _, token = user_with_token
+    response = client.request(method, path, json=body, headers=_auth(token))
+    assert response.status_code == 422, response.text
+    assert response.json()["error"]["code"] == "validation"
+
+
+def test_an_unknown_id_within_range_is_still_not_found(client, user_with_token):
+    _, token = user_with_token
+    for path in (f"/api/shoes/{TOO_LARGE - 1}/analytics", "/api/shoes/0/analytics", "/api/reports/2/5"):
+        assert client.get(path, headers=_auth(token)).status_code == 404, path
+
+
+def _unbounded_integers(node, components, path=()):
+    """Every integer in a request schema without an upper bound, by its place in the schema."""
+    if isinstance(node, list):
+        return [found for item in node for found in _unbounded_integers(item, components, path)]
+    if not isinstance(node, dict):
+        return []
+    if "$ref" in node:
+        name = node["$ref"].rsplit("/", 1)[-1]
+        return [] if name in path else _unbounded_integers(components[name], components, (*path, name))
+    if node.get("type") == "integer":
+        bounded = {"maximum", "exclusiveMaximum", "const", "enum"} & node.keys()
+        return [] if bounded else ["/".join(path)]
+    nested = [_unbounded_integers(value, components, (*path, key)) for key, value in node.get("properties", {}).items()]
+    nested += [_unbounded_integers(node[key], components, path) for key in ("anyOf", "allOf", "oneOf", "items") if key in node]
+    return [found for group in nested for found in group]
+
+
+def test_every_integer_a_client_sends_has_an_upper_bound():
+    """SPEC-172: a new route or field uses schemas.SqliteInteger, or its own tighter limit."""
+    contract = app.openapi()
+    components = contract["components"]["schemas"]
+    unbounded = []
+    for path, operations in contract["paths"].items():
+        for method, operation in operations.items():
+            inputs = [(item["name"], item["schema"]) for item in operation.get("parameters", [])]
+            inputs += [("body", content["schema"]) for content in operation.get("requestBody", {}).get("content", {}).values()]
+            for name, schema in inputs:
+                unbounded += [f"{method} {path} {found}" for found in _unbounded_integers(schema, components, (name,))]
+    assert unbounded == []
+    archive = AccountBackup.model_json_schema()
+    assert _unbounded_integers(archive, archive["$defs"], ("AccountBackup",)) == []

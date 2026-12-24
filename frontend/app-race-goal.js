@@ -9,10 +9,14 @@ const RACE_PLAN_MAX_WEEKS = 24;
 // SPEC-134: a save or delete in flight; owned here, where it is written.
 let raceGoalSaving = false;
 let raceGoal = null;
+// SPEC-172: the version of the goal whose values the form holds. A background read moves raceGoal
+// on while the form stays open; saving or deleting must still name the goal the user saw.
+let raceFormVersion = 0;
 // The next account must never see, or save, this account's race in an open form.
 registerFeatureReset('race-goal-form', () => {
   raceGoalSaving = false;
   raceGoal = null;
+  raceFormVersion = 0;
   setRaceSettingsOpen(false);
   for (const [id, value] of Object.entries(raceFormValues(null))) document.getElementById(id).value = value;
   document.getElementById('race-goal-summary').textContent = '';
@@ -69,6 +73,7 @@ function prepareRaceForm() {
     distance.insertAdjacentHTML('beforeend', `<option value="${esc(values['race-distance'])}">${esc(raceFormat.raceDistanceName(values['race-distance']))}</option>`);
   }
   for (const [id, value] of Object.entries(values)) document.getElementById(id).value = value;
+  raceFormVersion = raceGoal ? Number(raceGoal.version) : 0;
   updateRacePlanHint();
   document.getElementById('delete-race-btn').hidden = !raceGoal;
   document.getElementById('race-edit-toggle').textContent = raceGoal ? '調整比賽' : '設定比賽';
@@ -115,12 +120,24 @@ function readRaceForm() {
   if (referenceDistance !== null && !(referenceDistance >= 1)) return { error: '參考成績距離至少 1 km。' };
   if (temperature !== null && (!Number.isFinite(temperature) || referenceTime === null)) return { error: '氣溫要搭配參考成績填寫。' };
   return { payload: {
-    expected_version: raceGoal ? Number(raceGoal.version) : 0,
+    expected_version: raceFormVersion,
     race_name: value('race-name'), race_date: value('race-date'),
     distance_km: Number(value('race-distance')), target_seconds: target,
     reference_distance_km: referenceDistance, reference_seconds: referenceTime, reference_temperature_c: temperature,
     plan_weeks: planWeeks,
   } };
+}
+
+function reloadRaceViews() {
+  invalidateDataResources(['race-readiness', 'pace-analysis', 'race-results']);
+  appShell.refreshPanels('race');
+}
+
+// SPEC-172: a 409 means the form is out of date. The newest goal is read behind it, so cancelling
+// and reopening shows that goal; until then the form keeps what the user typed.
+function showRaceGoalFailure(failure, fallback) {
+  document.getElementById('race-settings-status').textContent = failure.message || fallback;
+  if (failure.status === 409) reloadRaceViews();
 }
 
 async function saveRaceGoal() {
@@ -134,14 +151,13 @@ async function saveRaceGoal() {
   try {
     raceGoal = await appApi.apiPut('/race-goal', payload);
     if (!isCurrentAuthSession(session)) return;
-    invalidateDataResources(['race-readiness', 'pace-analysis', 'race-results']);
     status.textContent = '比賽目標已儲存。';
     setRaceSettingsOpen(false);
     prepareRaceForm();
-    appShell.refreshPanels('race');
+    reloadRaceViews();
   } catch (failure) {
     if (failure.name === 'AbortError' || !isCurrentAuthSession(session)) return;
-    status.textContent = failure.message || '比賽目標儲存失敗。';
+    showRaceGoalFailure(failure, '比賽目標儲存失敗。');
   } finally {
     raceGoalSaving = false;
     document.getElementById('save-race-btn').disabled = false;
@@ -149,22 +165,21 @@ async function saveRaceGoal() {
 }
 
 async function deleteRaceGoal() {
-  if (!raceGoal || raceGoalSaving || !confirm('刪除這個比賽目標？跑步紀錄不會受影響。')) return;
+  if (!raceFormVersion || raceGoalSaving || !confirm('刪除這個比賽目標？跑步紀錄不會受影響。')) return;
   const status = document.getElementById('race-settings-status');
   const session = captureAuthSession();
   raceGoalSaving = true;
   try {
-    await appApi.apiDelete(`/race-goal?expected_version=${Number(raceGoal.version)}`);
+    await appApi.apiDelete(`/race-goal?expected_version=${raceFormVersion}`);
     if (!isCurrentAuthSession(session)) return;
     raceGoal = null;
-    invalidateDataResources(['race-readiness', 'pace-analysis', 'race-results']);
     status.textContent = '比賽目標已刪除。';
     setRaceSettingsOpen(false);
     prepareRaceForm();
-    appShell.refreshPanels('race');
+    reloadRaceViews();
   } catch (failure) {
     if (failure.name === 'AbortError' || !isCurrentAuthSession(session)) return;
-    status.textContent = failure.message || '比賽目標刪除失敗。';
+    showRaceGoalFailure(failure, '比賽目標刪除失敗。');
   } finally {
     raceGoalSaving = false;
   }

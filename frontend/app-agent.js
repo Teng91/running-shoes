@@ -464,7 +464,9 @@ registerUiActions({
   },
   keydown: {
     'agent-compose': (_element, event) => {
-      if (event.key !== 'Enter' || event.shiftKey) return;
+      // SPEC-172: the Enter that picks an input-method candidate never sends. WebKit ends the
+      // composition before this keydown, so there only the legacy key code 229 tells.
+      if (event.key !== 'Enter' || event.shiftKey || event.isComposing || event.keyCode === 229) return;
       event.preventDefault();
       sendAgentMessage();
     },

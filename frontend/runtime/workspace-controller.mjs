@@ -17,6 +17,7 @@ export function createWorkspaceController({ storage, session, clock, newKey, sen
   // rescan() reports (and clears) a flush() that arrived while a pass ran.
   const rescan = () => { const again = flushRequested; flushRequested = false; return again; };
   const flush = async () => valid(owner) ? drainQueue(deps, owner, valid, notify, rescan) : { synced: 0 };
+  const detach = () => { owner = null; generation++; flushing = null; flushRequested = false; };
   return Object.freeze({
     get account() { return valid(owner) ? owner.account : null; },
     async attach(account, isLegacy = null) {
@@ -26,7 +27,7 @@ export function createWorkspaceController({ storage, session, clock, newKey, sen
       const records = await storage.list(account);
       return valid(ticket) ? records : [];
     },
-    detach() { owner = null; generation++; flushing = null; flushRequested = false; },
+    detach,
     read,
     async save(kind, id, value) {
       const ticket = owner;
@@ -67,6 +68,14 @@ export function createWorkspaceController({ storage, session, clock, newKey, sen
       if (!valid(ticket)) return;
       await storage.clear(ticket.account, rows => refuseLeasedQueue(rows, clock));
       notify(ticket);
+    },
+    // SPEC-172: the account is gone, so a run being synced holds nothing back. Detaching first
+    // means nothing is written after the wipe; a send in flight finds no record to update.
+    async forget() {
+      const ticket = owner;
+      if (!valid(ticket)) return;
+      detach();
+      await storage.clear(ticket.account);
     },
   });
 }
@@ -154,19 +163,24 @@ function queuedRecord(recordKey, operationId, payload, old, clock) {
     status: 'pending', lease: null, leaseUntil: 0, created: clock(), attempts: 0, message: '' };
 }
 
+// A refusal that passes when the sync ends; the bridge tells it apart from a storage failure.
+function busyError(message) {
+  return Object.assign(Error(message), { name: 'WorkspaceBusyError' });
+}
+
 // A blocked run re-paired with a shoe becomes a new pending operation.
 function repairedRecord(current, newRecordKey, newId, shoeId, clock) {
-  if (!current || current.status !== 'blocked' || current.leaseUntil > clock()) throw Error('請先確認這筆紀錄的同步結果');
+  if (!current || current.status !== 'blocked' || current.leaseUntil > clock()) throw busyError('請先確認這筆紀錄的同步結果');
   return { ...current, key: newRecordKey, operation: { ...current.operation, operation_id: newId,
     payload: { ...current.operation.payload, shoe_id: shoeId } }, status: 'pending', message: '', lease: null, leaseUntil: 0 };
 }
 
 // A run being synced right now cannot be removed or cleared.
 function removedRecord(current, clock) {
-  if (current?.leaseUntil > clock()) throw Error('紀錄正在同步，請稍後再試');
+  if (current?.leaseUntil > clock()) throw busyError('紀錄正在同步，請稍後再試');
   return null;
 }
 
 function refuseLeasedQueue(rows, clock) {
-  if (rows.some(row => row.key[1] === 'queue' && row.leaseUntil > clock())) throw Error('紀錄正在同步，請完成後再清除');
+  if (rows.some(row => row.key[1] === 'queue' && row.leaseUntil > clock())) throw busyError('紀錄正在同步，請完成後再清除');
 }

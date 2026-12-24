@@ -232,7 +232,7 @@ def _normalize_mapping(db: Session, user_id: int, mapping: dict[str, Any]) -> di
             continue
         try:
             shoe_id_int = int(shoe_id)
-        except (TypeError, ValueError) as exc:
+        except (TypeError, ValueError, OverflowError) as exc:
             raise InvalidShoeMappingError("format") from exc
         if shoe_id_int not in shoe_ids:
             raise InvalidShoeMappingError("ownership")

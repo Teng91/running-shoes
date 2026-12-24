@@ -178,6 +178,28 @@ function racePlanFormat() {
   return { esc, paceClock, zoneColor, zoneRangeText, raceShortDate, raceDistanceName };
 }
 
+// SPEC-132: like every native module the layout is imported while the page loads, so it comes from
+// this page's shell; a deployment that activates later cannot hand an old page a newer module.
+let racePlanModuleLoading = loadRacePlanModule();
+
+function loadRacePlanModule() {
+  try {
+    const version = document.querySelector('meta[name="app-asset-version"]')?.content || '';
+    return import('./runtime/race-plan-view.mjs?v=' + encodeURIComponent(version)).catch(() => null);
+  } catch {
+    return Promise.resolve(null);
+  }
+}
+
+// SPEC-172: the one way to lay out a plan, for the goal's and a finished race's alike. A failed
+// first load (e.g. offline before the shell was cached) is tried again.
+async function racePlanView(plan) {
+  if (!await racePlanModuleLoading) racePlanModuleLoading = loadRacePlanModule();
+  const layout = await racePlanModuleLoading;
+  if (!layout) throw new Error('課表模組載入失敗');
+  return layout.racePlanView(plan, racePlanFormat());
+}
+
 // ====== Goals ======
 // The month line of the running goal, shared by the home summary and the goal panel.
 function dashboardGoalSummary(goal) {
@@ -218,5 +240,5 @@ const shoeFormat = Object.freeze({
   calc, fmtDate, forecastSourceText, floorShoeKm, formatShoeMileage, progressColor, shoeColor, shoeName, shoeCategories, shoeLabel,
   LIFECYCLE_MONITOR_PERCENT, LIFECYCLE_REPLACE_SOON_PERCENT, DELETED_SHOE_NAME,
 });
-const raceFormat = Object.freeze({ raceClock, raceShortDate, raceDistanceName, paceClock, zoneColor, zoneRangeText, racePlanFormat });
+const raceFormat = Object.freeze({ raceClock, raceShortDate, raceDistanceName, paceClock, zoneColor, zoneRangeText, racePlanView });
 const goalFormat = Object.freeze({ dashboardGoalSummary });

@@ -1111,3 +1111,47 @@ test('SPEC-171 deleting an account clears and detaches the local workspace so si
   context.persistWorkspaceDrafts();
   assert.equal(records.size, 0, 'sign-out after account deletion never writes drafts back');
 });
+
+test('SPEC-172 deleting the account wipes a run being synced and nothing comes back', async () => {
+  const gate = deferred(); let sends = 0;
+  const fixture = await setup(undefined, async () => { sends++; await gate.promise; });
+  const controller = fixture.create(), other = fixture.create();
+  await controller.attach('A');
+  await controller.save('drafts', 'forms', { forms: { run: { 'run-km': '5' } }, editors: {} });
+  await controller.enqueue({ date: '2026-12-24', km: 5, shoe_id: 1 }, 'deleted-account-run-01');
+  const syncing = controller.flush(); await new Promise(resolve => setImmediate(resolve));
+  assert.equal(sends, 1);
+  await assert.rejects(controller.clear(), error => error.name === 'WorkspaceBusyError');
+  const wiping = controller.forget();
+  assert.equal(controller.account, null, 'it detaches before the wipe, so no late save follows it');
+  await controller.save('drafts', 'forms', { forms: {}, editors: {} });
+  await wiping;
+  assert.equal(fixture.storage.rows.size, 0);
+  gate.resolve(); await syncing;
+  assert.equal(fixture.storage.rows.size, 0, 'the send in flight does not restore its record');
+  await other.attach('B'); await other.save('resource', 'shoes', []);
+  await controller.forget();
+  assert.equal(fixture.storage.rows.size, 1, 'a detached workspace wipes nothing');
+});
+
+test('SPEC-172 a refusal while syncing passes, while a storage failure stays until a clear succeeds', async () => {
+  const { context, elements, controller } = workspaceSyncContext();
+  let failure = Object.assign(Error('紀錄正在同步，請完成後再清除'), { name: 'WorkspaceBusyError' }), hints = 0;
+  controller.clear = async () => { if (failure) throw failure; };
+  context.confirm = () => true;
+  context.registerWorkspaceRuns({ shoes: () => [], formRestored: () => { hints++; } });
+  await context.clearLocalWorkspace(); await context.renderWorkspaceQueue();
+  assert.equal(elements['workspace-sync-status'].textContent, '紀錄正在同步，請完成後再清除');
+  assert.doesNotMatch(elements['workspace-status'].textContent, /本機儲存失敗/, 'nothing is wrong with the storage');
+  assert.equal(hints, 0, 'a refused clear leaves the form alone');
+
+  failure = Error('quota');
+  await context.clearLocalWorkspace(); await context.renderWorkspaceQueue();
+  assert.match(elements['workspace-status'].textContent, /^本機儲存失敗，請保留目前輸入內容：quota/);
+
+  failure = null; elements['run-km'].value = '5'; elements['run-duration'].value = '25:00';
+  await context.clearLocalWorkspace(); await context.renderWorkspaceQueue();
+  assert.doesNotMatch(elements['workspace-status'].textContent, /本機儲存失敗/);
+  assert.equal(elements['run-km'].value + elements['run-duration'].value, '');
+  assert.equal(hints, 1, 'the pace preview follows the emptied fields');
+});

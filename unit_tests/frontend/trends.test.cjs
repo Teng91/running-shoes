@@ -371,3 +371,14 @@ test('SPEC-170 the current streak shows through 31 December and never for anothe
   assert.match(show('2026-12-30', 0), /目前連續 <strong>0<\/strong> 天/);
   assert.doesNotMatch(show('2026-12-31', null), /目前連續/, 'a past year has no current streak');
 });
+
+test('SPEC-172 the long-run note says "this week" only for the window in progress', async () => {
+  const past = { ...analysis, year: 2025, end_date: '2025-12-31' };
+  const nodes = elements(); nodes['year-select'].value = '2025';
+  const context = trendsContext(nodes, { apiGet: async () => past });
+  vm.runInContext(`let trendsRequestId = 0;\n${weekdayLabels}\n${trendRenderers.map(extract).join('\n')}`, context);
+  await context.renderTrends();
+  assert.match(nodes['long-run-note'].textContent, /；最後 2 個完整週平均最長一次 14\.5 km。$/, 'a finished year has no running week');
+  const finished = [{ week_start: '2026-01-05', longest_km: 10, partial: false }];
+  assert.match(context.longRunText(finished, '近 16 週', true), /；最後 1 個完整週平均最長一次 10\.0 km。$/, 'on Sunday the week counts');
+});

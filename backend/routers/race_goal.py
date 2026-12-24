@@ -36,7 +36,7 @@ def save_race_goal(
 
 @router.delete("")
 def delete_race_goal(
-    expected_version: Annotated[int | None, Query(ge=0)] = None,
+    expected_version: Annotated[schemas.SqliteInteger | None, Query(ge=0)] = None,
     current_user: models.User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):

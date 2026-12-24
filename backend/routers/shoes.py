@@ -72,7 +72,7 @@ def create_shoe(
 
 @router.put("/api/shoes/{shoe_id}", response_model=schemas.ShoeOut)
 def update_shoe(
-    shoe_id: int,
+    shoe_id: schemas.SqliteInteger,
     payload: schemas.ShoeUpdate,
     current_user: models.User = Depends(get_current_user),
     config: Settings = Depends(get_settings),
@@ -90,8 +90,8 @@ def update_shoe(
 
 @router.delete("/api/shoes/{shoe_id}")
 def delete_shoe(
-    shoe_id: int,
-    expected_version: Annotated[int | None, Query(ge=0)] = None,
+    shoe_id: schemas.SqliteInteger,
+    expected_version: Annotated[schemas.SqliteInteger | None, Query(ge=0)] = None,
     current_user: models.User = Depends(get_current_user),
     config: Settings = Depends(get_settings),
     db: Session = Depends(get_db),

@@ -201,7 +201,16 @@ const ERROR_ZH = {
   // SPEC-085: admin rights follow the name, so an admin account stays until it leaves ADMIN_USERNAMES.
   'Admin accounts cannot be deleted': '管理員帳號不能刪除；要刪除請先把這個帳號從 ADMIN_USERNAMES 移除',
 };
-function translateError(detail) { return ERROR_ZH[detail] || detail; }
+// SPEC-172: a 422 answers with a list of refused fields; name the limit each one broke.
+const FIELD_LIMITS_ZH = {
+  username: '帳號最多 50 個字元',
+  password: '密碼最多 72 個位元組（約 24 個中文字）', old_password: '密碼最多 72 個位元組（約 24 個中文字）',
+  new_password: '密碼最多 72 個位元組（約 24 個中文字）',
+};
+function refusedFieldsText(fields) {
+  return [...new Set(fields.map(item => FIELD_LIMITS_ZH[item.loc?.at(-1)] || '輸入資料格式不正確'))].join('；');
+}
+function translateError(detail) { return Array.isArray(detail) ? refusedFieldsText(detail) : ERROR_ZH[detail] || detail; }
 
 async function handleLogin() {
   if (authOperation) return;

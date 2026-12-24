@@ -7,7 +7,7 @@ async function initializeRunFeature() {
   runController = createRunController({
     transport: { post: submitWorkspaceRun, put: appApi.apiPut, delete: appApi.apiDelete },
     session: { capture: captureAuthSession, current: isCurrentAuthSession },
-    newKey: () => globalThis.crypto?.randomUUID?.() || `${Date.now()}-${Math.random()}-${Math.random()}`,
+    newKey: appApi.newOperationKey,
   });
 }
 

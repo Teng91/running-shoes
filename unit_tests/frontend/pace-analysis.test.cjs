@@ -1,9 +1,9 @@
 // SPEC-064 / SPEC-065: race preparation and the pace trend only lay out backend values.
-const { test, assert, vm, readText, htmlSource, extract } = require('./helpers.cjs');
+const { test, assert, vm, readText, htmlSource, extract, installFormatNamespaces } = require('./helpers.cjs');
 
 const esc = value => String(value).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 
-// SPEC-127: the plan view is a native module; the test VM cannot import, so it is installed directly.
+// SPEC-127: the plan view is a native module, also tested on its own.
 let racePlanModule;
 require('node:test').before(async () => {
   racePlanModule = await import('../../frontend/runtime/race-plan-view.mjs');
@@ -43,8 +43,6 @@ function racePrepContext({ race, pace, bests = null, puts = [], deletes = [] }) 
   vm.runInContext(extract('reviewCard'), context);
   vm.runInContext(readText('frontend/app-pace-charts.js'), context);
   vm.runInContext(readText('frontend/app-race-goal.js'), context);
-  context.installedRacePlanModule = racePlanModule;
-  vm.runInContext('racePlanModule = installedRacePlanModule;', context);
   return { context, nodes, charts, reads };
 }
 
@@ -310,12 +308,20 @@ test('SPEC-127 the plan view module lays out a plan without the DOM and a stale 
 
 test('SPEC-132 the plan module is imported while the page loads and retried after a failed load', async () => {
   // Every other native module is imported at startup; the plan view must not wait for a later deployment.
-  assert.match(readText('frontend/app-pace-charts.js'), /^let racePlanModuleLoading = loadRacePlanModule\(\);$/m);
+  // SPEC-172: one loader serves the goal's plan and a finished race's plan.
+  assert.match(readText('frontend/app-format.js'), /^let racePlanModuleLoading = loadRacePlanModule\(\);$/m);
+  for (const file of ['frontend/app-pace-charts.js', 'frontend/app-race-results.js']) assert.doesNotMatch(readText(file), /import\(/, file);
   const { context, nodes } = racePrepContext({ race: { ...race, plan }, pace });
-  vm.runInContext('racePlanModule = null; racePlanModuleLoading = Promise.resolve(null); loadRacePlanModule = () => { racePlanModule = installedRacePlanModule; return Promise.resolve(racePlanModule); };', context);
+  let loads = 0;
+  context.importRacePlanLayout = () => (++loads === 1 ? Promise.reject(new TypeError('offline')) : Promise.resolve(racePlanModule));
+  installFormatNamespaces(context);
+  assert.equal(loads, 1, 'the module loads with the page, before a plan is drawn');
   await context.renderRacePlan({ ...race, plan }, vm.runInContext('racePrepRequestId', context));
   assert.equal(nodes['race-plan'].hidden, false, 'a failed first load is tried again');
-  vm.runInContext('racePlanModule = null; racePlanModuleLoading = Promise.resolve(null); loadRacePlanModule = () => Promise.resolve(null);', context);
+  await context.renderRacePlan({ ...race, plan }, vm.runInContext('racePrepRequestId', context));
+  assert.equal(loads, 2, 'a loaded module is kept');
+  context.importRacePlanLayout = () => Promise.reject(new TypeError('offline'));
+  installFormatNamespaces(context);
   await assert.rejects(context.renderRacePlan({ ...race, plan }, 0), /課表模組載入失敗/);
 });
 
@@ -474,6 +480,62 @@ test('SPEC-171 resetting the race goal form clears the saved status for the next
   reset();
   assert.equal(nodes['race-settings-status'].textContent, '');
   assert.equal(nodes['race-goal-summary'].textContent, '');
+});
+
+test('SPEC-172 an open race form saves and deletes the goal it shows, not a newer one read behind it', async () => {
+  const served = { ...race, goal: { ...goal } }, puts = [], deletes = [];
+  const { context, nodes } = racePrepContext({ race: served, pace, puts, deletes });
+  context.captureAuthSession = () => ({});
+  context.isCurrentAuthSession = () => true;
+  await context.renderPaceAnalysis();
+  context.toggleRaceSettings(true);
+  nodes['race-target'].value = '1:58:00';
+  // Another device moves the race while this form is open; a run change reads the goal again.
+  served.goal = { ...goal, version: 3, race_date: '2027-03-21' };
+  await context.renderPaceAnalysis();
+  assert.equal(nodes['race-date'].value, '2026-12-13', 'the form keeps what the user sees');
+  await context.saveRaceGoal();
+  assert.equal(puts[0].payload.expected_version, 2, 'the server can refuse the outdated form');
+
+  context.toggleRaceSettings(true);
+  served.goal = { ...goal, version: 8 };
+  await context.renderPaceAnalysis();
+  await context.deleteRaceGoal();
+  assert.deepEqual(deletes, ['/race-goal?expected_version=1'], 'the version the save answered with, not 8');
+
+  // Closing the form takes the newest goal, so the next edit starts from it.
+  await context.renderPaceAnalysis();
+  context.toggleRaceSettings(true);
+  await context.saveRaceGoal();
+  assert.equal(puts[1].payload.expected_version, 8);
+});
+
+test('SPEC-172 a refused race form reads the newest goal behind it and shows it when reopened', async () => {
+  const served = { ...race, goal: { ...goal } };
+  const { context, nodes } = racePrepContext({ race: served, pace });
+  context.captureAuthSession = () => ({});
+  context.isCurrentAuthSession = () => true;
+  await context.renderPaceAnalysis();
+  context.toggleRaceSettings(true);
+  nodes['race-target'].value = '1:58:00';
+  served.goal = { ...goal, version: 3, race_date: '2027-03-21' };
+  const invalidated = [];
+  context.invalidateDataResources = names => invalidated.push(...names);
+  context.refreshPanels = resource => { context.panelRefreshes.push(resource); return context.renderPaceAnalysis(); };
+  context.apiPut = async () => { throw Object.assign(new Error('比賽目標已被更新，請重新載入後再編輯'), { status: 409 }); };
+  await context.saveRaceGoal();
+  await new Promise(resolve => setImmediate(resolve));
+  assert.deepEqual([...invalidated], ['race-readiness', 'pace-analysis', 'race-results']);
+  assert.match(nodes['race-settings-status'].textContent, /已被更新/);
+  assert.equal(nodes['race-target'].value, '1:58:00', 'the refused form keeps what the user typed');
+  context.toggleRaceSettings(false);
+  context.toggleRaceSettings(true);
+  assert.equal(nodes['race-date'].value, '2027-03-21', 'reopening starts from the newest goal');
+
+  invalidated.length = 0;
+  context.apiPut = async () => { throw new Error('offline'); };
+  await context.saveRaceGoal();
+  assert.deepEqual([...invalidated], [], 'other failures read nothing again');
 });
 
 test('SPEC-064 classic scripts never redeclare a top-level name from another script', () => {

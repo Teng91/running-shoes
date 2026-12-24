@@ -57,8 +57,8 @@ def list_monthly_reports(
 
 @router.get("/{year}/{month}")
 def get_monthly_report(
-    year: int,
-    month: int,
+    year: schemas.SqliteInteger,
+    month: schemas.SqliteInteger,
     current_user: models.User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):

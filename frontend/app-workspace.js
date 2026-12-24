@@ -155,6 +155,12 @@ function workspaceDataArrived(resource, value) {
 
 function workspaceStorageError(error, session = null) {
   if (session && !isCurrentAuthSession(session)) return;
+  // SPEC-172: a run being synced refuses the change for a moment; the storage itself works, so
+  // the reason goes to the sync line, which the next sync replaces, and no error stays.
+  if (error.name === 'WorkspaceBusyError') {
+    document.getElementById('workspace-sync-status').textContent = error.message;
+    return;
+  }
   localWorkspace.error = '本機儲存失敗，請保留目前輸入內容：' + error.message;
   void renderWorkspaceQueue();
 }
@@ -162,13 +168,9 @@ function workspaceStorageError(error, session = null) {
 // SPEC-156: deleting the account drops this device's drafts and queue for it; the copy is the
 // workspace's, so the account settings ask for it instead of reaching into its controller.
 async function forgetLocalWorkspace() {
-  try {
-    await localWorkspace.controller?.clear();
-  } finally {
-    // Detach immediately so the sign-out after deleting the account cannot write its drafts back (SPEC-171).
-    localWorkspace.controller?.detach();
-    localWorkspace.editors = {};
-  }
+  localWorkspace.editors = {};
+  // It detaches before it wipes, so the sign-out that follows cannot write drafts back (SPEC-171).
+  await localWorkspace.controller?.forget();
 }
 
 function captureWorkspaceEditor() {
@@ -319,7 +321,8 @@ async function renderWorkspaceQueue() {
     return;
   }
   if (!captureAuthSession().token || !isCurrentAuthSession(session)) return;
-  // A read that works again ends a passing read failure; other errors wait for the next account.
+  // A read that works again ends a passing read failure; other errors wait for a successful
+  // clear or the next account.
   if (localWorkspace.readFailed) { localWorkspace.readFailed = false; localWorkspace.error = ''; }
   status.textContent = localWorkspace.error || (queue.length
     ? navigator.onLine ? `${queue.length} 筆跑步只存在這台裝置，尚未送到雲端` : `${queue.length} 筆跑步留在這台裝置，等待連線後送到雲端`
@@ -397,6 +400,7 @@ async function clearLocalWorkspace() {
   try {
     await localWorkspace.controller.clear();
     if (!owner.owns('clear', operation)) return;
+    localWorkspace.error = '';
     let newerInput = false;
     for (const [name, ids] of Object.entries(workspaceForms)) {
       if (!appForms.formSnapshotMatches(operation.form.forms[name], appForms.readForm(ids))) { newerInput = true; continue; }
@@ -404,6 +408,7 @@ async function clearLocalWorkspace() {
       else {
         document.getElementById('run-km').value = '';
         document.getElementById('run-duration').value = '';
+        workspaceRuns?.formRestored(); // the pace preview follows the emptied fields (SPEC-172)
       }
     }
     for (const [key, draft] of Object.entries(operation.form.editors)) {
