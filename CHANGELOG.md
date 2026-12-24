@@ -13,6 +13,7 @@
 - **刪除帳號一定清除本機資料**（SPEC-172）：有跑步正在同步也會清除草稿與待送紀錄；瀏覽器清除失敗時會提示。
 - **提示文字更新**（SPEC-172）：清除本機資料後配速預覽跟著清空；看過去年份的長跑說明不再寫「不含本週」。
 - **超出範圍的整數回 422**（SPEC-172）：大於 SQLite 整數上限的 ID、版本與位移不再造成 500。
+- **`app-local-store.js` 保留 IndexedDB request 層級錯誤並正確重試 `UnknownError`**（TENG-58、#246）：`runWorkspaceTransaction()` 原本在 `tx.onerror` 便以 `tx.error` 拒絕 Promise，但依 IndexedDB 規格此時 `tx.error` 仍為 `null`，導致所有 request 層級失敗都被蓋成一般的 `Error('無法存取本機資料')`，使 SPEC-120 的 `UnknownError` 重試失效且隱藏 `QuotaExceededError` 等真實原因。現在改在 `tx.onerror` 記錄 `event.target.error` 並等 `tx.onabort` 完成回滾後才拒絕，`fakeIndexedDB()` 也改為照真實事件順序與交易暫存回滾驗證。
 
 ### Changed
 - 課表版面模組只由 `raceFormat.racePlanView()` 載入，取代兩份相同的載入程式。

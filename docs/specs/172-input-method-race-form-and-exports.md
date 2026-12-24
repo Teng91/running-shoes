@@ -39,7 +39,7 @@
 - **比賽表單**（`frontend/app-race-goal.js`）：`raceFormVersion` 在 `prepareRaceForm()` 填入欄位時一起記下，儲存與刪除都送它；表單開著時欄位與版本都不動。收到 409 時在背景重讀目標，取消後重開即為最新內容。
 - **匯出**（`backend/exporting.py`）：`spreadsheet_safe()` 先移除 XML 1.0 不允許的字元，再判斷公式開頭。
 - **認證錯誤**（`frontend/app-auth.js`）：`translateError()` 接受 422 的清單並對應 `FIELD_LIMITS_ZH`；`app-account.js` 的 `publicPost()` 共用它。
-- **本機工作區**：`runtime/workspace-controller.mjs` 的拒絕改丟 `WorkspaceBusyError`，`workspaceStorageError()` 只把它寫到同步狀態列；新增 `forget()`，先 detach 再清除且不檢查租約，由 `forgetLocalWorkspace()` 使用；清除成功後呼叫 `formRestored()` 並結束儲存錯誤。
+- **本機工作區**：`runtime/workspace-controller.mjs` 的拒絕改丟 `WorkspaceBusyError`，`workspaceStorageError()` 只把它寫到同步狀態列；新增 `forget()`，先 detach 再清除且不檢查租約，由 `forgetLocalWorkspace()` 使用；清除成功後呼叫 `formRestored()`、結束儲存錯誤，並清空沒有同步進行時的同步狀態列。
 - **長跑說明**（`frontend/app-trend-charts.js`）：最後一週正在進行時才寫「不含本週」，其餘寫「最後 N 個完整週」。
 - **整數上限**（`backend/schemas.py`）：新增 `SqliteInteger`，用於 routers、請求 schema 與備份格式的 ID、版本與位移。
 - **清理**：課表版面模組只由 `raceFormat.racePlanView()` 載入（原本 `app-pace-charts.js` 與 `app-race-results.js` 各一份）；`app-runs.js` 改用 `appApi.newOperationKey`；移除 `app-goals.js` 重複的失效與 `UploadLimitMiddleware._paths` 用不到的路徑；更正 `app_factory.py` 還原預覽上限的註解。
@@ -62,7 +62,7 @@
 - [x] AC-2：Given 比賽表單開著且背景讀到更新的目標，When 儲存或刪除，Then 送出表單內容所屬的版本；被 409 拒絕時保留輸入並重讀目標，關閉後重開則使用最新版本。
 - [x] AC-3：Given 鞋款文字含控制字元，When 匯出 XLSX 或 CSV，Then 回 200 且去除該字元，藏在控制字元後的公式仍被中和。
 - [x] AC-4：Given 帳號或密碼超過上限，When 登入或註冊，Then 顯示中文的欄位限制。
-- [x] AC-5：Given 跑步正在同步，When 清除本機資料被拒絕，Then 原因只出現在同步狀態列；真正的儲存失敗保留到清除成功，且清除成功後配速預覽更新。
+- [x] AC-5：Given 跑步正在同步，When 清除本機資料被拒絕，Then 原因只出現在同步狀態列；真正的儲存失敗保留到清除成功，且清除成功後配速預覽更新、過期的同步訊息消失。
 - [x] AC-6：Given 看過去年份或本週已完整，When 顯示長跑說明，Then 寫「最後 N 個完整週」而不是「不含本週」。
 - [x] AC-7：Given 整數超出 SQLite 範圍，When 送到任何端點，Then 回 422；範圍內不存在的 ID 仍回 404，且每個請求整數與備份整數都有上限。
 - [x] AC-8：Given 有跑步正在同步，When 刪除帳號，Then 本機資料全部清除且不再寫回；清除失敗時通知使用者。

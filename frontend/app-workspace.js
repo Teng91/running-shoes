@@ -156,7 +156,7 @@ function workspaceDataArrived(resource, value) {
 function workspaceStorageError(error, session = null) {
   if (session && !isCurrentAuthSession(session)) return;
   // SPEC-172: a run being synced refuses the change for a moment; the storage itself works, so
-  // the reason goes to the sync line, which the next sync replaces, and no error stays.
+  // the reason goes to the sync line, which the next sync or clear replaces, and no error stays.
   if (error.name === 'WorkspaceBusyError') {
     document.getElementById('workspace-sync-status').textContent = error.message;
     return;
@@ -401,6 +401,8 @@ async function clearLocalWorkspace() {
     await localWorkspace.controller.clear();
     if (!owner.owns('clear', operation)) return;
     localWorkspace.error = '';
+    // The queue is empty now: a count of runs left here, or an earlier refusal, is out of date.
+    if (!localWorkspace.syncing) setWorkspaceSyncState('');
     let newerInput = false;
     for (const [name, ids] of Object.entries(workspaceForms)) {
       if (!appForms.formSnapshotMatches(operation.form.forms[name], appForms.readForm(ids))) { newerInput = true; continue; }

@@ -825,8 +825,16 @@ test('SPEC-034 a commit during cloud refresh schedules a fresh trailing read', a
 function fakeIndexedDB() {
   // Minimal IndexedDB for app-local-store.js; a closed connection throws like WebKit's.
   const rows = new Map(), connections = []; let opens = 0;
-  const fail = { open: false, transaction: false };
+  const fail = { open: false, transaction: false, request: null };
   const internalError = () => Object.assign(Error('An internal error was encountered in the Indexed Database server'), { name: 'UnknownError' });
+  const nextRequestError = op => {
+    if (!fail.request) return null;
+    if (typeof fail.request === 'function') return fail.request(op);
+    if (fail.request.op && fail.request.op !== op) return null;
+    const error = typeof fail.request.error === 'function' ? fail.request.error() : fail.request.error;
+    fail.request = null;
+    return error;
+  };
   function connect() {
     const connection = { closing: false, onclose: null, onversionchange: null,
       close() { this.closing = true; },
@@ -834,28 +842,59 @@ function fakeIndexedDB() {
       transaction() {
         if (this.closing) { const error = Error('The database connection is closing.'); error.name = 'InvalidStateError'; throw error; }
         if (fail.transaction) {
-          // WebKit's broken backend: the transaction errors before any request succeeds.
+          // WebKit's broken backend: the transaction aborts directly before any request succeeds.
           fail.transaction = false;
-          const broken = { abort() {}, objectStore: () => ({ index: () => ({ getAll: () => ({}) }), get: () => ({}), put() {}, delete() {} }) };
-          queueMicrotask(() => { broken.error = internalError(); broken.onerror?.(); });
+          const broken = { error: null, abort() {}, objectStore: () => ({ index: () => ({ getAll: () => ({}) }), get: () => ({}), put: () => ({}), delete: () => ({}) }) };
+          queueMicrotask(() => { broken.error = internalError(); broken.onabort?.(); });
           return broken;
         }
+        const staged = new Map([...rows.entries()].map(([key, value]) => [key, structuredClone(value)]));
         let pending = 0;
-        const tx = { aborted: false, error: null, abort() { this.aborted = true; queueMicrotask(() => tx.onabort?.()); } };
-        const request = run => {
-          const handle = {}; pending++;
+        const tx = {
+          aborted: false, error: null,
+          abort() {
+            if (this.aborted) return;
+            this.aborted = true;
+            queueMicrotask(() => {
+              if (!tx.error) tx.error = Object.assign(Error('Transaction aborted'), { name: 'AbortError' });
+              tx.onabort?.();
+            });
+          },
+        };
+        const request = (op, run) => {
+          const handle = { error: null }; pending++;
           queueMicrotask(() => {
+            if (tx.aborted) return;
+            const error = nextRequestError(op);
+            if (error) {
+              // Real IndexedDB order: request.onerror -> bubble to tx.onerror (tx.error is still null)
+              // -> set tx.error -> tx.onabort.
+              tx.aborted = true;
+              handle.error = error;
+              const event = { target: handle };
+              handle.onerror?.(event);
+              tx.onerror?.(event);
+              queueMicrotask(() => { tx.error = error; tx.onabort?.(); });
+              return;
+            }
             handle.result = run(); handle.onsuccess?.();
-            if (--pending === 0 && !tx.aborted) queueMicrotask(() => tx.oncomplete?.());
+            if (--pending === 0 && !tx.aborted) {
+              queueMicrotask(() => {
+                if (tx.aborted) return;
+                rows.clear();
+                for (const [key, value] of staged) rows.set(key, value);
+                tx.oncomplete?.();
+              });
+            }
           });
           return handle;
         };
         tx.objectStore = () => ({
-          index: () => ({ getAll: account => request(() => [...rows.values()].filter(row => row.account === account).map(row => structuredClone(row))) }),
-          get: key => request(() => structuredClone(rows.get(JSON.stringify(key)))),
-          getAll: () => request(() => [...rows.values()].map(row => structuredClone(row))),
-          put: value => { rows.set(JSON.stringify(value.key), structuredClone(value)); },
-          delete: key => { rows.delete(JSON.stringify(key)); },
+          index: () => ({ getAll: account => request('getAll', () => [...staged.values()].filter(row => row.account === account).map(row => structuredClone(row))) }),
+          get: key => request('get', () => structuredClone(staged.get(JSON.stringify(key)))),
+          getAll: () => request('getAll', () => [...staged.values()].map(row => structuredClone(row))),
+          put: value => request('put', () => { staged.set(JSON.stringify(value.key), structuredClone(value)); }),
+          delete: key => request('delete', () => { staged.delete(JSON.stringify(key)); }),
         });
         return tx;
       } };
@@ -915,6 +954,52 @@ test('SPEC-120 the local workspace store retries WebKit internal IndexedDB error
   // Only one retry: a backend that keeps failing still reports the error.
   fake.fail.open = true; fake.fail.transaction = true;
   await assert.rejects(store.list('synthetic-A', 'queue'), /internal error/);
+});
+
+test('SPEC-120 request-level UnknownError retries once on a fresh connection and applies writes once', async () => {
+  const fake = fakeIndexedDB();
+  const context = require('node:vm').createContext({ indexedDB: fake.indexedDB, setTimeout, clearTimeout, queueMicrotask, structuredClone });
+  require('node:vm').runInContext(fs.readFileSync(path.join(__dirname, '../../frontend/app-local-store.js'), 'utf8'), context);
+  const store = await context.openLocalWorkspaceStore();
+  const internalError = () => Object.assign(Error('An internal error was encountered in the Indexed Database server'), { name: 'UnknownError' });
+  await store.update(['synthetic-A', 'queue', 'op-1'], () => ({ count: 1 }));
+
+  fake.fail.request = { op: 'getAll', error: internalError };
+  assert.equal((await store.list('synthetic-A', 'queue'))[0].count, 1, 'a request-level read UnknownError retries on a fresh connection');
+  assert.equal(fake.opens(), 2);
+  assert.equal(fake.connections[0].closing, true);
+
+  let attempts = 0;
+  fake.fail.request = { op: 'put', error: internalError };
+  await store.update(['synthetic-A', 'queue', 'op-1'], value => { attempts++; return { count: (value?.count || 0) + 1 }; });
+  assert.equal(attempts, 2, 'the write job ran again after the aborted request error');
+  assert.equal((await store.list('synthetic-A', 'queue'))[0].count, 2, 'the aborted transaction rolled back so the write applied once');
+  assert.equal(fake.opens(), 3);
+  assert.equal(fake.connections[1].closing, true);
+
+  let remaining = 2;
+  fake.fail.request = () => (remaining-- > 0 ? internalError() : null);
+  await assert.rejects(store.list('synthetic-A', 'queue'), error => error.name === 'UnknownError' && /internal error/.test(error.message));
+  assert.equal(fake.opens(), 4, 'only one retry is attempted before surfacing the UnknownError');
+});
+
+test('local workspace store preserves request-level QuotaExceededError without retrying', async () => {
+  const fake = fakeIndexedDB();
+  const context = require('node:vm').createContext({ indexedDB: fake.indexedDB, setTimeout, clearTimeout, queueMicrotask, structuredClone });
+  require('node:vm').runInContext(fs.readFileSync(path.join(__dirname, '../../frontend/app-local-store.js'), 'utf8'), context);
+  const store = await context.openLocalWorkspaceStore();
+  await store.update(['synthetic-A', 'queue', 'op-1'], () => ({ count: 1 }));
+
+  let runs = 0;
+  fake.fail.request = { op: 'put', error: () => Object.assign(Error('Quota exceeded'), { name: 'QuotaExceededError' }) };
+  await assert.rejects(
+    store.update(['synthetic-A', 'queue', 'op-1'], value => { runs++; return { count: (value?.count || 0) + 1 }; }),
+    error => error.name === 'QuotaExceededError' && /Quota exceeded/.test(error.message),
+  );
+  assert.equal(runs, 1, 'QuotaExceededError is never retried');
+  assert.equal(fake.opens(), 1, 'no fresh connection is opened for non-transient request errors');
+  assert.equal(fake.connections[0].closing, false);
+  assert.equal((await store.list('synthetic-A', 'queue'))[0].count, 1, 'the failed write did not commit');
 });
 
 function syntheticToken(claims) {
@@ -1152,6 +1237,7 @@ test('SPEC-172 a refusal while syncing passes, while a storage failure stays unt
   failure = null; elements['run-km'].value = '5'; elements['run-duration'].value = '25:00';
   await context.clearLocalWorkspace(); await context.renderWorkspaceQueue();
   assert.doesNotMatch(elements['workspace-status'].textContent, /本機儲存失敗/);
+  assert.equal(elements['workspace-sync-status'].textContent, '', 'the earlier refusal is out of date');
   assert.equal(elements['run-km'].value + elements['run-duration'].value, '');
   assert.equal(hints, 1, 'the pace preview follows the emptied fields');
 });
