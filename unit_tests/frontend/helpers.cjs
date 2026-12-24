@@ -45,6 +45,8 @@ function featureContext(globals = {}) {
     registerUiActions() {},
     // SPEC-135: whole scripts register their dialogs and update busy checks on load.
     registerDialog() {}, registerBusyCheck() {},
+    // Workspace draft hooks and boot overlay load before feature scripts in assets.json.
+    persistWorkspaceDrafts() {}, discardWorkspaceEditor() {}, hideAppBoot() {},
     // SPEC-156: the year selector owns the analysis year; a test sets selectedYear as before.
     analysisYear: () => contextBinding(context, 'selectedYear') ?? null,
     getSelectedCategories: () => [], ...rest });
@@ -65,7 +67,7 @@ function featureContext(globals = {}) {
     }));
     return owners.get(name);
   };
-  vm.runInContext(['applyCoreResource', 'beginInlineEdit', 'finishInlineEdit', 'preserveInlineTable', 'readForm', 'matchesForm', 'shoeLabel', 'invalidateDataResources', 'refreshCoreData', 'registerResourceCaches', 'goalFormValues', 'goalStartYearOptions', 'setGoalField', 'setGoalSettingsOpen', 'updateGoalYearlyHint', 'prepareGoalForm', 'formatRunDuration', 'formatPace'].map(extract).join('\n'), context);
+  vm.runInContext(['applyCoreResource', 'beginInlineEdit', 'finishInlineEdit', 'preserveInlineTable', 'readForm', 'matchesForm', 'shoeLabel', 'invalidateDataResources', 'refreshCoreData', 'registerResourceCaches', 'goalFormValues', 'goalStartYearOptions', 'setGoalField', 'setGoalSettingsOpen', 'updateGoalYearlyHint', 'prepareGoalForm', 'formatRunDuration', 'formatPace', 'writeStoredValue'].map(extract).join('\n'), context);
   // SPEC-060 pace helpers are shared by run creation, editing and rendering.
   vm.runInContext(source.match(/const RUN_PACE_MIN_SECONDS = \d+;\s*const RUN_PACE_MAX_SECONDS = \d+;\s*(?:\/\/[^\n]*\n\s*)?const RUN_SHOE_ONLY_PACE_MAX_SECONDS = \d+;/)[0] + '\n'
     + ['parseRunDuration', 'groupDurationDigits', 'formatDurationInput', 'runPaceMaxSeconds', 'runPaceRangeText', 'plausibleRunPace', 'updateRunPacePreview', 'readRunDuration'].map(extract).join('\n'), context);
@@ -294,6 +296,7 @@ function featureRegistrations(pattern = /^register(?:Panel|ResourceReader|DataHo
 function panelWiring() {
   return `const panelHooks = new Map(), resourceReaders = new Map(), dataHooks = [];
     let analysisYearPicked = false;
+    if (typeof runController === 'undefined') globalThis.runController = null;
     ${['registerPanel', 'registerResourceReader', 'registerDataHooks', 'runsResourceReader', 'chooseAnalysisYear'].map(extract).join('\n')}
     ${featureRegistrations()}`;
 }

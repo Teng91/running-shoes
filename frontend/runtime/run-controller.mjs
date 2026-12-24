@@ -44,7 +44,6 @@ export function createRunController({ transport, session, newKey }) {
     },
     openEditor(run) { editor = { ...run, ...operations.capture() }; return editor; },
     closeEditor() { editor = null; },
-    isCurrentEditor(snapshot) { return editor === snapshot && current(snapshot); },
     async saveEditor(snapshot, payload) {
       if (!current(snapshot)) return false;
       const saved = await transport.put('/runs/' + snapshot.id, payload);

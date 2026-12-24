@@ -58,7 +58,6 @@ test('SPEC-020 native run controllers isolate state, editor snapshots and reset 
   finish(); assert.equal(await pending, false);
   assert.equal(controller.isCurrentCreate(operation), false);
   assert.equal(controller.finishCreate(operation), false);
-  assert.equal(controller.isCurrentEditor(editor), false);
   assert.equal(await controller.saveEditor(editor, {}), false);
   assert.equal(await controller.deleteEditor(editor), false);
   assert.equal(controller.editor, null);
