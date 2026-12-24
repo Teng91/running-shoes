@@ -66,7 +66,8 @@ async function runWorkspaceTransaction(handle, mode, job) {
     const store = tx.objectStore('records');
     let result, failure;
     tx.oncomplete = () => resolve(result);
-    tx.onerror = () => reject(failure || tx.error || Error('無法存取本機資料'));
+    // Request errors bubble here while tx.error is still null; keep the cause and wait for onabort so rollback has finished.
+    tx.onerror = event => { failure ||= event?.target?.error || tx.error; };
     tx.onabort = () => reject(failure || tx.error || Error('本機儲存已中止'));
     try { job(store, value => { result = value; }, error => { failure = error; tx.abort(); }); }
     catch (error) { failure = error; tx.abort(); }
