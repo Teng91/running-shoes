@@ -220,11 +220,12 @@ test('SPEC-160 late workspace queue action rejections never leak into the next a
   const pendingRetry = retry.onclick();
   const pendingRemove = remove.onclick();
   harness.switchAccount({ generation: 2, token: 'tok-B', name: 'bob', account: 'aid-B' });
-  resolves[0].reject(new Error('resolve failed for A'));
+  resolves[0].reject(Object.assign(new Error('請先確認這筆紀錄的同步結果'), { code: 'workspace_refusal' }));
   removes[0].reject(new Error('remove failed for A'));
   await Promise.all([pendingRetry, pendingRemove]);
   await harness.flush();
   assert.equal(harness.errorText(), '', 'stale queue action errors must not leak into account B');
+  assert.equal(harness.elements['workspace-sync-status'].textContent, '', 'stale refusal notice must not leak into account B');
 
   // Late resolve() completion after switching accounts does not trigger sync for the new account.
   const staleSuccess = retry.onclick();

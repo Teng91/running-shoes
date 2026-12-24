@@ -1196,3 +1196,150 @@ test('SPEC-171 deleting an account clears and detaches the local workspace so si
   context.persistWorkspaceDrafts();
   assert.equal(records.size, 0, 'sign-out after account deletion never writes drafts back');
 });
+
+async function workspaceBridgeFixture(send) {
+  const { createWorkspaceController } = await import('../../frontend/runtime/workspace-controller.mjs');
+  const { createFormOperations, matchesSnapshot } = await import('../../frontend/runtime/form-operations.mjs');
+  const storage = memoryStore();
+  let session = { generation: 1, token: 'tok-A', name: 'alice', account: 'aid-A' };
+  let now = 1000, keySeq = 0;
+  const makeNode = (id = '') => ({
+    id, value: '', textContent: '', innerHTML: '', disabled: false, dataset: {}, children: [],
+    classList: { add() {}, remove() {} },
+    append(...items) { this.children.push(...items); },
+    replaceChildren() { this.children = []; this.textContent = ''; },
+    setAttribute(name, value) { this[name] = value; },
+  });
+  const elements = new Proxy({}, { get: (rows, id) => rows[id] ||= makeNode(id) });
+  const formOps = new Map();
+  const context = vm.createContext({
+    document: { getElementById: id => elements[id], createElement: tag => makeNode(tag) },
+    window: { location: { origin: 'https://example.test' } },
+    navigator: { onLine: true },
+    captureAuthSession: () => session,
+    isCurrentAuthSession: value => value.generation === session.generation && value.account === session.account,
+    registerFeatureReset() {}, registerDataHooks() {}, onAuthView() {}, registerDialog() {}, registerUiActions() {},
+    appApi: { newOperationKey: () => `op-${++keySeq}` },
+    appForms: {
+      readForm: ids => Object.fromEntries(ids.map(id => [id, elements[id].value])),
+      formSnapshotMatches: matchesSnapshot,
+      getFormOperations: name => {
+        if (!formOps.has(name)) {
+          formOps.set(name, createFormOperations({ capture: () => session, current: value => value.generation === session.generation && value.account === session.account }));
+        }
+        return formOps.get(name);
+      },
+    },
+    appInlineEdits: { activeInlineDraft: () => null },
+    appShell: { refreshPanels() {}, refreshCoreData: async () => {} },
+    shoeFormat: { shoeLabel: shoe => shoe.name },
+    esc: text => String(text),
+    confirm: () => true,
+    structuredClone,
+  });
+  vm.runInContext(fs.readFileSync('frontend/app-workspace.js', 'utf8'), context, { filename: 'app-workspace.js' });
+  const controller = createWorkspaceController({
+    storage, send,
+    session: { capture: () => session, current: value => value.generation === session.generation && value.account === session.account },
+    clock: () => now, newKey: () => `key-${++keySeq}`,
+    changed: () => { void context.renderWorkspaceQueue(); },
+  });
+  await controller.attach('https://example.test|aid:aid-A');
+  context._controller = controller;
+  vm.runInContext('localWorkspace.ready = true; localWorkspace.controller = _controller;', context);
+  return {
+    context, elements, storage, controller,
+    errorText: () => vm.runInContext('localWorkspace.error', context),
+    flush: () => new Promise(resolve => setImmediate(resolve)),
+  };
+}
+
+test('TENG-59 workspace refusals show sync feedback without setting storage failure', async () => {
+  const gate = deferred();
+  const fixture = await workspaceBridgeFixture(async () => { await gate.promise; });
+  const { context, elements, controller } = fixture;
+
+  // Step 1: enqueue one run; status shows pending count.
+  await controller.enqueue({ date: '2026-12-24', km: 5, shoe_id: 1 }, 'op-sync-1');
+  await context.renderWorkspaceQueue();
+  assert.equal(elements['workspace-status'].textContent, '1 筆跑步只存在這台裝置，尚未送到雲端');
+
+  // Step 2: start syncing, then try remove and clear while the lease is active.
+  const syncing = context.syncWorkspace({ manual: true });
+  await fixture.flush();
+  assert.equal(elements['workspace-sync'].disabled, true);
+  assert.equal(elements['workspace-sync'].textContent, '處理中…');
+
+  const removeButton = elements['workspace-queue'].children[0].children.find(btn => btn.textContent === '移除本機待送出紀錄');
+  await removeButton.onclick();
+  await fixture.flush();
+  assert.equal(elements['workspace-sync-status'].textContent, '紀錄正在同步，請稍後再試');
+  assert.equal(fixture.errorText(), '');
+  assert.equal(elements['workspace-status'].textContent, '1 筆跑步只存在這台裝置，尚未送到雲端');
+  assert.equal(elements['workspace-sync'].disabled, true, 'sync button stays disabled while sync is in flight');
+  assert.equal(elements['workspace-sync'].textContent, '處理中…');
+
+  await context.clearLocalWorkspace();
+  await fixture.flush();
+  assert.equal(elements['workspace-sync-status'].textContent, '紀錄正在同步，請完成後再清除');
+  assert.equal(fixture.errorText(), '');
+  assert.equal(elements['workspace-status'].textContent, '1 筆跑步只存在這台裝置，尚未送到雲端');
+  assert.equal(elements['workspace-sync'].disabled, true);
+
+  // Direct controller refusals carry code === 'workspace_refusal'.
+  await assert.rejects(controller.remove('op-sync-1'), err => err.code === 'workspace_refusal' && /正在同步/.test(err.message));
+  await assert.rejects(controller.clear(), err => err.code === 'workspace_refusal' && /正在同步/.test(err.message));
+  await assert.rejects(controller.resolve('op-sync-1', 2), err => err.code === 'workspace_refusal' && /請先確認這筆紀錄的同步結果/.test(err.message));
+
+  // Step 3: sync finishes and status returns to normal.
+  gate.resolve();
+  await syncing;
+  await fixture.flush();
+  assert.equal(fixture.errorText(), '');
+  assert.equal(elements['workspace-sync-status'].textContent, '已同步 1 筆跑步紀錄，沒有待送跑步。');
+  assert.equal(elements['workspace-status'].textContent, '已連線；新增成功的跑步會直接存到雲端');
+  assert.equal(elements['workspace-sync'].disabled, false);
+  assert.equal(elements['workspace-sync'].textContent, '更新雲端資料');
+
+  // Step 4: resolve refusal on a stale blocked item also stays out of localWorkspace.error.
+  const blockedFixture = await workspaceBridgeFixture(async () => { throw Object.assign(Error('Shoe deleted'), { status: 404 }); });
+  blockedFixture.context.registerWorkspaceRuns({ month: () => '2026-12', applyCachedPage() {}, shoes: () => [{ id: 2, name: 'Shoe B' }], formRestored() {} });
+  await blockedFixture.controller.enqueue({ date: '2026-12-24', km: 8, shoe_id: 1 }, 'op-blocked-1');
+  await blockedFixture.controller.flush();
+  await blockedFixture.context.renderWorkspaceQueue();
+  const card = blockedFixture.elements['workspace-queue'].children[0];
+  const [, select, retry] = card.children;
+  select.value = '2';
+  // Another tab already removed the blocked row before this button was clicked.
+  await blockedFixture.controller.remove('op-blocked-1');
+  await retry.onclick();
+  await blockedFixture.flush();
+  assert.equal(blockedFixture.elements['workspace-sync-status'].textContent, '請先確認這筆紀錄的同步結果');
+  assert.equal(blockedFixture.errorText(), '');
+  assert.equal(blockedFixture.elements['workspace-status'].textContent, '已連線；新增成功的跑步會直接存到雲端');
+});
+
+test('TENG-59 real storage errors still surface and clearLocalWorkspace clears them on success', async () => {
+  const fixture = await workspaceBridgeFixture(async () => {});
+  const { context, elements, storage, controller } = fixture;
+
+  await controller.enqueue({ date: '2026-12-24', km: 6, shoe_id: 1 }, 'op-quota-1');
+  await context.renderWorkspaceQueue();
+
+  // Genuine storage failure on remove still sets localWorkspace.error.
+  storage.setFailure(true);
+  const removeButton = elements['workspace-queue'].children[0].children.find(btn => btn.textContent === '移除本機待送出紀錄');
+  await removeButton.onclick();
+  await fixture.flush();
+  assert.equal(fixture.errorText(), '本機儲存失敗，請保留目前輸入內容：quota');
+  assert.equal(elements['workspace-status'].textContent, '本機儲存失敗，請保留目前輸入內容：quota');
+
+  // Once storage works again, a successful clearLocalWorkspace clears the stale storage error.
+  storage.setFailure(false);
+  elements['workspace-sync-status'].textContent = '紀錄正在同步，請完成後再清除';
+  await context.clearLocalWorkspace();
+  await fixture.flush();
+  assert.equal(fixture.errorText(), '');
+  assert.equal(elements['workspace-status'].textContent, '已連線；新增成功的跑步會直接存到雲端');
+  assert.equal(elements['workspace-sync-status'].textContent, '');
+});

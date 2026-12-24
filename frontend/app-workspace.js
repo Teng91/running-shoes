@@ -159,6 +159,17 @@ function workspaceStorageError(error, session = null) {
   void renderWorkspaceQueue();
 }
 
+function workspaceActionError(error, session = null) {
+  if (session && !isCurrentAuthSession(session)) return;
+  if (error?.code === 'workspace_refusal') {
+    const feedback = document.getElementById('workspace-sync-status');
+    if (feedback) feedback.textContent = error.message;
+    void renderWorkspaceQueue();
+    return;
+  }
+  workspaceStorageError(error, session);
+}
+
 // SPEC-156: deleting the account drops this device's drafts and queue for it; the copy is the
 // workspace's, so the account settings ask for it instead of reaching into its controller.
 async function forgetLocalWorkspace() {
@@ -353,7 +364,7 @@ async function renderWorkspaceQueue() {
         try {
           await localWorkspace.controller.resolve(row.operation.operation_id, Number(select.value));
           if (isCurrentAuthSession(actionSession)) await syncWorkspace();
-        } catch (error) { workspaceStorageError(error, actionSession); }
+        } catch (error) { workspaceActionError(error, actionSession); }
       };
       card.append(select, retry);
     }
@@ -361,7 +372,7 @@ async function renderWorkspaceQueue() {
     remove.onclick = async () => {
       if (!confirm('只移除此裝置的待送出紀錄，不會撤銷伺服器已成功儲存的紀錄。確定移除？')) return;
       const actionSession = captureAuthSession();
-      try { await localWorkspace.controller.remove(row.operation.operation_id); } catch (error) { workspaceStorageError(error, actionSession); }
+      try { await localWorkspace.controller.remove(row.operation.operation_id); } catch (error) { workspaceActionError(error, actionSession); }
     };
     card.append(remove); target.append(card);
   }
@@ -397,6 +408,11 @@ async function clearLocalWorkspace() {
   try {
     await localWorkspace.controller.clear();
     if (!owner.owns('clear', operation)) return;
+    if (localWorkspace.ready) { localWorkspace.error = ''; localWorkspace.readFailed = false; }
+    if (!localWorkspace.syncing) {
+      const feedback = document.getElementById('workspace-sync-status');
+      if (feedback) feedback.textContent = '';
+    }
     let newerInput = false;
     for (const [name, ids] of Object.entries(workspaceForms)) {
       if (!appForms.formSnapshotMatches(operation.form.forms[name], appForms.readForm(ids))) { newerInput = true; continue; }
@@ -412,7 +428,7 @@ async function clearLocalWorkspace() {
     if (newerInput || Object.keys(localWorkspace.editors).length) persistWorkspaceDrafts();
     void renderWorkspaceQueue();
   }
-  catch (error) { if (owner.owns('clear', operation)) workspaceStorageError(error); }
+  catch (error) { if (owner.owns('clear', operation)) workspaceActionError(error); }
   finally { owner.finish('clear', operation); }
 }
 
