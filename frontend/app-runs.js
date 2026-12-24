@@ -187,7 +187,7 @@ registerPanel('runs', { key: () => selectedRunMonth(), render: () => populateRun
 // loadData or a timezone change in settings) moved #run-month away from the loaded month.
 registerDataHooks({
   refreshed: resource => {
-    if (!resource && typeof runController !== 'undefined' && runController?.state?.requestedMonth
+    if (!resource && runController?.state?.requestedMonth
         && runController.state.requestedMonth !== selectedRunMonth()) {
       void loadRunsForSelectedMonth();
     }
@@ -285,7 +285,7 @@ async function addRun() {
     if (unchanged && document.getElementById('run-month').value === form.month) {
       document.getElementById('run-month').value = date.slice(0, 7);
     }
-    if (typeof persistWorkspaceDrafts === 'function') persistWorkspaceDrafts();
+    persistWorkspaceDrafts();
     if (!runController.state.lastCreateResult?.queued) await appShell.loadData({ mutation: 'run' });
   } catch (errorMessage) {
     if (errorMessage.name === 'AbortError' || !runController.isCurrentCreate(operation)) return;
@@ -346,11 +346,11 @@ async function saveRun() {
     snapshot.saving = true;
     if (!await runController.saveEditor(snapshot, payload)) return;
     if (runController.editor === snapshot && appForms.matchesForm(draft)) {
-      if (typeof discardWorkspaceEditor === 'function') discardWorkspaceEditor('run', snapshot.id);
+      discardWorkspaceEditor('run', snapshot.id);
       closeRunModal();
       document.getElementById('run-month').value = payload.date.slice(0, 7);
     }
-    if (typeof persistWorkspaceDrafts === 'function') persistWorkspaceDrafts();
+    persistWorkspaceDrafts();
     await appShell.loadData({ mutation: 'run' });
   } catch (saveError) {
     if (runController.editor !== snapshot || !isCurrentAuthSession(snapshot.session) || saveError.name === 'AbortError') return;
@@ -369,10 +369,10 @@ async function deleteEditingRun() {
     run.saving = true;
     if (!await runController.deleteEditor(run)) return;
     if (runController.editor === run) {
-      if (typeof discardWorkspaceEditor === 'function') discardWorkspaceEditor('run', run.id);
+      discardWorkspaceEditor('run', run.id);
       closeRunModal();
     }
-    if (typeof persistWorkspaceDrafts === 'function') persistWorkspaceDrafts();
+    persistWorkspaceDrafts();
     await appShell.loadData({ mutation: 'run' });
   } catch (error) {
     if (runController.editor === run && isCurrentAuthSession(run.session) && error.name !== 'AbortError') alert(error.message || '刪除失敗');

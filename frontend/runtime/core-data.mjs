@@ -76,9 +76,8 @@ export function createCoreDataStore(initial = {}) {
     // Applies one loaded resource; returns the fields it changed.
     apply(resource, value) {
       const patch = coreDataPatch(resource, value);
-      const fields = Object.fromEntries(Object.entries(patch).filter(([field]) => CORE_DATA_FIELDS.includes(field)));
       // Only the resource's own fields change; every other field keeps its array.
-      state = { ...state, ...freezeFields(fields) };
+      state = { ...state, ...freezeFields(patch) };
       return patch;
     },
     reset() { state = freezeFields(coreDataDefaults()); },

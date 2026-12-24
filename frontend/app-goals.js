@@ -71,7 +71,7 @@ function toggleGoalSettings(open) {
   // Cancel discards the unsaved draft and returns to the saved goal.
   appForms.getFormDraft('goal').reset();
   prepareGoalForm();
-  if (typeof persistWorkspaceDrafts === 'function') persistWorkspaceDrafts();
+  persistWorkspaceDrafts();
   setGoalSettingsOpen(false);
   document.getElementById('goal-edit-toggle').focus();
 }
@@ -197,7 +197,7 @@ async function saveRunningGoal() {
     applyCoreResource('goal', goal);
     const values = appForms.getFormDraft('goal').acknowledge(serverValues, operation.form, appForms.readForm(Object.keys(serverValues)));
     for (const [id, value] of Object.entries(values)) setGoalField(id, value);
-    if (typeof persistWorkspaceDrafts === 'function') persistWorkspaceDrafts();
+    persistWorkspaceDrafts();
     const newerInput = Object.keys(values).some(id => values[id] !== serverValues[id]);
     status.textContent = newerInput ? '目標已儲存；新的變更尚未儲存。' : '目標已儲存。';
     if (!newerInput) {

@@ -20,7 +20,8 @@
 - 測試核對前後端的課表預設週數一致，並檢查每個請求整數都有上限。
 
 ### Removed
-- 重複或用不到的程式碼：`app-runs.js` 自己的操作代碼產生器、`app-goals.js` 重複的失效、`UploadLimitMiddleware._paths` 的還原預覽路徑。
+- 重複或用不到的程式碼：`app-goals.js` 重複的失效、`UploadLimitMiddleware._paths` 的還原預覽路徑。
+- 清理前端核心重構殘留（TENG-60，#248）：移除零呼叫的 `run-controller.mjs` `isCurrentEditor()`、移除 `core-data.mjs` 已無作用的 patch 欄位過濾、移除 15 處永遠為真的 `typeof` 防護（`persistWorkspaceDrafts`、`discardWorkspaceEditor`、`hideAppBoot`、`runController`），並移除 `shoeCategories()` 對舊字串／單數 `category` 的相容分支；`app-runs.js` 與 `app-core.js` 改用共用的 `appApi.newOperationKey` 與 `appStorage.writeStoredValue`。
 
 ## [5.7.13] - 2026-12-23
 

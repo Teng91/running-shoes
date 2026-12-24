@@ -427,7 +427,7 @@ async function run(engine, name) {
         const shoes = Array.from({ length: 8 }, (_, i) => ({ id: i + 1, brand: 'Mizuno',
           model: i === 0 ? 'Wave Rider 29 非常長的鞋款名稱' : `非常長的鞋款名稱 Very long running shoe model ${i}`,
           date: '2026-01-01', price: 4000, orig_price: 5000, mileage: 120 + i * 10,
-          expected_mileage: 800, monthly_km: 80, category: 'Daily', size: 'US 9',
+          expected_mileage: 800, monthly_km: 80, categories: ['Daily'], size: 'US 9',
           discount_percent: 80, cost_per_km: 33.33, expected_cost_per_km: 5,
           usage_percent: 15 + i * 1.25, remaining_mileage_km: 680 - i * 10,
           forecast_retirement_date: '2027-06-01', forecast_source: 'recent_90_days', forecast_monthly_km: 80, actual_monthly_km_90_days: 80 - i * 5 }));

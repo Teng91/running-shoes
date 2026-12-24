@@ -121,14 +121,8 @@ function shoeName(shoeId) {
   return `${shoe.brand} ${shoe.model}${shoe.nickname ? `（${shoe.nickname}）` : ''}`;
 }
 
-// Safely get a shoe's categories as an array (handles both old string and new array formats)
 function shoeCategories(s) {
-  if (Array.isArray(s.categories)) return s.categories;
-  if (typeof s.categories === 'string') {
-    try { return JSON.parse(s.categories); } catch { return [s.categories]; }
-  }
-  if (typeof s.category === 'string') return [s.category]; // backward compat
-  return [];
+  return Array.isArray(s?.categories) ? s.categories : [];
 }
 
 // ====== Races ======

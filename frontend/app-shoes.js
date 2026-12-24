@@ -22,16 +22,16 @@ async function inlineEditRow(arr, idx, field, el) {
       try {
         await appApi.apiPut('/shoes/' + shoe.id, { [field]: val, expected_version: shoe.version });
         if (operations.current(operation)) {
-          if (typeof discardWorkspaceEditor === 'function') discardWorkspaceEditor('shoe', shoe.id);
-          if (typeof persistWorkspaceDrafts === 'function') persistWorkspaceDrafts();
+          discardWorkspaceEditor('shoe', shoe.id);
+          persistWorkspaceDrafts();
           await appShell.loadData({ mutation: 'shoe' });
         }
       } catch (e) {
         if (operations.current(operation) && e.name !== 'AbortError') alert(e.message || '更新失敗');
       }
     } else if (operations.current(operation)) {
-      if (typeof discardWorkspaceEditor === 'function') discardWorkspaceEditor('shoe', shoe.id);
-      if (typeof persistWorkspaceDrafts === 'function') persistWorkspaceDrafts();
+      discardWorkspaceEditor('shoe', shoe.id);
+      persistWorkspaceDrafts();
     }
     if (operations.current(operation)) appShell.refreshPanels('shoes');
   };
@@ -147,13 +147,13 @@ class ShoeModal {
       const baseline = acknowledged || operation.form;
       if (this.context === context && appForms.matchesForm(baseline.fields)
           && JSON.stringify(getSelectedCategories()) === baseline.categories) {
-        if (typeof discardWorkspaceEditor === 'function') discardWorkspaceEditor('shoe', context.mode === 'create' ? null : context.shoe?.id);
+        discardWorkspaceEditor('shoe', context.mode === 'create' ? null : context.shoe?.id);
         this.close();
       }
       if (this.context === context && saved?.version !== undefined) {
         this._rebase(context, saved, baseline);
       }
-      if (typeof persistWorkspaceDrafts === 'function') persistWorkspaceDrafts();
+      persistWorkspaceDrafts();
       await appShell.loadData({ mutation: 'shoe' });
     } catch (error) {
       if (this.context === context && operations.owns(context, operation) && error.name !== 'AbortError') {
