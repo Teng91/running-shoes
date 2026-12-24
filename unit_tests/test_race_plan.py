@@ -2,11 +2,15 @@
 
 import json
 from datetime import date, timedelta
+from pathlib import Path
 
 from backend import agent_planner, agent_tools
 from backend.clock import local_today
 from backend.models import RaceGoal, Run
 from backend.read_models.race_plan import (
+    MAX_PLAN_WEEKS,
+    MIN_PLAN_WEEKS,
+    PROFILES,
     build_plan,
     profile_for,
     race_preparation,
@@ -454,3 +458,14 @@ def test_a_week_is_split_into_runs_without_the_plan_or_the_database():
     imported = {node.module for node in ast.walk(ast.parse(inspect.getsource(race_plan_runs)))
                 if isinstance(node, ast.ImportFrom)}
     assert imported == {"__future__", "backend.read_models.race_readiness", "backend.read_models.rounding"}
+
+
+def test_the_race_form_mirrors_the_default_plan_lengths():
+    """SPEC-172: the form's blank plan length and its limits are the backend's."""
+    form = Path("frontend/app-race-goal.js").read_text(encoding="utf-8")
+    defaults = ", ".join(
+        f"[{'Infinity' if limit == float('inf') else limit}, {profile.weeks}]" for limit, profile in PROFILES
+    )
+    assert f"const RACE_PLAN_DEFAULT_WEEKS = [{defaults}];" in form
+    assert f"const RACE_PLAN_MIN_WEEKS = {MIN_PLAN_WEEKS};" in form
+    assert f"const RACE_PLAN_MAX_WEEKS = {MAX_PLAN_WEEKS};" in form

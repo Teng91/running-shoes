@@ -24,20 +24,6 @@ registerFeatureReset('race-results', () => {
   document.getElementById('race-result-status').textContent = '';
 });
 
-// SPEC-132: like every native module it is imported while the page loads, from this page's shell.
-let raceHistoryModule = null;
-let raceHistoryModuleLoading = loadRaceHistoryModule();
-
-function loadRaceHistoryModule() {
-  try {
-    const version = document.querySelector('meta[name="app-asset-version"]')?.content || '';
-    return import('./runtime/race-plan-view.mjs?v=' + encodeURIComponent(version))
-      .then(module => { raceHistoryModule = module; return module; }, () => null);
-  } catch {
-    return Promise.resolve(null);
-  }
-}
-
 async function readRaceResults() {
   const result = await resourceStore.read('race-results', {
     key: 'all', refresh: false,
@@ -240,11 +226,9 @@ async function loadRaceHistoryPlan(race) {
   raceHistoryPlanId = race.id;
   const status = document.getElementById('race-result-status');
   try {
-    if (!raceHistoryModule && !await raceHistoryModuleLoading) raceHistoryModuleLoading = loadRaceHistoryModule();
-    const [plan] = await Promise.all([appApi.apiGet(`/race-results/${Number(race.id)}/plan`), raceHistoryModuleLoading]);
+    const plan = await appApi.apiGet(`/race-results/${Number(race.id)}/plan`);
+    const view = await raceFormat.racePlanView({ ...plan, kept: true });
     if (!isCurrentAuthSession(session) || requestId !== raceHistoryPlanRequestId || raceHistoryPlanId !== race.id) return;
-    if (!raceHistoryModule) throw new Error('課表模組載入失敗');
-    const view = raceHistoryModule.racePlanView({ ...plan, kept: true }, raceFormat.racePlanFormat());
     document.getElementById('race-history-plan-title').textContent = `${race.race_date.replace(/-/g, '/')} ${raceTitle(race)}的課表`;
     document.getElementById('race-history-plan-table').innerHTML = view.rows;
     document.getElementById('race-history-plan-note').textContent = view.note;

@@ -42,7 +42,7 @@ def create_monthly_mileage(
 
 @router.put("/{entry_id}", response_model=schemas.MonthlyMileageOut)
 def update_monthly_mileage(
-    entry_id: int,
+    entry_id: schemas.SqliteInteger,
     payload: schemas.MonthlyMileageUpdate,
     current_user: models.User = Depends(get_current_user),
     config: Settings = Depends(get_settings),
@@ -58,8 +58,8 @@ def update_monthly_mileage(
 
 @router.delete("/{entry_id}")
 def delete_monthly_mileage(
-    entry_id: int,
-    expected_version: Annotated[int | None, Query(ge=0)] = None,
+    entry_id: schemas.SqliteInteger,
+    expected_version: Annotated[schemas.SqliteInteger | None, Query(ge=0)] = None,
     current_user: models.User = Depends(get_current_user),
     config: Settings = Depends(get_settings),
     db: Session = Depends(get_db),

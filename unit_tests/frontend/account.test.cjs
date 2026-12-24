@@ -242,3 +242,15 @@ test('SPEC-166 admins can delete individual invites or clear inactive ones with 
   assert.match(source, /'delete-invite':/);
   assert.match(source, /'delete-inactive-invites':/);
 });
+
+test('SPEC-172 a device copy that could not be wiped is reported after the account is deleted', async () => {
+  const elements = nodes(), notices = [];
+  const { context } = accountContext(elements, {
+    apiPost: async () => ({ ok: true }), closeDialog() {}, signOutWithNotice: text => notices.push(text),
+    forgetLocalWorkspace: async () => { throw new Error('IndexedDB closed'); },
+  });
+  elements['delete-account-password'].value = 'pass1234';
+  await context.deleteAccount();
+  assert.match(notices[0], /^帳號已刪除，但這台裝置的草稿與待送跑步沒有清除成功/);
+  assert.equal(notices.length, 1, 'the session still ends');
+});

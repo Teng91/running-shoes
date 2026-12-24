@@ -5,7 +5,7 @@ from datetime import date
 from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy.orm import Session
 
-from backend import models
+from backend import models, schemas
 from backend.auth import get_current_user
 from backend.clock import user_today
 from backend.dependencies import get_db
@@ -84,7 +84,7 @@ def shoe_distance_mix(
 
 @router.get("/api/shoes/{shoe_id}/analytics")
 def get_shoe_analytics(
-    shoe_id: int,
+    shoe_id: schemas.SqliteInteger,
     current_user: models.User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):

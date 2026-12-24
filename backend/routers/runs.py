@@ -23,7 +23,7 @@ def list_runs(
     year: int | None = Query(default=None, ge=1900, le=2100),
     month: int | None = Query(default=None, ge=1, le=12),
     limit: int | None = Query(default=None, ge=1, le=500),
-    offset: int = Query(default=0, ge=0),
+    offset: Annotated[schemas.SqliteInteger, Query(ge=0)] = 0,
     day: int | None = Query(default=None, ge=1, le=31),
     current_user: models.User = Depends(get_current_user),
     db: Session = Depends(get_db),
@@ -84,7 +84,7 @@ def annual_summary(
 
 @router.put("/api/runs/{run_id}", response_model=schemas.RunOut)
 def update_run(
-    run_id: int,
+    run_id: schemas.SqliteInteger,
     payload: schemas.RunUpdate,
     current_user: models.User = Depends(get_current_user),
     config: Settings = Depends(get_settings),
@@ -100,8 +100,8 @@ def update_run(
 
 @router.delete("/api/runs/{run_id}")
 def delete_run(
-    run_id: int,
-    expected_version: Annotated[int | None, Query(ge=0)] = None,
+    run_id: schemas.SqliteInteger,
+    expected_version: Annotated[schemas.SqliteInteger | None, Query(ge=0)] = None,
     current_user: models.User = Depends(get_current_user),
     config: Settings = Depends(get_settings),
     db: Session = Depends(get_db),

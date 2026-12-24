@@ -219,6 +219,15 @@ def test_strava_import_rejects_foreign_shoe_mapping(client, db, user_with_token)
     assert db.query(StravaImport).count() == 0
 
 
+def test_strava_import_rejects_a_shoe_mapping_that_is_no_number(client, db, user_with_token):
+    """SPEC-172: JSON reads 1e400 as infinity, which has no integer value; it used to answer 500."""
+    _user, token = user_with_token
+    for shoe_id in ("1e400", '"shoe"'):
+        response = upload(client, "/api/runs/import/strava", token, f'{{"Mizuno Wave Sky 7": {shoe_id}}}')
+        assert response.status_code == 400
+    assert db.query(StravaImport).count() == 0
+
+
 def test_strava_import_history_is_isolated_by_user(client, db, user_with_token):
     user, token = user_with_token
     db.add(StravaImport(user_id=user.id, imported_count=2, imported_km=8))

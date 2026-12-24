@@ -293,9 +293,11 @@ async function deleteAccount() {
   input.value = '';
   status.textContent = '';
   // The server data is gone; drop this device's drafts and queue for the account too.
-  try { await forgetLocalWorkspace(); } catch {}
+  let notice = '帳號已刪除。';
+  try { await forgetLocalWorkspace(); }
+  catch { notice = '帳號已刪除，但這台裝置的草稿與待送跑步沒有清除成功；請清除瀏覽器裡這個網站的資料。'; }
   closeDialog('workspace-modal');
-  signOutWithNotice('帳號已刪除。');
+  signOutWithNotice(notice);
 }
 
 // SPEC-088: end every session of the account without changing the password.
@@ -330,8 +332,7 @@ async function publicPost(path, body) {
   let data = {};
   try { data = await response.json(); } catch {}
   if (!response.ok) {
-    const detail = Array.isArray(data.detail) ? data.detail.map(item => item.msg).join('；') : data.detail;
-    throw new Error(translateError(typeof detail === 'string' ? detail : `請求失敗（HTTP ${response.status}）`));
+    throw new Error(translateError(data.detail) || `請求失敗（HTTP ${response.status}）`);
   }
   return data;
 }

@@ -30,6 +30,9 @@ MAX_SHOE_PRICE = 100_000_000.0
 MAX_SHOE_MILEAGE_KM = 1_000_000.0
 MAX_SHOE_MONTHLY_KM = 100_000.0
 MAX_MONTHLY_MILEAGE_KM = 1_000_000.0
+# SPEC-172: SQLite stores signed 64-bit integers and fails while binding a larger one, so every
+# ID, version and offset a client sends is bounded here and answers 422 instead of 500.
+SqliteInteger = Annotated[int, Field(ge=-(2**63), le=2**63 - 1)]
 ReasonableYear = Annotated[int, Field(ge=1900, le=2100)]
 CalendarMonth = Annotated[int, Field(ge=1, le=12)]
 # Mirrors backend.run_metrics.ACTIVITY_TYPES (SPEC-096).
@@ -314,7 +317,7 @@ class ShoeCreate(ShoeBase):
 
 
 class ShoeUpdate(BaseModel):
-    expected_version: int | None = Field(default=None, ge=0)
+    expected_version: SqliteInteger | None = Field(default=None, ge=0)
     nickname: str | None = Field(default=None, max_length=80)
     brand: NonBlankShoeName | None = None
     model: NonBlankShoeName | None = None
@@ -374,7 +377,7 @@ class MonthlyMileageCreate(MonthlyMileageBase):
 
 
 class MonthlyMileageUpdate(BaseModel):
-    expected_version: int | None = Field(default=None, ge=0)
+    expected_version: SqliteInteger | None = Field(default=None, ge=0)
     year: ReasonableYear | None = None
     month: CalendarMonth | None = None
     km: NonNegativeFiniteKm | None = None
@@ -404,7 +407,7 @@ class MonthlyMileageOut(MonthlyMileageBase):
 
 
 class RunningGoalUpdate(BaseModel):
-    expected_version: int | None = Field(default=None, ge=0)
+    expected_version: SqliteInteger | None = Field(default=None, ge=0)
     start_year: ReasonableYear
     monthly_km: Annotated[float, Field(gt=0, le=100_000, allow_inf_nan=False)]
 
@@ -430,7 +433,7 @@ RaceSeconds = Annotated[int, Field(ge=60, le=MAX_RUN_DURATION_SECONDS, strict=Tr
 
 
 class RaceGoalUpdate(BaseModel):
-    expected_version: int | None = Field(default=None, ge=0)
+    expected_version: SqliteInteger | None = Field(default=None, ge=0)
     race_name: Annotated[str, Field(max_length=80)] = ""
     race_date: str
     distance_km: RaceDistanceKm
@@ -491,14 +494,14 @@ class RaceGoalOut(BaseModel):
 class RaceResultCreate(BaseModel):
     """SPEC-155: the official finish time of the goal race, from race day on."""
     model_config = ConfigDict(extra="forbid")
-    expected_goal_version: int | None = Field(default=None, ge=0)
+    expected_goal_version: SqliteInteger | None = Field(default=None, ge=0)
     finish_seconds: RaceSeconds
 
 
 class RaceResultUpdate(BaseModel):
     """SPEC-155: a kept race's official time; None clears it."""
     model_config = ConfigDict(extra="forbid")
-    expected_version: int | None = Field(default=None, ge=0)
+    expected_version: SqliteInteger | None = Field(default=None, ge=0)
     finish_seconds: RaceSeconds | None
 
 
@@ -549,7 +552,7 @@ def _validate_run_pace(duration_seconds: int | None, km: float | None, activity_
 class RunBase(BaseModel):
     date: str
     km: PositiveFiniteKm
-    shoe_id: int = Field(gt=0)
+    shoe_id: SqliteInteger = Field(gt=0)
     # Optional moving time (SPEC-060); pace is derived, never accepted from clients.
     duration_seconds: RunDurationSeconds | None = None
     # SPEC-096: which statistics the run counts toward; shoes always count it.
@@ -582,10 +585,10 @@ class RunCreate(RunBase):
 
 
 class RunUpdate(BaseModel):
-    expected_version: int | None = Field(default=None, ge=0)
+    expected_version: SqliteInteger | None = Field(default=None, ge=0)
     date: str | None = None
     km: PositiveFiniteKm | None = None
-    shoe_id: int | None = Field(default=None, gt=0)
+    shoe_id: SqliteInteger | None = Field(default=None, gt=0)
     # Unlike the other fields, an explicit null clears the stored moving time.
     duration_seconds: RunDurationSeconds | None = None
     activity_type: ActivityType | None = None
@@ -679,8 +682,8 @@ class MutationCommand(BaseModel):
     model_config = ConfigDict(extra="forbid")
     operation_id: str = Field(min_length=16, max_length=128, pattern=r"^[A-Za-z0-9._:-]+$")
     kind: MutationKind
-    entity_id: int | None = Field(default=None, gt=0)
-    expected_version: int | None = Field(default=None, ge=0)
+    entity_id: SqliteInteger | None = Field(default=None, gt=0)
+    expected_version: SqliteInteger | None = Field(default=None, ge=0)
     payload: dict = Field(default_factory=dict)
 
     @model_validator(mode="after")

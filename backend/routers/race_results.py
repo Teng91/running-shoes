@@ -15,7 +15,7 @@ from backend.services import race_results
 from backend.services.errors import NotFound
 
 router = APIRouter(prefix="/api/race-results", tags=["goals"])
-ResultId = Annotated[int, Path(ge=1)]
+ResultId = Annotated[schemas.SqliteInteger, Path(ge=1)]
 
 
 def _race(db: Session, user: models.User, result_id: int) -> dict:
@@ -60,7 +60,7 @@ def update_race_result(
 @router.delete("/{result_id}")
 def delete_race_result(
     result_id: ResultId,
-    expected_version: Annotated[int | None, Query(ge=0)] = None,
+    expected_version: Annotated[schemas.SqliteInteger | None, Query(ge=0)] = None,
     current_user: models.User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):

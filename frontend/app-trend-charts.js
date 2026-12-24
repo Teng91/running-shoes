@@ -273,10 +273,10 @@ function renderLongRunChart(trends) {
       },
     },
   });
-  note.textContent = longRunText(weeks, weeklyWindowLabel(weeks, !trends.weekly_window?.has_later));
+  note.textContent = longRunText(weeks, weeklyWindowLabel(weeks, !trends.weekly_window?.has_later), weekInProgress(trends));
 }
 
-function longRunText(weeks, span = '近 16 週') {
+function longRunText(weeks, span = '近 16 週', inProgress = true) {
   const best = weeks.reduce((top, week) => (Number(week.longest_km || 0) > Number(top?.longest_km || 0) ? week : top), null);
   if (!best) return `${span}沒有跑步紀錄。`;
   // Average only finished weeks: the current week may not have had its long run yet.
@@ -285,7 +285,10 @@ function longRunText(weeks, span = '近 16 週') {
   const headline = `${span}最長 ${Number(best.longest_km).toFixed(1)} km（${Number(m)}/${Number(d)} 那週）`;
   if (!recent.length) return `${headline}。`;
   const average = recent.reduce((sum, km) => sum + km, 0) / recent.length;
-  return `${headline}；過去 ${recent.length} 週（不含本週）平均最長一次 ${average.toFixed(1)} km。`;
+  // SPEC-172: only a window that ends in the running week leaves "this week" out.
+  const label = inProgress && weeks[weeks.length - 1].partial
+    ? `過去 ${recent.length} 週（不含本週）` : `最後 ${recent.length} 個完整週`;
+  return `${headline}；${label}平均最長一次 ${average.toFixed(1)} km。`;
 }
 
 // ====== Weekday distribution (SPEC-056) ======

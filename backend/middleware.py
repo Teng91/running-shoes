@@ -133,7 +133,6 @@ class UploadLimitMiddleware:
     _paths: ClassVar[frozenset[str]] = frozenset({
         "/api/runs/import/strava",
         "/api/runs/import/strava/preview",
-        "/api/account-restore/preview",
     })
     _body_methods: ClassVar[frozenset[str]] = frozenset({"POST", "PUT", "PATCH", "DELETE"})
 

@@ -37,7 +37,7 @@ def create_invite(payload: schemas.InviteCreate, _admin: models.User = Depends(r
 
 
 @router.delete("/invites/{invite_id}")
-def revoke_invite(invite_id: int, _admin: models.User = Depends(require_admin), db: Session = Depends(get_db)):
+def revoke_invite(invite_id: schemas.SqliteInteger, _admin: models.User = Depends(require_admin), db: Session = Depends(get_db)):
     with service_errors():
         return invites.revoke_invite(db, invite_id)
 
@@ -49,7 +49,7 @@ def delete_inactive_invites(_admin: models.User = Depends(require_admin), db: Se
 
 
 @router.post("/invites/{invite_id}/delete")
-def delete_invite(invite_id: int, _admin: models.User = Depends(require_admin), db: Session = Depends(get_db)):
+def delete_invite(invite_id: schemas.SqliteInteger, _admin: models.User = Depends(require_admin), db: Session = Depends(get_db)):
     with service_errors():
         return invites.delete_invite(db, invite_id)
 

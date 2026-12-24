@@ -34,16 +34,16 @@ ARCHIVE_LIMITS = {"shoes": 5000,
 
 class BackupShoe(schemas.ShoeCreate):
     model_config = ConfigDict(extra="forbid")
-    id: int = Field(gt=0)
+    id: schemas.SqliteInteger = Field(gt=0)
     baseline_mileage: float | None = Field(default=None, ge=0, le=1_000_000, allow_inf_nan=False)
     is_deleted: bool = False
 
 
 class BackupRun(schemas.RunCreate):
     model_config = ConfigDict(extra="forbid")
-    id: int = Field(gt=0)
+    id: schemas.SqliteInteger = Field(gt=0)
     strava_id: str | None = Field(default=None, max_length=128)
-    aliases: list[Annotated[int, Field(gt=0, strict=True)]] = Field(default_factory=list, max_length=MAX_RUN_ALIASES)
+    aliases: list[Annotated[schemas.SqliteInteger, Field(gt=0, strict=True)]] = Field(default_factory=list, max_length=MAX_RUN_ALIASES)
 
     @model_validator(mode="after")
     def validate_pace(self):
@@ -114,11 +114,11 @@ class BackupImport(BaseModel):
 
 class BackupHistory(BaseModel):
     model_config = ConfigDict(extra="forbid")
-    id: int = Field(gt=0)
+    id: schemas.SqliteInteger = Field(gt=0)
     operation_id: str = Field(max_length=128)
     reason: str = Field(max_length=40)
     entity: Literal["shoes", "runs", "monthly_mileages", "running_goals"]
-    entity_id: int = Field(gt=0)
+    entity_id: schemas.SqliteInteger = Field(gt=0)
     action: Literal["insert", "update", "delete"]
     before_json: dict | None
     after_json: dict | None

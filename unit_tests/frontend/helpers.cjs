@@ -116,8 +116,13 @@ const source = `${htmlSource}\n${styleSource}\n${scriptSource}`;
 // SPEC-145: features read shared formatting through runFormat, shoeFormat, raceFormat and goalFormat (app-format.js).
 // A test context gets both; each helper resolves to the context's own function of that name
 // (a stub or an extracted copy) when it has one, else to the real app-format.js code.
-const formatSource = readText('frontend/app-format.js');
+// SPEC-172: the test VM cannot import, so raceFormat.racePlanView gets the real plan layout module
+// through importRacePlanLayout, which a test may replace before installing the namespaces again.
+const planImport = "import('./runtime/race-plan-view.mjs?v=' + encodeURIComponent(version))";
+const formatSource = readText('frontend/app-format.js').replace(planImport, 'importRacePlanLayout()');
+assert.ok(formatSource.includes('importRacePlanLayout()'), 'app-format.js imports the plan layout module');
 function installFormatNamespaces(context) {
+  context.importRacePlanLayout ||= () => import('../../frontend/runtime/race-plan-view.mjs');
   const real = vm.runInContext(`(() => {\n${formatSource}\nreturn { runFormat, shoeFormat, raceFormat, goalFormat };\n})()`, context);
   for (const [name, namespace] of Object.entries(real)) {
     context[name] = new Proxy({ ...namespace }, {

@@ -17,6 +17,7 @@ export function createWorkspaceController({ storage, session, clock, newKey, sen
   // rescan() reports (and clears) a flush() that arrived while a pass ran.
   const rescan = () => { const again = flushRequested; flushRequested = false; return again; };
   const flush = async () => valid(owner) ? drainQueue(deps, owner, valid, notify, rescan) : { synced: 0 };
+  const detach = () => { owner = null; generation++; flushing = null; flushRequested = false; };
   return Object.freeze({
     get account() { return valid(owner) ? owner.account : null; },
     async attach(account, isLegacy = null) {
@@ -26,7 +27,7 @@ export function createWorkspaceController({ storage, session, clock, newKey, sen
       const records = await storage.list(account);
       return valid(ticket) ? records : [];
     },
-    detach() { owner = null; generation++; flushing = null; flushRequested = false; },
+    detach,
     read,
     async save(kind, id, value) {
       const ticket = owner;
@@ -67,6 +68,14 @@ export function createWorkspaceController({ storage, session, clock, newKey, sen
       if (!valid(ticket)) return;
       await storage.clear(ticket.account, rows => refuseLeasedQueue(rows, clock));
       notify(ticket);
+    },
+    // SPEC-172: the account is gone, so a run being synced holds nothing back. Detaching first
+    // means nothing is written after the wipe; a send in flight finds no record to update.
+    async forget() {
+      const ticket = owner;
+      if (!valid(ticket)) return;
+      detach();
+      await storage.clear(ticket.account);
     },
   });
 }

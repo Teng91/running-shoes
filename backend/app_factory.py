@@ -112,7 +112,7 @@ async def http_exception_handler(request: Request, exc: Exception) -> Response:
 
 
 logger = logging.getLogger("running_shoes.maintenance")
-# SPEC-142: expired restore previews (up to 64 MiB each) are swept hourly, not only at startup.
+# SPEC-142: expired restore previews (up to 64 MiB per account) are swept hourly, not only at startup.
 PREVIEW_SWEEP_SECONDS = 3600.0
 
 

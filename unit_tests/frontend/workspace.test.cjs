@@ -1197,6 +1197,45 @@ test('SPEC-171 deleting an account clears and detaches the local workspace so si
   assert.equal(records.size, 0, 'sign-out after account deletion never writes drafts back');
 });
 
+test('SPEC-172 deleting the account wipes a run being synced and nothing comes back', async () => {
+  const gate = deferred(); let sends = 0;
+  const fixture = await setup(undefined, async () => { sends++; await gate.promise; });
+  const controller = fixture.create(), other = fixture.create();
+  await controller.attach('A');
+  await controller.save('drafts', 'forms', { forms: { run: { 'run-km': '5' } }, editors: {} });
+  await controller.enqueue({ date: '2026-12-24', km: 5, shoe_id: 1 }, 'deleted-account-run-01');
+  const syncing = controller.flush(); await new Promise(resolve => setImmediate(resolve));
+  assert.equal(sends, 1);
+  await assert.rejects(controller.clear(), error => error.code === 'workspace_refusal');
+  const wiping = controller.forget();
+  assert.equal(controller.account, null, 'it detaches before the wipe, so no late save follows it');
+  await controller.save('drafts', 'forms', { forms: {}, editors: {} });
+  await wiping;
+  assert.equal(fixture.storage.rows.size, 0);
+  gate.resolve(); await syncing;
+  assert.equal(fixture.storage.rows.size, 0, 'the send in flight does not restore its record');
+  await other.attach('B'); await other.save('resource', 'shoes', []);
+  await controller.forget();
+  assert.equal(fixture.storage.rows.size, 1, 'a detached workspace wipes nothing');
+});
+
+test('SPEC-172 clearing the local data refreshes the pace preview, a refused clear leaves the form alone', async () => {
+  const { context, elements, controller } = workspaceSyncContext();
+  let failure = Object.assign(Error('紀錄正在同步，請完成後再清除'), { code: 'workspace_refusal' }), hints = 0;
+  controller.clear = async () => { if (failure) throw failure; };
+  context.confirm = () => true;
+  context.registerWorkspaceRuns({ shoes: () => [], formRestored: () => { hints++; } });
+  elements['run-km'].value = '5'; elements['run-duration'].value = '25:00';
+  await context.clearLocalWorkspace();
+  assert.equal(elements['workspace-sync-status'].textContent, '紀錄正在同步，請完成後再清除');
+  assert.equal(elements['run-km'].value, '5');
+  assert.equal(hints, 0);
+  failure = null;
+  await context.clearLocalWorkspace();
+  assert.equal(elements['run-km'].value + elements['run-duration'].value, '');
+  assert.equal(hints, 1, 'the pace preview follows the emptied fields');
+});
+
 async function workspaceBridgeFixture(send) {
   const { createWorkspaceController } = await import('../../frontend/runtime/workspace-controller.mjs');
   const { createFormOperations, matchesSnapshot } = await import('../../frontend/runtime/form-operations.mjs');
