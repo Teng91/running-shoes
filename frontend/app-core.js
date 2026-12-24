@@ -90,7 +90,7 @@ function resolveTheme(preference, systemPrefersLight) {
 // Accepts a preference (light, dark or system); charts redraw when the shown theme changes.
 function applyTheme(theme) {
   themePreference = THEME_PREFERENCES.includes(theme) ? theme : 'system';
-  try { localStorage.setItem('theme', themePreference); } catch {}
+  appStorage.writeStoredValue('theme', themePreference);
   currentTheme = resolveTheme(themePreference, Boolean(systemLightQuery?.matches));
   document.body.classList.toggle('light-theme', currentTheme === 'light');
   document.querySelector('meta[name="theme-color"]')?.setAttribute('content', currentTheme === 'light' ? '#eef1f4' : '#07090c');
@@ -149,7 +149,7 @@ async function loadData({ mutation = null } = {}) {
     dataHooks.forEach(hook => hook.arrived?.(resource, value, current));
     refreshPanels(resource);
     // A slow optional source must not hold an otherwise usable screen behind boot.
-    if (typeof hideAppBoot === 'function') hideAppBoot();
+    hideAppBoot();
   };
   const completion = resourceStore.refresh(mutation, readers, scopes, applyResource);
   if (resourceStore.policy(mutation).history) dataHooks.forEach(hook => void hook.history?.());
