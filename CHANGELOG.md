@@ -2,6 +2,9 @@
 
 ## [Unreleased]
 
+### Fixed
+- **`app-local-store.js` 保留 IndexedDB request 層級錯誤並正確重試 `UnknownError`**（TENG-58、#246）：`runWorkspaceTransaction()` 原本在 `tx.onerror` 便以 `tx.error` 拒絕 Promise，但依 IndexedDB 規格此時 `tx.error` 仍為 `null`，導致所有 request 層級失敗都被蓋成一般的 `Error('無法存取本機資料')`，使 SPEC-120 的 `UnknownError` 重試失效且隱藏 `QuotaExceededError` 等真實原因。現在改在 `tx.onerror` 記錄 `event.target.error` 並等 `tx.onabort` 完成回滾後才拒絕，`fakeIndexedDB()` 也改為照真實事件順序與交易暫存回滾驗證。
+
 ## [5.7.13] - 2026-12-23
 
 ### Fixed
