@@ -4,9 +4,14 @@
 
 ### Fixed
 - **帳號設定與管理員操作登出後不再把晚到錯誤寫進下一個帳號，邀請碼到期日依帳號時區顯示**（#255、TENG-67）：`frontend/app-account.js` 的帳號設定（寄送／確認／移除 email、刪除帳號、登出所有裝置、更改密碼、載入 email 區段）與管理員視窗（載入／產生／停用／刪除邀請碼、重設臨時密碼）在請求前後比照 `saveTimeZone()` 檢查 `isCurrentAuthSession(session)`，登出或切換帳號後晚到的錯誤與回應不再覆蓋已清空的狀態列或重載邀請碼；邀請碼清單與產生結果改用 `appCalendar.localDateISO(new Date(invite.expires_at))` 依帳號時區顯示到期日（SPEC-147、SPEC-161）。
+- **同一天有兩筆同距離的路跑、一筆沒有時間時，比賽準備不再載入失敗**：`race_readiness()` 只依日期與距離排序，不再拿缺少的跑步時間和秒數比大小；`GET /api/analytics/race` 與 AI 教練的 `race_training_plan` 不再因此失敗。
+- **註冊成功後自動登入斷線時，改為提示「註冊成功！請登入」**：先前錯誤留在註冊表單，再按一次會變成「帳號已被註冊」。
+- **比賽紀錄較早送出的課表讀取晚失敗時，不再關掉較新的課表**。
+- **數字環境變數留空時使用預設值**：先前 `SMTP_PORT=` 這類空值會讓伺服器啟動失敗；填了不是整數的內容時，錯誤訊息會指出變數名稱（不印出內容）。
 
 ### Changed
 - 同步備份視窗說明與文件現況（TENG-69，#257）：`workspace-modal.html` 更正異動歷史上限為 10,000 筆並於更新匯入說明補上「比賽紀錄」；同步 `docs/user-guide.md`（移除已下線的月跑量表單與編輯草稿敘述）、`docs/architecture.md`（更新 `runtime/race-plan-view.mjs` 載入邊界、`read_models/goal_progress` 路徑、SPEC-080 更改密碼流程、SPEC-040 手機底部分頁列、SPEC-059 自動更新重載與 SPEC-159 單一 `frontend-browser` job）、`docs/testing-strategy.md`（四個功能分頁與月報）與 `README.md`（七個彈窗片段）。
+- 更正過時的文件：每個帳號的還原預覽合計上限是 30 MiB（v4.7.3 起）；`docs/architecture.md` 的限流與 LLM 設定來源、run controller 的讀取邊界與 `FLY_API_TOKEN` 的存放位置；`README.md` 補上異地備份 job 也引用該 token；`docs/testing-strategy.md` 的自動更新條件（SPEC-059）。
 
 ## [5.7.14] - 2026-12-24
 

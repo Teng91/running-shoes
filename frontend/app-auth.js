@@ -268,7 +268,7 @@ async function handleRegister() {
   if (password.length < 8) { showRegError('密碼至少 8 個字元'); return; }
   if (password !== password2) { showRegError('兩次密碼不一致'); return; }
   const operation = beginAuthOperation();
-  let authenticatedSession = null;
+  let authenticatedSession = null, registered = false;
   showAppBoot('正在建立帳號並載入資料…');
   try {
     const regRes = await appApi.authRequest(appApi.API_BASE + '/auth/register', {
@@ -284,6 +284,7 @@ async function handleRegister() {
       if (regRes.status === 500) msg = '伺服器錯誤，請稍後再試';
       throw new Error(msg);
     }
+    registered = true;
     const loginRes = await appApi.authRequest(appApi.API_BASE + '/auth/login', {
       method: 'POST', headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ username, password }),
@@ -307,7 +308,9 @@ async function handleRegister() {
     if (e.name === 'AbortError' || (authenticatedSession
       ? !isCurrentAuthSession(authenticatedSession) : !isCurrentAuthOperation(operation))) return;
     hideAppBoot();
-    showRegError(e.message);
+    // The account exists by now, so sending the sign-up again would only be refused.
+    if (registered && !authenticatedSession) showLoginNotice('註冊成功！請登入');
+    else showRegError(e.message);
   } finally { finishAuthOperation(operation); }
 }
 

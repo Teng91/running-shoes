@@ -13,7 +13,7 @@
 
 ## Goals
 
-- 讀 `FLY_API_TOKEN` 的部署、回滾與異地備份 job 都宣告 `environment: production`，其他 job 都不宣告；environment 只允許 `main` 使用，所以這三個 job 只能在 `main` 執行，token 也能放進 environment secret。目前 token 仍是 repository secret（見 rollout 的現況）。
+- 讀 `FLY_API_TOKEN` 的部署、回滾與異地備份 job 都宣告 `environment: production`，其他 job 都不宣告；environment 只允許 `main` 使用，所以這三個 job 只能在 `main` 執行，token 也能放進 environment secret。2026-12-09 起 token 已放進 environment secret（見 rollout 的現況）。
 - 異地備份改用 [age](https://age-encryption.org) 公鑰加密：CI 只有公鑰（repository variable `BACKUP_AGE_RECIPIENT`），整個 workflow 沒有任何能解密 artifact 的東西；私鑰只在維護者手上。
 - 因為 runner 解不開，加密前先確認打包內容（`.db`、`.db.sha256`、`manifest.json`），加密後確認輸出是 age 格式才上傳；明文在任何結果下都會刪除。
 - 新增 `SECURITY.md` 並開啟 private vulnerability reporting；repo 設定強制 Actions 釘選完整 SHA。

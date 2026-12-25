@@ -4,6 +4,7 @@ import tomllib
 from pathlib import Path
 from types import SimpleNamespace
 
+import pytest
 from fastapi import FastAPI, HTTPException
 from fastapi.testclient import TestClient
 from sqlalchemy import create_engine, event, text
@@ -245,6 +246,16 @@ def test_rate_limit_windows_never_outlive_bucket_retention():
     assert Settings.from_env({"MODEL_REFRESH_COOLDOWN_SECONDS": "90"}).model_refresh_cooldown_seconds == 90
     assert rate_limits.STALE_BUCKET_SECONDS == RATE_LIMIT_BUCKET_RETENTION_SECONDS
     assert rate_limits.LOGIN_FAILURE_WINDOW_SECONDS <= RATE_LIMIT_BUCKET_RETENTION_SECONDS
+
+
+def test_an_empty_number_setting_uses_its_default_and_a_wrong_one_is_named():
+    from backend.settings import Settings
+
+    names = {"MAX_RUNS_PER_USER": "", "SMTP_PORT": " ", "LLM_MAX_OUTPUT_TOKENS": "", "MODEL_REFRESH_COOLDOWN_SECONDS": ""}
+    assert Settings.from_env(names) == Settings.from_env({})
+    assert Settings.from_env({"LLM_MAX_OUTPUT_TOKENS": "1"}).llm_max_output_tokens == 256
+    with pytest.raises(ValueError, match=r"^SMTP_PORT must be a whole number$"):
+        Settings.from_env({"SMTP_PORT": "secret-pasted-here"})
 
 
 def test_fly_caps_concurrent_requests_on_the_single_small_machine():

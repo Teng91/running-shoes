@@ -163,7 +163,8 @@ def race_readiness(db: Session, user_id: int, as_of: date) -> dict:
         .filter(models.Run.user_id == user_id, PACE_RUN, models.Run.date <= as_of.isoformat())
         .all()
     )
-    runs = sorted((date.fromisoformat(day), float(km), seconds) for day, km, seconds in rows)
+    # Never compares durations: an untimed run has none (`None` and a number cannot be ordered).
+    runs = sorted(((date.fromisoformat(day), float(km), seconds) for day, km, seconds in rows), key=lambda run: run[:2])
     intensity_start = as_of - timedelta(weeks=INTENSITY_WEEKS)
     return {
         "as_of": as_of.isoformat(),

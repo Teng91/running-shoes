@@ -151,6 +151,21 @@ def test_readiness_reports_prediction_intensity_and_long_runs(client, db):
     assert client.get("/api/analytics/race").status_code == 401
 
 
+def test_same_day_runs_of_one_distance_load_with_and_without_a_time(client, db):
+    """An untimed run next to a timed one of the same day and distance once broke race preparation (HTTP 500)."""
+    user, shoe = owner(db, "race-twice-a-day")
+    today = local_today().isoformat()
+    db.add(RaceGoal(user_id=user.id, version=1, **HALF))
+    db.add_all(Run(user_id=user.id, shoe_id=shoe.id, date=today, km=5, duration_seconds=seconds)
+               for seconds in (None, 1800, None))
+    db.commit()
+
+    response = client.get("/api/analytics/race", headers=headers(user))
+    assert response.status_code == 200
+    intensity = response.json()["intensity"]
+    assert (intensity["total_seconds"], intensity["untimed_runs"]) == (1800, 2)
+
+
 def test_a_second_long_run_makes_the_build_enough():
     from unittest.mock import MagicMock
 
