@@ -46,8 +46,7 @@ function renderWeekPagers(window) {
 // "近 16 週" only for the window that ends today; older windows name their dates.
 function weeklyWindowLabel(weeks, latest) {
   if (latest || !weeks.length) return '近 16 週';
-  const label = iso => { const [, m, d] = iso.split('-'); return `${Number(m)}/${Number(d)}`; };
-  return `${label(weeks[0].week_start)}～${label(addDaysISO(weeks[weeks.length - 1].week_start, 6))} 這 16 週`;
+  return `${raceFormat.raceShortDate(weeks[0].week_start)}～${raceFormat.raceShortDate(addDaysISO(weeks[weeks.length - 1].week_start, 6))} 這 16 週`;
 }
 
 async function renderTrends() {
@@ -157,7 +156,7 @@ function renderWeeklyChart(trends) {
   const gridColor = getThemeColor('--chart-grid', '#f1f5f9');
   const weeks = trends.weekly;
   const threshold = trends.thresholds.spike_percent;
-  const labels = weeks.map(week => { const [, m, d] = week.week_start.split('-'); return `${Number(m)}/${Number(d)}`; });
+  const labels = weeks.map(week => raceFormat.raceShortDate(week.week_start));
   const [primary, partial, spike] = [['--chart-1', '#c8ff3c'], ['--chart-1-soft', 'rgba(200,255,60,.38)'], ['--chart-warn', '#ff8a1f']]
     .map(([token, fallback]) => getThemeColor(token, fallback));
   const colors = weeks.map(week => week.spike ? spike : week.partial ? partial : primary);
@@ -251,7 +250,7 @@ function renderLongRunChart(trends) {
   appCharts.drawChart('longRun', 'chart-long-run', {
     type: 'line',
     data: {
-      labels: weeks.map(week => { const [, m, d] = week.week_start.split('-'); return `${Number(m)}/${Number(d)}`; }),
+      labels: weeks.map(week => raceFormat.raceShortDate(week.week_start)),
       // An unfinished week without a run yet is not a 0 km long run.
       datasets: [{ label: '最長一次', data: weeks.map(week => (week.partial && !Number(week.longest_km) ? null : Number(week.longest_km || 0))), borderColor: lineColor,
         backgroundColor: lineColor, borderWidth: 2, pointRadius: 3, tension: .25 }],
@@ -281,8 +280,7 @@ function longRunText(weeks, span = '近 16 週', inProgress = true) {
   if (!best) return `${span}沒有跑步紀錄。`;
   // Average only finished weeks: the current week may not have had its long run yet.
   const recent = weeks.filter(week => !week.partial).slice(-4).map(week => Number(week.longest_km || 0));
-  const [, m, d] = best.week_start.split('-');
-  const headline = `${span}最長 ${Number(best.longest_km).toFixed(1)} km（${Number(m)}/${Number(d)} 那週）`;
+  const headline = `${span}最長 ${Number(best.longest_km).toFixed(1)} km（${raceFormat.raceShortDate(best.week_start)} 那週）`;
   if (!recent.length) return `${headline}。`;
   const average = recent.reduce((sum, km) => sum + km, 0) / recent.length;
   // SPEC-172: only a window that ends in the running week leaves "this week" out.

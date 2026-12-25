@@ -506,7 +506,7 @@ test('SPEC-132 a shoe export that arrives after sign-out is never downloaded', a
   let session = {}, downloads = 0;
   const gate = deferred();
   const context = vm.createContext({ document: { getElementById: id => elements[id], querySelector: () => button,
-      body: { appendChild() {}, removeChild() {} }, createElement: () => ({ click() { downloads++; } }) },
+      body: { appendChild() {} }, createElement: () => ({ click() { downloads++; }, remove() {} }) },
     window: { URL: { createObjectURL: () => 'blob:synthetic', revokeObjectURL() { revoked.push('now'); } } },
     setTimeout: (callback, delay) => { delayed.push(delay); },
     API_BASE: '/api', authHeaders: () => ({}), localDateISO: () => '2026-11-26', console, URLSearchParams,
