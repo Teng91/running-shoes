@@ -192,7 +192,7 @@ async function saveRunningGoal() {
   try {
     const goal = await appApi.apiPut('/running-goal', payload);
     if (goalSaveOperation !== operation || !isCurrentAuthSession(operation.session)) return;
-    invalidateDataResources(['goal', 'goal-progress', 'dashboard-analytics']);
+    invalidateDataResources(['goal', 'goal-progress', 'dashboard-analytics', 'training-trends', 'year-review']);
     const serverValues = goalFormValues(goal);
     applyCoreResource('goal', goal);
     const values = appForms.getFormDraft('goal').acknowledge(serverValues, operation.form, appForms.readForm(Object.keys(serverValues)));

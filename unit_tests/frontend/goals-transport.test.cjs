@@ -145,7 +145,65 @@ test('dashboard analytics cache expires by local date and goals invalidate it', 
   assert.match(loader, /const cacheKey = `\$\{cachePrefix\}\$\{month\}`/);
   assert.match(loader, /resourceStore\.read\('dashboard-analytics'/);
   assert.match(saveGoal, /expected_version: Number\(coreData\.runningGoal\.version \|\| 0\)/);
-  assert.match(saveGoal, /invalidateDataResources\(\['goal', 'goal-progress', 'dashboard-analytics'\]\)/);
+  assert.match(saveGoal, /invalidateDataResources\(\['goal', 'goal-progress', 'dashboard-analytics', 'training-trends', 'year-review'\]\)/);
+});
+
+test('saving a running goal invalidates goal-dependent caches including training-trends and year-review, while failure preserves caches', async () => {
+  const nodes = {};
+  const node = id => nodes[id] ||= {
+    id, value: '', textContent: '', innerHTML: '', hidden: false, disabled: false,
+    setAttribute() {}, contains: () => false, focus() {},
+  };
+  let refreshCalls = 0;
+  const context = vm.createContext({
+    document: { getElementById: node, activeElement: null },
+    runningGoal: { version: 1, start_year: 2026, monthly_km: 125, yearly_km: 1500 },
+    monthlyMileages: [{ year: 2026, month: 5, km: 80 }],
+    refreshPanels: () => { refreshCalls += 1; },
+  });
+  vm.runInContext(`let goalSaveOperation = null, goalProgressRequestId = 0;\n${extract('saveRunningGoal')}`, context);
+  context.prepareGoalForm();
+  nodes['goal-monthly-km'].value = '180';
+
+  const oldGoalProgress = { year: 2026, yearly_km: 1500 };
+  const oldDashboard = { goal: { monthly_km: 125 } };
+  const oldTrends = { year: 2026, cumulative: { yearly_goal_km: 1500 } };
+  const oldYearReview = { year: 2026, goal: { yearly_km: 1500, percent: 50 } };
+  const unrelatedAnnual = { year: 2026, shoes: [] };
+
+  await context.resourceStore.read('goal-progress', { key: '2026', refresh: false, loader: () => oldGoalProgress });
+  await context.resourceStore.read('dashboard-analytics', { key: '2026-05', refresh: false, loader: () => oldDashboard });
+  await context.resourceStore.read('training-trends', { key: '2026', refresh: false, loader: () => oldTrends });
+  await context.resourceStore.read('year-review', { key: '2026', refresh: false, loader: () => oldYearReview });
+  await context.resourceStore.read('annual-summary', { key: '2026', refresh: false, loader: () => unrelatedAnnual });
+
+  // Save failure must preserve every cached resource.
+  context.apiPut = async () => { throw new Error('目標儲存失敗'); };
+  await context.saveRunningGoal();
+  assert.equal(nodes['goal-settings-status'].textContent, '目標儲存失敗');
+  assert.equal(refreshCalls, 0);
+  assert.equal(context.resourceStore.peek('goal-progress'), oldGoalProgress);
+  assert.equal(context.resourceStore.peek('dashboard-analytics'), oldDashboard);
+  assert.equal(context.resourceStore.peek('training-trends'), oldTrends);
+  assert.equal(context.resourceStore.peek('year-review'), oldYearReview);
+  assert.equal(context.resourceStore.peek('annual-summary'), unrelatedAnnual);
+
+  // Save success must invalidate goal-dependent resources so refresh:false reads fetch fresh data.
+  context.apiPut = async (_, payload) => ({ ...payload, version: 2, yearly_km: payload.monthly_km * 12 });
+  await context.saveRunningGoal();
+  assert.equal(refreshCalls, 1);
+  assert.equal(context.resourceStore.peek('goal-progress'), undefined);
+  assert.equal(context.resourceStore.peek('dashboard-analytics'), undefined);
+  assert.equal(context.resourceStore.peek('training-trends'), undefined);
+  assert.equal(context.resourceStore.peek('year-review'), undefined);
+  assert.equal(context.resourceStore.peek('annual-summary'), unrelatedAnnual, 'unrelated annual summary stays cached');
+
+  const freshTrends = { year: 2026, cumulative: { yearly_goal_km: 2160 } };
+  const freshYearReview = { year: 2026, goal: { yearly_km: 2160, percent: 34.7 } };
+  const trendsResult = await context.resourceStore.read('training-trends', { key: '2026', refresh: false, loader: () => freshTrends });
+  const reviewResult = await context.resourceStore.read('year-review', { key: '2026', refresh: false, loader: () => freshYearReview });
+  assert.equal(trendsResult.value, freshTrends);
+  assert.equal(reviewResult.value, freshYearReview);
 });
 
 test('every JSON and upload helper ignores a previous session 401', async () => {
