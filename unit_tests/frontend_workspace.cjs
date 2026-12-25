@@ -141,8 +141,11 @@ module.exports = async function checkWorkspace(browser, baseUrl) {
     const deletedRunId = runs[0].id;
     assert.equal((await api(a.token, '/shoes/active'))[0].mileage, 25);
     await page.evaluate(() => { switchTab('runs'); });
-    // fill() sends the change event itself; another one would redraw the table under the click below.
-    await page.locator('#run-month').fill('2026-01');
+    // One change event in both engines. After fill(), WebKit (a plain text field there) sends another
+    // when the field loses focus, which redraws the table under the click below.
+    await page.locator('#run-month').evaluate(input => {
+      input.value = '2026-01'; input.dispatchEvent(new Event('change', { bubbles: true }));
+    });
     await page.locator('#run-table tr').filter({ hasText: '5.00 km' }).getByRole('button', { name: '編輯' }).click();
     await page.locator('#run-modal').getByRole('button', { name: '刪除', exact: true }).click();
     await page.locator('#run-modal').waitFor({ state: 'hidden' });
