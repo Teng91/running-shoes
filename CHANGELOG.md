@@ -2,6 +2,9 @@
 
 ## [Unreleased]
 
+### Fixed
+- **帳號設定與管理員操作登出後不再把晚到錯誤寫進下一個帳號，邀請碼到期日依帳號時區顯示**（#255、TENG-67）：`frontend/app-account.js` 的帳號設定（寄送／確認／移除 email、刪除帳號、登出所有裝置、更改密碼、載入 email 區段）與管理員視窗（載入／產生／停用／刪除邀請碼、重設臨時密碼）在請求前後比照 `saveTimeZone()` 檢查 `isCurrentAuthSession(session)`，登出或切換帳號後晚到的錯誤與回應不再覆蓋已清空的狀態列或重載邀請碼；邀請碼清單與產生結果改用 `appCalendar.localDateISO(new Date(invite.expires_at))` 依帳號時區顯示到期日（SPEC-147、SPEC-161）。
+
 ### Changed
 - 同步備份視窗說明與文件現況（TENG-69，#257）：`workspace-modal.html` 更正異動歷史上限為 10,000 筆並於更新匯入說明補上「比賽紀錄」；同步 `docs/user-guide.md`（移除已下線的月跑量表單與編輯草稿敘述）、`docs/architecture.md`（更新 `runtime/race-plan-view.mjs` 載入邊界、`read_models/goal_progress` 路徑、SPEC-080 更改密碼流程、SPEC-040 手機底部分頁列、SPEC-059 自動更新重載與 SPEC-159 單一 `frontend-browser` job）、`docs/testing-strategy.md`（四個功能分頁與月報）與 `README.md`（七個彈窗片段）。
 

@@ -264,7 +264,7 @@ function tableHeaders(tbodyId) {
 // SPEC-147: the account calendar of app-state.js (default zone, per-instant offsets, zone switch).
 function installAccountCalendar(context) {
   const state = source.match(/const DEFAULT_ACCOUNT_TIMEZONE = '[^']+';\nlet calendarTimeZone = DEFAULT_ACCOUNT_TIMEZONE;\nconst calendarFormatters = new Map\(\);/)[0];
-  vm.runInContext(state + '\n' + ['calendarFormatter', 'timeZoneOffsetMinutes', 'useCalendarTimeZone', 'appCalendarDate']
+  vm.runInContext(state + '\n' + ['calendarFormatter', 'timeZoneOffsetMinutes', 'useCalendarTimeZone', 'appCalendarDate', 'localDateISO']
     .map(extract).join('\n'), context);
 }
 

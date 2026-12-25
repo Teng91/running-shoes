@@ -188,10 +188,18 @@ function inviteStatus(invite) {
   return '可使用';
 }
 
+function formatInviteExpiry(value) {
+  if (!value) return '';
+  const instant = new Date(value);
+  return Number.isNaN(instant.getTime()) ? String(value).slice(0, 10) : appCalendar.localDateISO(instant);
+}
+
 async function loadInvites() {
   const target = document.getElementById('invite-list');
+  const session = captureAuthSession();
   try {
     const invites = await appApi.apiGet('/admin/invites');
+    if (!isCurrentAuthSession(session)) return;
     const inactiveCount = invites.filter(invite => !invite.active).length;
     const cleanup = inactiveCount
       ? `<div class="invite-list-actions"><button class="btn btn-sm btn-delete" data-click="delete-inactive-invites">清除失效邀請碼（${inactiveCount}）</button></div>`
@@ -201,11 +209,12 @@ async function loadInvites() {
       <tbody>${invites.map(invite => `<tr>
         <td>${esc(invite.note || '—')}</td>
         <td class="numeric">${Number(invite.used_count)}／${Number(invite.max_uses)}</td>
-        <td>${esc(String(invite.expires_at || '').slice(0, 10))}</td>
+        <td>${esc(formatInviteExpiry(invite.expires_at))}</td>
         <td>${inviteStatus(invite)}</td>
         <td class="invite-actions">${invite.active ? `<button class="btn btn-sm btn-edit" data-click="revoke-invite" data-invite-id="${Number(invite.id)}">停用</button>` : ''}<button class="btn btn-sm btn-delete" data-click="delete-invite" data-invite-id="${Number(invite.id)}" data-invite-active="${invite.active ? 'true' : 'false'}">刪除</button></td>
       </tr>`).join('')}</tbody></table></div>` : '<p class="workspace-help">還沒有邀請碼。</p>';
   } catch (error) {
+    if (!isCurrentAuthSession(session)) return;
     target.textContent = '邀請碼載入失敗：' + translateError(error.message);
   }
 }
@@ -218,25 +227,31 @@ async function createInvite() {
     max_uses: Math.min(20, Math.max(1, Number(document.getElementById('invite-uses').value) || 1)),
     days: Math.min(90, Math.max(1, Number(document.getElementById('invite-days').value) || 14)),
   };
+  const session = captureAuthSession();
   result.textContent = '產生中…';
   try {
     const invite = await appApi.apiPost('/admin/invites', body);
-    result.textContent = `邀請碼：${invite.code}（可使用 ${invite.max_uses} 次，${String(invite.expires_at).slice(0, 10)} 到期；只顯示這一次，請現在複製）`;
+    if (!isCurrentAuthSession(session)) return;
+    result.textContent = `邀請碼：${invite.code}（可使用 ${invite.max_uses} 次，${formatInviteExpiry(invite.expires_at)} 到期；只顯示這一次，請現在複製）`;
     document.getElementById('invite-note').value = '';
     document.getElementById('invite-code').value = '';
     await loadInvites();
   } catch (error) {
+    if (!isCurrentAuthSession(session)) return;
     result.textContent = '產生失敗：' + translateError(error.message);
   }
 }
 
 async function revokeInvite(id) {
   if (!Number.isInteger(id) || !confirm('停用這組邀請碼？已經用它註冊的帳號不受影響。')) return;
+  const session = captureAuthSession();
   try {
     await appApi.apiDelete('/admin/invites/' + id);
   } catch (error) {
+    if (!isCurrentAuthSession(session)) return;
     document.getElementById('invite-result').textContent = '停用失敗：' + translateError(error.message);
   }
+  if (!isCurrentAuthSession(session)) return;
   await loadInvites();
 }
 
@@ -245,21 +260,27 @@ async function deleteInvite(id, active = false) {
     ? '這組邀請碼目前還能使用，刪除後立刻失效且無法復原。已用它註冊的帳號不受影響。'
     : '刪除後無法復原，已用它註冊的帳號不受影響。';
   if (!Number.isInteger(id) || !confirm(message)) return;
+  const session = captureAuthSession();
   try {
     await appApi.apiPost('/admin/invites/' + id + '/delete', {});
   } catch (error) {
+    if (!isCurrentAuthSession(session)) return;
     document.getElementById('invite-result').textContent = '刪除失敗：' + translateError(error.message);
   }
+  if (!isCurrentAuthSession(session)) return;
   await loadInvites();
 }
 
 async function deleteInactiveInvites() {
   if (!confirm('刪除後無法復原，已用它註冊的帳號不受影響。')) return;
+  const session = captureAuthSession();
   try {
     await appApi.apiPost('/admin/invites/delete-inactive', {});
   } catch (error) {
+    if (!isCurrentAuthSession(session)) return;
     document.getElementById('invite-result').textContent = '刪除失敗：' + translateError(error.message);
   }
+  if (!isCurrentAuthSession(session)) return;
   await loadInvites();
 }
 
@@ -269,11 +290,14 @@ async function adminResetPassword() {
   const username = input.value.trim();
   if (!username) { result.textContent = '請輸入對方的帳號。'; return; }
   if (!confirm(`替「${username}」產生臨時密碼？他目前的登入都會被登出。`)) return;
+  const session = captureAuthSession();
   try {
     const reset = await appApi.apiPost('/admin/reset-password', { username });
+    if (!isCurrentAuthSession(session)) return;
     result.textContent = `「${reset.username}」的臨時密碼：${reset.temporary_password}（只顯示這一次，請對方登入後馬上到「資料與同步」→「更改密碼」換掉）`;
     input.value = '';
   } catch (error) {
+    if (!isCurrentAuthSession(session)) return;
     result.textContent = '重設失敗：' + translateError(error.message);
   }
 }
@@ -282,20 +306,24 @@ async function deleteAccount() {
   const input = document.getElementById('delete-account-password');
   const status = document.getElementById('delete-account-status');
   if (!input.value) { status.textContent = '請輸入密碼。'; return; }
-  if (!confirm(`確定要永久刪除帳號「${captureAuthSession().name}」和所有資料嗎？這個動作無法復原。`)) return;
+  const session = captureAuthSession();
+  if (!confirm(`確定要永久刪除帳號「${session.name}」和所有資料嗎？這個動作無法復原。`)) return;
   status.textContent = '刪除中…';
   try {
     await appApi.apiPost('/auth/delete-account', { password: input.value });
   } catch (error) {
+    if (!isCurrentAuthSession(session)) return;
     status.textContent = '刪除失敗：' + translateError(error.message);
     return;
   }
+  if (!isCurrentAuthSession(session)) return;
   input.value = '';
   status.textContent = '';
   // The server data is gone; drop this device's drafts and queue for the account too.
   let notice = '帳號已刪除。';
   try { await forgetLocalWorkspace(); }
   catch { notice = '帳號已刪除，但這台裝置的草稿與待送跑步沒有清除成功；請清除瀏覽器裡這個網站的資料。'; }
+  if (!isCurrentAuthSession(session)) return;
   closeDialog('workspace-modal');
   signOutWithNotice(notice);
 }
@@ -308,16 +336,19 @@ async function logoutEverywhere() {
   if (logoutEverywhereRunning) return;
   const status = document.getElementById('logout-all-status');
   if (!confirm('確定要登出所有裝置嗎？這一台也會被登出。')) return;
+  const session = captureAuthSession();
   logoutEverywhereRunning = true;
   status.textContent = '登出中…';
   try {
     await appApi.apiPost('/auth/logout-all', {});
   } catch (error) {
+    if (!isCurrentAuthSession(session)) return;
     status.textContent = '登出失敗：' + translateError(error.message);
     return;
   } finally {
     logoutEverywhereRunning = false;
   }
+  if (!isCurrentAuthSession(session)) return;
   status.textContent = '';
   closeDialog('workspace-modal');
   signOutWithNotice('已登出所有裝置，請重新登入。');
@@ -408,13 +439,15 @@ async function renderEmailSection() {
   const section = document.getElementById('email-section');
   if (!section) return;
   const requestId = ++emailRequestId;
+  const session = captureAuthSession();
   let options = null, me = null;
   try {
     const response = await fetch(appApi.API_BASE + '/auth/registration');
     options = response.ok ? await response.json() : null;
+    if (requestId !== emailRequestId || !isCurrentAuthSession(session)) return;
     me = await appApi.apiGet('/auth/me');
   } catch { options = null; }
-  if (requestId !== emailRequestId) return;
+  if (requestId !== emailRequestId || !isCurrentAuthSession(session)) return;
   section.hidden = !options?.mail_enabled;
   showBoundEmail(me?.email || null);
   // SPEC-147: another device may have changed the zone since this one last asked.
@@ -434,11 +467,14 @@ async function sendEmailCode() {
   const status = document.getElementById('email-status');
   const email = document.getElementById('email-address').value.trim();
   if (!email) { status.textContent = '請輸入 email。'; return; }
+  const session = captureAuthSession();
   status.textContent = '寄送中…';
   try {
     await appApi.apiPost('/auth/email/request', { email });
+    if (!isCurrentAuthSession(session)) return;
     status.textContent = `驗證碼已寄到 ${email}，10 分鐘內有效。沒收到請檢查垃圾郵件匣。`;
   } catch (error) {
+    if (!isCurrentAuthSession(session)) return;
     status.textContent = '寄送失敗：' + translateError(error.message);
   }
 }
@@ -448,13 +484,16 @@ async function confirmEmailCode() {
   const input = document.getElementById('email-code');
   const code = input.value.trim();
   if (!code) { status.textContent = '請輸入驗證碼。'; return; }
+  const session = captureAuthSession();
   try {
     const result = await appApi.apiPost('/auth/email/confirm', { code });
+    if (!isCurrentAuthSession(session)) return;
     input.value = '';
     document.getElementById('email-address').value = '';
     showBoundEmail(result.email);
     status.textContent = '已綁定，忘記密碼時可以用這個 email 收驗證碼。';
   } catch (error) {
+    if (!isCurrentAuthSession(session)) return;
     status.textContent = '綁定失敗：' + translateError(error.message);
   }
 }
@@ -462,11 +501,14 @@ async function confirmEmailCode() {
 async function removeEmail() {
   if (!confirm('移除綁定的 email？移除後忘記密碼就只能找管理員重設。')) return;
   const status = document.getElementById('email-status');
+  const session = captureAuthSession();
   try {
     await appApi.apiPost('/auth/email/remove', {});
+    if (!isCurrentAuthSession(session)) return;
     showBoundEmail(null);
     status.textContent = '已移除 email。';
   } catch (error) {
+    if (!isCurrentAuthSession(session)) return;
     status.textContent = '移除失敗：' + translateError(error.message);
   }
 }
@@ -480,12 +522,15 @@ async function changePassword() {
   if (password.length < 8) { status.textContent = '新密碼至少 8 個字元。'; return; }
   if (password !== password2) { status.textContent = '兩次新密碼不一致。'; return; }
   // Public request: a mistyped current password (401) must not look like an expired session.
+  const session = captureAuthSession();
   try {
-    await publicPost('/auth/change-password', { username: captureAuthSession().name, old_password: oldPassword, new_password: password });
+    await publicPost('/auth/change-password', { username: session.name, old_password: oldPassword, new_password: password });
   } catch (error) {
+    if (!isCurrentAuthSession(session)) return;
     status.textContent = '更改失敗：' + (error.message === 'Incorrect username or old password' ? '目前密碼不正確' : error.message);
     return;
   }
+  if (!isCurrentAuthSession(session)) return;
   for (const id of ids) document.getElementById(id).value = '';
   status.textContent = '';
   closeDialog('workspace-modal');
