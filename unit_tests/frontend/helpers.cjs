@@ -138,7 +138,7 @@ function installFormatNamespaces(context) {
 // reads it, so a test keeps passing doubles as apiGet, localDateISO, runShoe or refreshPanels,
 // even when it replaces one after creating the context.
 const NAMESPACES = ['appApi', 'appStorage', 'runRules', 'appCalendar', 'runLog', 'appShell', 'appForms',
-  'appInlineEdits', 'appCharts'];
+  'appInlineEdits', 'appCharts', 'appFeatures'];
 
 // A name the test gave the context: a property, or a `const`/`let` it ran there (RUN_ACTIVITY_TYPES).
 function contextBinding(context, key) {
@@ -182,6 +182,7 @@ function chartDoubles(context) {
       return (charts()[key] = new Chart(contextBinding(context, 'document').getElementById(canvasId), config));
     },
     dropCharts, dropAllCharts: () => dropCharts(...Object.keys(charts())), chartList: () => Object.values(charts()),
+    chartFont: (size, weight = '') => `${weight} ${size}px sans-serif`.trim(),
     // The shell's cache of drawn panels and the analysis year, as a test gives them.
     markPanelStale: name => contextBinding(context, 'renderedPanels')?.delete(name),
   };
@@ -302,7 +303,8 @@ function panelWiring() {
   return `const panelHooks = new Map(), resourceReaders = new Map(), dataHooks = [];
     let analysisYearPicked = false;
     if (typeof runController === 'undefined') globalThis.runController = null;
-    ${['registerPanel', 'registerResourceReader', 'registerDataHooks', 'runsResourceReader', 'chooseAnalysisYear'].map(extract).join('\n')}
+    ${['registerPanel', 'registerResourceReader', 'registerDataHooks', 'panelHooksFor', 'resourceReaderEntries',
+      'resourceReaderFor', 'notifyDataHooks', 'runsResourceReader', 'chooseAnalysisYear'].map(extract).join('\n')}
     ${featureRegistrations()}`;
 }
 

@@ -122,6 +122,7 @@ def test_drafts_run_nothing_and_change_classification_scopes_browser_and_deploy(
         # SPEC-165: check-only scripts skip browsers; only image and pipeline inputs deploy.
         (["scripts/check_architecture.py", "unit_tests/test_architecture_boundaries.py", "AGENTS.md"], "none", "false"),
         (["scripts/architecture_ratchet.json", "scripts/check_docs.py", "scripts/offsite_backup.py"], "none", "false"),
+        (["scripts/check_version.py"], "none", "false"),
         (["scripts/database_backup.py"], "none", "true"),
         (["scripts/rollback_schema_sixteen.sql", "backend/migrations.py"], "e2e_only", "true"),
         (["scripts/build_frontend.py"], "all", "false"),
@@ -335,6 +336,16 @@ def test_a_failed_release_check_rolls_back_only_when_the_schema_did_not_move():
     from backend import migrations
     source = (ROOT / "backend" / "migrations.py").read_text(encoding="utf-8")
     assert re.findall(r"^CURRENT_SCHEMA_VERSION = ([0-9]+)$", source, re.M) == [str(migrations.CURRENT_SCHEMA_VERSION)]
+
+
+def test_verify_requires_a_new_version_for_a_changed_app_shell():
+    """SPEC-173: the check runs wherever the tests do, before the long harness, and only in CI."""
+    verify_job = jobs()["verify"]
+    step = verify_job.split("      - name: Require a new version for a changed app shell\n", 1)[1]
+    assert step.startswith("        if: steps.tree_check.outputs.verified != 'true'\n"
+                           "        run: python scripts/task.py version-check\n")
+    assert verify_job.index("version-check") < verify_job.index("scripts/task.py verify\n")
+    assert "continue-on-error" not in verify_job
 
 
 def test_main_ruleset_requires_a_green_pull_request_without_bypass():

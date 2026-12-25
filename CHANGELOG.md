@@ -2,6 +2,20 @@
 
 ## [Unreleased]
 
+## [5.7.16] - 2026-12-26
+
+### Added
+- **CI 會擋下「改了前端卻沒升版號」的 PR**（SPEC-173）：`version-check` 比對 App 殼層與同版號的 release tag，內容不同就失敗並列出檔案。先前這種修改會部署上線，但已安裝的 App 收不到。
+
+### Fixed
+- **連不上伺服器時以中文說明**（SPEC-173）：登入、註冊與其他請求不再顯示瀏覽器的 `Failed to fetch`；GET 仍會重試一次。
+- **WebKit 離線測試不再偶發失敗**（SPEC-173）：測試改以拒絕連線模擬斷網，並移除測試本身的三處競態；不影響正式程式。
+
+### Changed
+- 分頁、資料與動作的登記表只在 `app-lifecycle.js` 內使用，外殼改經凍結的 `appFeatures`（SPEC-173）；跨 script 的共用名稱由 77 降到 70。
+- 每個圖表 script 只清自己畫的圖，圖表字型由 `appCharts.chartFont()` 提供（SPEC-173）。
+- 清理重複與沒有用到的程式碼（SPEC-173）：匯入共用 `yearly_goal_km()`、AI 教練共用同一則錯誤事件、移除 `toolSeq` 與 `stage` 參數，`check_docs.py` 不再重列目錄樹已盤點的路徑。
+
 ## [5.7.15] - 2026-12-26
 
 ### Fixed

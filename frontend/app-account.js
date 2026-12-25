@@ -324,7 +324,7 @@ async function deleteAccount() {
   try { await forgetLocalWorkspace(); }
   catch { notice = '帳號已刪除，但這台裝置的草稿與待送跑步沒有清除成功；請清除瀏覽器裡這個網站的資料。'; }
   if (!isCurrentAuthSession(session)) return;
-  closeDialog('workspace-modal');
+  appFeatures.closeDialog('workspace-modal');
   signOutWithNotice(notice);
 }
 
@@ -350,7 +350,7 @@ async function logoutEverywhere() {
   }
   if (!isCurrentAuthSession(session)) return;
   status.textContent = '';
-  closeDialog('workspace-modal');
+  appFeatures.closeDialog('workspace-modal');
   signOutWithNotice('已登出所有裝置，請重新登入。');
 }
 
@@ -533,7 +533,7 @@ async function changePassword() {
   if (!isCurrentAuthSession(session)) return;
   for (const id of ids) document.getElementById(id).value = '';
   status.textContent = '';
-  closeDialog('workspace-modal');
+  appFeatures.closeDialog('workspace-modal');
   signOutWithNotice('密碼已更改，請用新密碼重新登入');
 }
 

@@ -297,7 +297,7 @@ flowchart LR
 transition；`app-core.js` 組合畫面資料但不承擔 feature-specific rendering：功能 script 載入時以 `registerPanel()`（繪製、分頁打開前準備、重畫鍵）、
 `registerResourceReader()`（`loadData()` 的額外資源，例如跑步紀錄）與 `registerDataHooks()`（資源到達、整體失效、`refreshPanels()` 重繪後、匯入紀錄）登記自己，
 殼層不以名稱呼叫任何功能函式，依賴方向是 feature → shell（SPEC-101）。資料變更後的重繪只有 `appShell.refreshPanels(resource)` 一個入口（SPEC-135），晚到的資料以 `appShell.markPanelStale(name)` 要求下次重畫（SPEC-156）；
-對話框以 `registerDialog()` 登記關閉方式，其他 script 用 `closeDialog(id)`；自動更新前的忙碌判斷以 `registerBusyCheck()` 登記，`app-updates.js` 只問 `featureBusy()`（SPEC-135）。跑步 CRUD、Strava 與洞察分別位於
+對話框以 `registerDialog()` 登記關閉方式，其他 script 用 `appFeatures.closeDialog(id)`；自動更新前的忙碌判斷以 `registerBusyCheck()` 登記，`app-updates.js` 只問 `appFeatures.featureBusy()`（SPEC-135）；登記的容器只在 `app-lifecycle.js` 內，外殼與動作分派經凍結的 `appFeatures` 使用（SPEC-173）。跑步 CRUD、Strava 與洞察分別位於
 三個 module，降低修改匯入功能時誤動月曆或編輯流程的風險。
 
 ### SPEC-017：真正的依賴與狀態邊界
@@ -702,6 +702,7 @@ flowchart LR
 - **限流**：`rate_limits.consume()` 把同一請求的所有視窗放在一個交易，滿了就整筆回滾；限額來自 `app.state.settings`，不再保留記憶體桶。SPEC-071 再加上 AI 的每帳號與全站 24 小時視窗，限流桶保留 24 小時。
 - **稽核 trigger**：每次啟動依目前欄位重建，避免舊欄位清單使快照不完整或使寫入失敗。
 - **Strava**：`strava_import.parse_activity_dates()` 把 UTC 時間戳轉為帳號時區的日期（SPEC-147，路由以 `clock.zone_for(current_user)` 傳入）。`date_corrections()` 只修正仍停在舊 UTC 日期的既有活動（只對 `Asia/Taipei` 帳號），`services/strava_imports.py` 在匯入交易中移動日期與月跑量。
+- **v5.7.16**：版號檢查、功能登記的命名空間與穩定的離線測試（SPEC-173）。`app-lifecycle.js` 的登記容器不再外露，外殼、更新、對話框與動作分派只經凍結的 `appFeatures`；功能仍以頂層的 `register*()` 登記。`app-monthly-charts.js` 與 `app-trend-charts.js` 各清自己的圖；`app-api.js` 的 `fetchResponse()` 統一說明連線失敗；備份匯入改用 `read_models/goal_progress.yearly_goal_km()`（`services` → `read_models`，方向不變）。`scripts/check_version.py` 在 CI 比對 App 殼層與 release tag。
 - **v5.7.15**：比賽準備載入失敗、註冊後斷線提示與晚到回應修正。`race_readiness()` 只依日期與距離排序，不比較可能缺少的跑步時間；`settings._positive_int()` 把空值視為未設定，並在錯誤中指出變數名稱；`app-exports.js` 的 `downloadAuthenticatedBlob()` 供兩種下載共用（TENG-68）；`app-account.js` 與 `app-race-results.js` 的晚到回應先核對 session 與請求編號。模組邊界與依賴方向不變。
 - **v5.7.14**：輸入法誤送、比賽表單版本與匯出修正（SPEC-172）。課表版面模組 `runtime/race-plan-view.mjs` 只由 `app-format.js` 的 `raceFormat.racePlanView()` 載入，`app-pace-charts.js` 與 `app-race-results.js` 不再各自 `import()`；`app-race-goal.js` 以 `raceFormVersion` 記住欄位內容所屬的版本；`runtime/workspace-controller.mjs` 以 `workspace_refusal` 區分同步中的拒絕與儲存失敗（TENG-59），並新增先 detach 再清除的 `forget()` 供刪除帳號使用；`schemas.SqliteInteger` 是用戶端 ID、版本與位移的共同上限，由測試檢查整份 OpenAPI 與備份格式；`exporting.spreadsheet_safe()` 先去除控制字元再判斷公式。依賴方向不變。
 - **v5.7.13**：跨午夜預設日期、表單提示統一與狀態清理（SPEC-171）。`app-dates.js` 的 `followCalendarDay()` 由 `resumeCalendarDay()` 與 `account-timezone` 共用，跨午夜時前進未修改且無草稿的預設日／月；`app-runs.js` 的 `updateRunFormHints()` 統一購買日提醒、運動類型與配速預覽並掛在凍結的 `runLog` 命名空間；`app-workspace.js` 的 `forgetLocalWorkspace()` 清除後立即 detach；`app-race-results.js` 抽出 `loadRaceHistoryPlan()` 隨資料刷新重載展開的課表；`app-race-goal.js`、`app-shoes.js`、`app-strava.js` 與 `services/account_restore.py` 修補狀態殘留、無變更寫入與文案，並清理冗餘分支與過時註解。模組邊界與依賴方向不變。

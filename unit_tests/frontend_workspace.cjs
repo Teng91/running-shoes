@@ -23,8 +23,10 @@ module.exports = async function checkWorkspace(browser, baseUrl) {
   const a = await account('a'), b = await account('b');
   const shoe = await api(a.token, '/shoes', { brand: 'Offline', model: 'Reliable', date: '2026-01-01', mileage: 20 });
   await api(b.token, '/shoes', { brand: 'Other', model: 'Existing', date: '2026-01-01', mileage: 3 });
-  // WebKit's native emulation rejects SW navigations internally. As in the PWA
-  // harness, disconnect the origin itself and let the installed SW serve the shell.
+  // WebKit's native emulation rejects SW navigations internally, so the origin itself goes away and
+  // the installed SW serves the shell. It refuses connections (SPEC-173): when it accepted and then
+  // dropped them, WebKit reconnected over and over and sometimes left the last connection open
+  // without ever sending the request, which then hung until a timeout.
   let networkDown = false, disconnectedApi = 0, holdPreview = null, failRefreshReads = false, applyRequests = 0;
   const origin = http.createServer(async (request, response) => {
     if (holdPreview && request.url === '/api/account-restore/preview?mode=merge') {
@@ -35,19 +37,18 @@ module.exports = async function checkWorkspace(browser, baseUrl) {
       response.writeHead(500, { 'Content-Type': 'application/json' });
       response.end(JSON.stringify({ detail: 'Synthetic refresh failure' })); return;
     }
-    if (networkDown) {
-      if (request.url.startsWith('/service-worker.js')) { response.writeHead(503); response.end('// offline'); return; }
-      if (request.url.startsWith('/api/')) disconnectedApi++;
-      request.socket.destroy(); return;
-    }
     const upstream = http.request(new URL(request.url, baseUrl), { method: request.method, headers: request.headers }, result => {
       response.writeHead(result.statusCode, result.headers); result.pipe(response);
     });
     upstream.on('error', () => { if (!response.headersSent) response.writeHead(502); response.end(); });
     request.pipe(upstream);
   });
-  await new Promise(resolve => origin.listen(0, '127.0.0.1', resolve));
-  const browserUrl = 'http://127.0.0.1:' + origin.address().port;
+  const listen = port => new Promise((resolve, reject) => {
+    origin.once('error', reject); origin.listen(port, '127.0.0.1', () => { origin.off('error', reject); resolve(); });
+  });
+  const disconnect = () => new Promise(resolve => { origin.close(resolve); origin.closeAllConnections(); });
+  await listen(0);
+  const originPort = origin.address().port, browserUrl = 'http://127.0.0.1:' + originPort;
   const context = await browser.newContext({ storageState: { cookies: [], origins: [{ origin: browserUrl, localStorage: [
     { name: 'token', value: a.token }, { name: 'username', value: a.username },
   ] }] } });
@@ -60,12 +61,14 @@ module.exports = async function checkWorkspace(browser, baseUrl) {
     page = await context.newPage();
     async function setOffline(offline) {
       networkDown = offline;
+      await (offline ? disconnect() : listen(originPort));
       if (browser.browserType().name() === 'chromium') await context.setOffline(offline);
       else await page.evaluate(value => {
         localStorage.setItem('__test_network_down', value ? '1' : '0');
         window.dispatchEvent(new Event(value ? 'offline' : 'online'));
       }, offline);
     }
+    page.on('requestfailed', request => { if (networkDown && request.url().startsWith(browserUrl + '/api/')) disconnectedApi++; });
     const errors = []; page.on('pageerror', error => errors.push(error.message));
     page.on('dialog', dialog => dialog.accept());
     async function openWorkspaceSection(id) {
@@ -129,8 +132,8 @@ module.exports = async function checkWorkspace(browser, baseUrl) {
     await page.getByRole('button', { name: '關閉', exact: true }).click();
     failRefreshReads = true;
     await setOffline(false);
-    await page.evaluate(() => syncWorkspace());
-    assert.match(await page.locator('#workspace-sync-status').textContent(), /紀錄已送出，但畫面更新失敗/);
+    // Reconnecting syncs by itself; a second sync started here could finish later and replace the message.
+    await page.waitForFunction(() => document.getElementById('workspace-sync-status').textContent.includes('紀錄已送出，但畫面更新失敗'));
     failRefreshReads = false;
     await page.evaluate(() => refreshCoreData());
     await waitForAsync(page, async () => (await localWorkspace.controller.read('queue')).length === 0);
@@ -138,7 +141,8 @@ module.exports = async function checkWorkspace(browser, baseUrl) {
     const deletedRunId = runs[0].id;
     assert.equal((await api(a.token, '/shoes/active'))[0].mileage, 25);
     await page.evaluate(() => { switchTab('runs'); });
-    await page.locator('#run-month').fill('2026-01'); await page.locator('#run-month').dispatchEvent('change');
+    // fill() sends the change event itself; another one would redraw the table under the click below.
+    await page.locator('#run-month').fill('2026-01');
     await page.locator('#run-table tr').filter({ hasText: '5.00 km' }).getByRole('button', { name: '編輯' }).click();
     await page.locator('#run-modal').getByRole('button', { name: '刪除', exact: true }).click();
     await page.locator('#run-modal').waitFor({ state: 'hidden' });
@@ -173,14 +177,16 @@ module.exports = async function checkWorkspace(browser, baseUrl) {
     await page.evaluate(() => closeWorkspaceModal()); await login(b);
     await page.getByRole('button', { name: '資料與同步', exact: true }).click();
     await openWorkspaceSection('restore-title');
+    // ':enabled' waits like a person must: the input is disabled until an import has finished, and
+    // setInputFiles alone would fill it anyway without starting a preview.
     const file = { name: 'synthetic-backup.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(backup)) };
-    await page.locator('#restore-file').setInputFiles(file);
+    await page.locator('#restore-file:enabled').setInputFiles(file);
     await page.waitForFunction(() => !document.getElementById('restore-apply').disabled);
     assert.match(await page.locator('#restore-preview').textContent(), /新增 1 雙鞋、1 筆跑步/);
     await page.locator('#restore-apply').click(); await page.getByText('合併還原完成，現有內容已保留。', { exact: true }).waitFor();
     assert.equal((await api(b.token, '/runs')).length, 1);
     assert.equal((await api(b.token, '/shoes/active')).length, 2);
-    await page.locator('#restore-file').setInputFiles(file);
+    await page.locator('#restore-file:enabled').setInputFiles(file);
     await page.waitForFunction(() => !document.getElementById('restore-apply').disabled);
     assert.match(await page.locator('#restore-preview').textContent(), /新增 0 雙鞋、0 筆跑步/);
     await page.locator('#restore-apply').click(); await page.getByText('合併還原完成，現有內容已保留。', { exact: true }).waitFor();
@@ -191,7 +197,7 @@ module.exports = async function checkWorkspace(browser, baseUrl) {
     await api(a.token, `/runs/${sourceRun.id}`, { date: '2026-02-02', km: 8, shoe_id: sourceShoe.id, expected_version: sourceRun.version }, 'PUT');
     const newer = await api(a.token, '/export/account');
     await page.locator('#restore-mode').selectOption('update');
-    await page.locator('#restore-file').setInputFiles({ ...file, buffer: Buffer.from(JSON.stringify(newer)) });
+    await page.locator('#restore-file:enabled').setInputFiles({ ...file, buffer: Buffer.from(JSON.stringify(newer)) });
     await page.waitForFunction(() => !document.getElementById('restore-apply').disabled);
     assert.match(await page.locator('#restore-preview').textContent(), /將更新 1 雙鞋、1 筆跑步/);
     assert.match(await page.locator('#workspace-owner').textContent(), /目前網站：/);
@@ -240,7 +246,7 @@ module.exports = async function checkWorkspace(browser, baseUrl) {
     const recoveredArchive = await api(a.token, '/export/account?include_history=false');
     assert.equal(recoveredArchive.version, 7);
     assert.ok(recoveredArchive.runs[0].aliases.includes(cloudRun.id));
-    await page.locator('#restore-file').setInputFiles({ ...file, buffer: Buffer.from(JSON.stringify(recoveredArchive)) });
+    await page.locator('#restore-file:enabled').setInputFiles({ ...file, buffer: Buffer.from(JSON.stringify(recoveredArchive)) });
     await page.waitForFunction(() => !document.getElementById('restore-apply').disabled);
     assert.match(await page.locator('#restore-preview').textContent(), /新增 0 雙鞋、0 筆跑步/);
     await page.locator('#restore-apply').click();
@@ -295,5 +301,5 @@ module.exports = async function checkWorkspace(browser, baseUrl) {
     assert.deepEqual(errors, []);
     console.log(`PASS ${browser.browserType().name()} SPEC-027: durable drafts, account isolation, offline restart/sync, recovery and deduplicated restore`);
   } catch (error) { await saveFailure(context, page, 'workspace', error); throw error; }
-  finally { try { await closeBrowser(context); } finally { origin.closeAllConnections(); await new Promise(resolve => origin.close(resolve)); } }
+  finally { try { await closeBrowser(context); } finally { if (origin.listening) await disconnect(); } }
 };

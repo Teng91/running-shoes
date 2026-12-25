@@ -5,7 +5,7 @@ const renderedPanels = new Map();
 function invalidatePanels(resource = null) {
   if (!resource) {
     panelRevision += 1;
-    dataHooks.forEach(hook => hook.invalidated?.());
+    appFeatures.notifyDataHooks('invalidated');
     return;
   }
   // The shoes panel also draws run-derived charts (rotation timeline, distance mix). Accepting
@@ -22,7 +22,7 @@ function refreshPanels(resource = null) {
   document.getElementById('today-label').textContent = '資料日期：' + appCalendar.localDateISO().replace(/-/g, '/');
   invalidatePanels(resource);
   renderActivePanel();
-  dataHooks.forEach(hook => hook.refreshed?.(resource));
+  appFeatures.notifyDataHooks('refreshed', resource);
 }
 
 // SPEC-156: a feature whose data arrived after its panel was drawn asks for a redraw the next
@@ -39,7 +39,7 @@ function resetPanelRendering() {
 
 function renderActivePanel() {
   const name = document.querySelector('.tab-panel.active')?.dataset.panel;
-  const hooks = panelHooks.get(name) || [];
+  const hooks = appFeatures.panelHooksFor(name);
   const key = [panelRevision, currentTheme, appCalendar.localDateISO(), ...hooks.map(hook => hook.key?.() ?? '')].join('|');
   if (!name || renderedPanels.get(name) === key) return;
   renderedPanels.set(name, key);
@@ -54,7 +54,7 @@ function setMobileMenu(open) {
 function switchTab(name) {
   // Features prepare before the fields become interactive (the goal form takes its baseline);
   // the chart render runs in a later frame and must already recognize edits made in between.
-  (panelHooks.get(name) || []).forEach(hook => hook.enter?.());
+  appFeatures.panelHooksFor(name).forEach(hook => hook.enter?.());
   // Chat and the monthly report share one AI destination.
   const destination = name === 'report' ? 'agent' : name;
   document.querySelectorAll('.tab').forEach(tab => {
@@ -127,7 +127,7 @@ async function loadData({ mutation = null } = {}) {
     shoes: () => Promise.all([appApi.apiGet('/shoes/active'), appApi.apiGet('/shoes/retired')]),
     monthly: () => appApi.apiGet('/monthly-mileage'),
   };
-  for (const [name, reader] of resourceReaders) {
+  for (const [name, reader] of appFeatures.resourceReaderEntries()) {
     const scope = reader.scope?.();
     if (scope !== undefined) scopes[name] = scope;
     readers[name] = () => reader.read(scope);
@@ -143,16 +143,16 @@ async function loadData({ mutation = null } = {}) {
       return;
     }
     if (resource === 'shoes' || resource === 'monthly' || resource === 'goal') applyCoreResource(resource, value);
-    const reader = resourceReaders.get(resource);
+    const reader = appFeatures.resourceReaderFor(resource);
     const current = !reader?.current || reader.current(scopes[resource]);
     if (reader && current) reader.apply(value);
-    dataHooks.forEach(hook => hook.arrived?.(resource, value, current));
+    appFeatures.notifyDataHooks('arrived', resource, value, current);
     refreshPanels(resource);
     // A slow optional source must not hold an otherwise usable screen behind boot.
     hideAppBoot();
   };
   const completion = resourceStore.refresh(mutation, readers, scopes, applyResource);
-  if (resourceStore.policy(mutation).history) dataHooks.forEach(hook => void hook.history?.());
+  if (resourceStore.policy(mutation).history) appFeatures.notifyDataHooks('history');
   await completion;
 }
 

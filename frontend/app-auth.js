@@ -73,7 +73,7 @@ function setAuth(token, username) {
 function clearAuth({ persist = true } = {}) {
   cancelAuthOperation();
   runAuthViewHooks('sessionEnding');
-  endAuthSession(() => resetFeatureLifecycles(), { persist });
+  endAuthSession(() => appFeatures.resetFeatureLifecycles(), { persist });
   resetAuthInputs();
 }
 

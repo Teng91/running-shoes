@@ -18,7 +18,7 @@ test('startup and login show progress until the application is ready', () => {
   assert.match(initSource, /showAppView\(\{ keepBoot: true \}\)[\s\S]+await appShell\.loadData\(\);[\s\S]+hideAppBoot\(\)/);
   assert.match(loginSource, /showAppBoot\('正在登入並載入資料…'\)[\s\S]+await appShell\.loadData\(\);[\s\S]+hideAppBoot\(\)/);
   assert.match(source, /showAppBootError\('載入時間比預期久/);
-  assert.match(source, /initializeFeatureLifecycle\(\)\.then\(/);
+  assert.match(source, /appFeatures\.initializeFeatureLifecycle\(\)\.then\(/);
   assert.match(source, /return init\(\);[\s\S]+\.catch\(error =>/);
 });
 
@@ -183,8 +183,7 @@ function loadUiActions(globals = {}) {
     document: { addEventListener: (type, listener) => { listeners[type] = listener; } } });
   // SPEC-113: the real registry, every feature's registerUiActions() statement, then the dispatcher.
   const lifecycle = fs.readFileSync('frontend/app-lifecycle.js', 'utf8').replace(/\r\n/g, '\n');
-  const registry = lifecycle.slice(lifecycle.indexOf('const UI_ACTIONS = '));
-  plainVm.runInContext(`${registry}\n${featureRegistrations(/^registerUiActions\(/gm)}\n`
+  plainVm.runInContext(`${lifecycle}\n${featureRegistrations(/^registerUiActions\(/gm)}\n`
     + fs.readFileSync('frontend/app-actions.js', 'utf8') + '\nthis.UI_ACTIONS = UI_ACTIONS;', context);
   const element = (attributes, parent = null, tagName = 'BUTTON') => Object.assign(new Element(), {
     tagName, parent, dataset: attributes.dataset || {},
@@ -228,7 +227,7 @@ test('SPEC-113 features register their own UI actions; duplicates fail and the t
   const plainVm = require('node:vm');
   const fresh = plainVm.createContext({});
   const lifecycle = fs.readFileSync('frontend/app-lifecycle.js', 'utf8').replace(/\r\n/g, '\n');
-  plainVm.runInContext(lifecycle.slice(lifecycle.indexOf('const UI_ACTIONS = ')), fresh);
+  plainVm.runInContext(lifecycle, fresh);
   plainVm.runInContext("registerUiActions({ click: { 'run-page': () => 1 } });", fresh);
   assert.throws(() => plainVm.runInContext("registerUiActions({ click: { 'run-page': () => 2 } });", fresh),
     /UI action click:run-page is registered twice/);
@@ -279,7 +278,7 @@ test('SPEC-169 the cost chart names every bar by its model on whole-word lines',
       { id: 3, brand: 'New Balance', model: 'SC Elite v4', price: 7000, mileage: 200, expected_mileage: 400 },
     ],
     chartInstances: {}, getThemeColor: (_, fallback) => fallback, shoeColor: () => '#123456',
-    progressColor: () => '#123456', fitChartLabel: label => label, registerFeatureReset() {}, CHART_FONT_FAMILY: 'sans-serif',
+    progressColor: () => '#123456', fitChartLabel: label => label, registerFeatureReset() {}, chartFont: size => `${size}px sans-serif`,
     Chart: function(canvas, config) { configs[canvas.id] = config; this.destroy = () => {}; },
   });
   vm.runInContext(`${['calc', 'fmtDate', 'wrapChartLabel', 'shortenToWidth'].map(extract).join('\n')}\n${fs.readFileSync('frontend/app-shoe-charts.js', 'utf8')}`, context);

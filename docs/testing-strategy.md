@@ -121,6 +121,7 @@ runner 會自行尋找 Windows 或 Unix 的專案虛擬環境。
 | 架構邊界 | `python3 scripts/task.py architecture-check` |
 | Secret／credential 風險 | `python3 scripts/task.py security-check` |
 | 文件／harness | `python3 scripts/task.py docs-check` |
+| 前端殼層要發佈 | `python3 scripts/task.py version-check`（CI 在每個 PR 執行） |
 | 跨模組或 release | `python3 scripts/task.py verify`；大改動使用 `verify-all` |
 
 SPEC-020 的明確 traceability 見 `docs/specs/020-transactional-features-and-document-contracts.md`。
@@ -317,6 +318,10 @@ SPEC-032：合成資料驗證歷史筆數上限（v4.7.3 起 10,000／10,001）�
 ## SPEC-161 換帳號清空分析頁與帳號設定，跨午夜的點擊不吃掉重新整理
 
 [規格與具名案例](specs/161-frontend-state-resets.md) 以 `vm` 執行各功能實際的 `registerFeatureReset` 敘述：登出後個人最佳、比賽卡片、課表、熱力圖、年度回顧與各圖說明清空，進行中的載入作廢；帳號設定的 email、驗證碼與六個狀態文字清空，「移除 email」隱藏；匯出對話框關閉、錯誤清除。跨午夜後先點擊或打開表單，下一次 focus 仍作廢依今天計算的資源並重畫一次。
+
+## SPEC-173 版號檢查、功能登記與離線測試
+
+[規格與具名案例](specs/173-version-guard-registry-and-offline-suite.md) 以暫存 Git repo 驗證 `version-check`：殼層改變而版號已發佈時失敗並列出檔案，只改後端或版號未發佈時通過，淺層 checkout 結果相同，連不上 `origin` 時失敗。Node 測試確認連線失敗的中文說明、`appFeatures` 是登記表的唯一出口，以及每個圖表 script 只清自己的圖。離線瀏覽器測試關閉轉送伺服器來模擬斷網；接受連線後再切斷會讓 WebKit 偶爾留下不送請求的連線，不要改回去。
 
 ## SPEC-172 輸入法誤送、比賽表單版本與匯出
 

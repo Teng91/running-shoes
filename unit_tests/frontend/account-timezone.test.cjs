@@ -221,7 +221,7 @@ function authCalendarPage(now, { apiGet = async () => null, includeRuns = false 
       addEventListener() {},
     },
     registerFeatureReset: (_name, fn) => resets.push(fn),
-    resetFeatureLifecycles: () => resets.forEach(fn => fn()),
+    appFeatures: { resetFeatureLifecycles: () => resets.forEach(fn => fn()) },
     registerBusyCheck() {},
     registerUiActions() {},
     registerDialog() {},

@@ -59,7 +59,7 @@ registerDataHooks({
 
 // ====== Monthly Mileage Charts ======
 function renderMonthlyCharts() {
-  appCharts.dropCharts('monthlyYear', 'shoeStacked', 'yearlyTotal', 'yearOverYear', 'weekly', 'cumulative', 'longRun', 'weekday');
+  appCharts.dropCharts('monthlyYear', 'shoeStacked', 'yearlyTotal', 'yearOverYear');
   populateYearSelect();
   renderMonthlyYearChart();
   renderShoeStackedChart();
@@ -196,7 +196,7 @@ function renderYearlyTotalChart() {
           if (!bar) return;
           ctx.save();
           ctx.fillStyle = mainTextColor;
-          ctx.font = 'bold 12px "DIN Alternate", Bahnschrift, "Segoe UI", system-ui, sans-serif';
+          ctx.font = appCharts.chartFont(12, 'bold');
           ctx.textAlign = 'center';
           ctx.fillText(v.toFixed(0), bar.x, bar.y - 6);
           ctx.restore();
@@ -264,7 +264,7 @@ function renderMonthlyYearChart() {
         ctx.lineTo(chartArea.right, yPx);
         ctx.stroke();
         ctx.fillStyle = lineColor;
-        ctx.font = '11px "DIN Alternate", Bahnschrift, "Segoe UI", system-ui, sans-serif';
+        ctx.font = appCharts.chartFont(11);
         ctx.textAlign = 'right';
         ctx.fillText('月均 ' + avg.toFixed(1) + ' km', chartArea.right - 6, yPx - 6);
         ctx.restore();

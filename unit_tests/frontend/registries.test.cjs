@@ -32,6 +32,7 @@ test('SPEC-135 every dialog registers how it closes; Escape and backdrop clicks 
   });
   vm.runInContext(`const dialogClosers = new Map();
     ${['registerDialog', 'closeDialog', 'initializeDialogs'].map(extract).join('\n')}
+    const appFeatures = { closeDialog };
     ${registrations}`, context);
   const registered = [...vm.runInContext('dialogClosers', context).keys()];
   assert.deepEqual([...registered].sort(), [...ids].sort(), 'each overlay in the page has exactly one registration');
@@ -201,7 +202,7 @@ test('SPEC-156 shared state has one owner: the shell, forms, inline edits and ch
   plain.runInContext(['app-lifecycle.js', 'app-inline-editors.js', 'app-charts.js'].map(file => readText('frontend/' + file)).join('\n'), context);
   const read = code => plain.runInContext(code, context);
   const json = code => JSON.parse(plain.runInContext(`JSON.stringify(${code})`, context));
-  assert.equal(read('[appForms, appInlineEdits, appCharts].every(Object.isFrozen)'), true);
+  assert.equal(read('[appForms, appInlineEdits, appCharts, appFeatures].every(Object.isFrozen)'), true);
   assert.equal(read('appForms.readForm === readForm && appInlineEdits.beginInlineEdit === beginInlineEdit'), true);
   // The snapshot matcher arrives with the native module after this script loaded.
   read('formSnapshotMatches = (a, b) => JSON.stringify(a) === JSON.stringify(b)');
@@ -220,7 +221,9 @@ test('SPEC-156 shared state has one owner: the shell, forms, inline edits and ch
   // Each piece of shared state is named only in the script that owns it.
   const owners = { renderedPanels: 'app-core.js', drawnCharts: 'app-charts.js', selectedYear: 'app-monthly-charts.js',
     dashboardAnalyticsRequest: 'app-run-insights.js', localWorkspace: 'app-workspace.js', inlineEditors: 'app-inline-editors.js',
-    coreDataStore: 'app-resources.js', LIFECYCLE_MONITOR_PERCENT: 'app-format.js' };
+    coreDataStore: 'app-resources.js', LIFECYCLE_MONITOR_PERCENT: 'app-format.js',
+    // SPEC-173: the registry's maps, read by others only through appFeatures.
+    ...Object.fromEntries(['panelHooks', 'resourceReaders', 'dataHooks', 'dialogClosers', 'busyChecks', 'UI_ACTIONS'].map(name => [name, 'app-lifecycle.js'])) };
   for (const [name, owner] of Object.entries(owners)) {
     const bare = new RegExp(String.raw`(?<![\w$.'"])${name}(?![\w$])(?!\s*:)`);
     for (const file of scriptPaths.filter(path => !path.endsWith('/' + owner))) {
@@ -235,6 +238,42 @@ test('SPEC-156 shared state has one owner: the shell, forms, inline edits and ch
   for (const name of ['loadData', 'refreshCoreData', 'refreshPanels', 'renderActivePanel', 'markPanelStale', 'switchTab', 'setMobileMenu']) {
     assert.match(shell.slice(shell.indexOf('const appShell = Object.freeze({')), new RegExp(String.raw`\b${name}: \w*\s*=>|\b${name}: \([^)]*\) =>`), name);
   }
+});
+
+test('SPEC-173 the shell asks the registry through appFeatures and cannot change it', () => {
+  const plain = require('node:vm');
+  const context = plain.createContext({ calls: [] });
+  plain.runInContext(readText('frontend/app-lifecycle.js'), context);
+  const read = code => plain.runInContext(code, context);
+  read(`registerPanel('runs', { render: () => calls.push('render') });
+    registerResourceReader('runs', { read: () => 'page' });
+    registerDataHooks({ arrived: (...values) => calls.push(values.join()) });
+    registerDataHooks({ refreshed: resource => calls.push('refreshed ' + resource) });
+    registerBusyCheck(() => calls.length > 9);`);
+  read("appFeatures.panelHooksFor('runs').forEach(hook => hook.render()); appFeatures.panelHooksFor('missing').forEach(() => calls.push('never'))");
+  read("appFeatures.notifyDataHooks('arrived', 'runs', 1, true); appFeatures.notifyDataHooks('refreshed', 'goal'); appFeatures.notifyDataHooks('history')");
+  assert.deepEqual([...context.calls], ['render', 'runs,1,true', 'refreshed goal']);
+  assert.equal(read("appFeatures.resourceReaderFor('runs').read()"), 'page');
+  assert.equal(read('appFeatures.featureBusy()'), false);
+  read('appFeatures.resourceReaderEntries().pop()');
+  assert.equal(read('appFeatures.resourceReaderEntries().length'), 1, 'the list is a copy');
+});
+
+test('SPEC-173 each chart script drops only the charts it draws, and trends clear before they load', () => {
+  for (const file of scriptPaths.filter(path => !path.endsWith('/app-charts.js'))) {
+    const code = withoutComments(file);
+    const keys = call => [...code.matchAll(new RegExp(String.raw`appCharts\.${call}\(([^)]*)`, 'g'))]
+      .flatMap(([, list]) => (call === 'drawChart' ? list.split(',').slice(0, 1) : list.split(',')))
+      .flatMap(value => [...value.matchAll(/'(\w+)'/g)].map(match => match[1]));
+    const drawn = new Set(keys('drawChart'));
+    assert.deepEqual(keys('dropCharts').filter(key => !drawn.has(key)), [], `${file} drops another script's chart`);
+  }
+  const order = [];
+  const registration = featureRegistrations(/^registerPanel\(/gm).split('registerPanel(').find(text => text.includes('renderTrends'));
+  const context = require('node:vm').createContext({ Chart() {}, registerPanel: (_name, hooks) => hooks.render(),
+    appCharts: { dropCharts: (...keys) => order.push(...keys) }, renderTrends: () => order.push('load') });
+  require('node:vm').runInContext('registerPanel(' + registration, context);
+  assert.deepEqual(order, ['weekly', 'cumulative', 'longRun', 'weekday', 'load']);
 });
 
 test('SPEC-145 the settings modal runs the open and close hooks features register', () => {

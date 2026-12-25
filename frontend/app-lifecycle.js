@@ -138,3 +138,35 @@ function registerUiActions(actionsByType) {
     }
   }
 }
+
+// app-actions.js takes the table once every feature has registered; from then on it is frozen.
+function installUiActions() {
+  Object.values(UI_ACTIONS).forEach(Object.freeze);
+  return Object.freeze(UI_ACTIONS);
+}
+
+// What the shell asks: the hooks of one panel, the registered readers, and a call to every data hook
+// that listens to an event (arrived, invalidated, refreshed or history).
+function panelHooksFor(name) {
+  return panelHooks.get(name) || [];
+}
+
+function resourceReaderEntries() {
+  return [...resourceReaders];
+}
+
+function resourceReaderFor(name) {
+  return resourceReaders.get(name);
+}
+
+function notifyDataHooks(event, ...values) {
+  for (const hook of dataHooks) hook[event]?.(...values);
+}
+
+// SPEC-173: the registry's other side, for the shell, the updater, the dialogs and the dispatcher, as
+// one frozen namespace. Features register with the bare register*() functions, which the load-order
+// check follows (SPEC-106); the maps and lists behind them stay private to this script.
+const appFeatures = Object.freeze({
+  initializeFeatureLifecycle, resetFeatureLifecycles, featureBusy, closeDialog, installUiActions,
+  panelHooksFor, resourceReaderEntries, resourceReaderFor, notifyDataHooks,
+});

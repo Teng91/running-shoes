@@ -7,6 +7,7 @@ from typing import Any, Protocol
 from backend import models
 from backend.backup_contract import AccountBackup
 from backend.race_result_rules import goal_edit_patch
+from backend.read_models.goal_progress import yearly_goal_km
 from backend.run_metrics import counts_toward_training
 
 # A run after the import: (shoe key, date, km, activity type). A shoe key is ('existing', target ID)
@@ -70,7 +71,7 @@ def _goal_changes(plan: ImportTargets, backup: AccountBackup, changes: ImportCha
     if backup.running_goal and plan.goal:
         goal = backup.running_goal
         changes.goal = changed_fields(plan.goal, {'start_year': goal.start_year, 'monthly_km': goal.monthly_km,
-                                                  'yearly_km': round(goal.monthly_km * 12, 2)})
+                                                  'yearly_km': yearly_goal_km(goal.monthly_km)})
 
 
 def _race_changes(plan: ImportTargets, backup: AccountBackup, changes: ImportChanges) -> None:

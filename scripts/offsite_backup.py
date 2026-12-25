@@ -31,7 +31,7 @@ FLY_RETRY_DELAYS_SECONDS = (10, 30)
 FLY_TIMEOUT_SECONDS = 300
 
 
-def _fly_attempt(arguments: list[str], stage: str) -> tuple[str | None, str]:
+def _fly_attempt(arguments: list[str]) -> tuple[str | None, str]:
     """One Fly CLI call: its stdout, or None and why it failed."""
     try:
         result = subprocess.run(
@@ -57,7 +57,7 @@ def _fly_command(arguments: list[str], *, stage: str, partial: Path | None = Non
     for delay in (*FLY_RETRY_DELAYS_SECONDS, None):
         if partial is not None:
             partial.unlink(missing_ok=True)
-        output, reason = _fly_attempt(arguments, stage)
+        output, reason = _fly_attempt(arguments)
         if output is not None:
             return output
         reasons.append(reason)

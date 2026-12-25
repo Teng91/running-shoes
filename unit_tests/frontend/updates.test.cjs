@@ -38,7 +38,7 @@ function updateContext({ version = 'v1', storage = new Map(), globals = {} } = {
   });
   vm.runInContext([constant('APP_UPDATE_ATTEMPT_KEY'), 'const busyChecks = [];', ...['registerBusyCheck', 'featureBusy',
     'initializeAppUpdates', 'appUpdateBusy', 'readAppUpdateAttempt', 'writeAppUpdateAttempt', 'showAppUpdate', 'applyAppUpdate'].map(extract),
-  featureRegistrations(/^registerBusyCheck\(/gm)].join('\n'), context);
+  'const appFeatures = { featureBusy };', featureRegistrations(/^registerBusyCheck\(/gm)].join('\n'), context);
   context.initializeAppUpdates();
   return {
     context, elements, storage, timers, clock,

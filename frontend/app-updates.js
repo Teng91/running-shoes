@@ -84,7 +84,7 @@ function initializeAppUpdates() {
 // completed AI turns survive a reload; a streaming answer, an open dialog or typed text do not.
 // SPEC-135: each feature registers its own check (registerBusyCheck); this script names none.
 function appUpdateBusy() {
-  return Boolean(document.querySelector('.modal-overlay.active')) || featureBusy();
+  return Boolean(document.querySelector('.modal-overlay.active')) || appFeatures.featureBusy();
 }
 
 function readAppUpdateAttempt() {
