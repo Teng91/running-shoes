@@ -366,13 +366,11 @@ async function renderYearReview() {
     if (requestId === yearReviewRequestId) appShell.markPanelStale('monthly');
     return;
   }
-  const [, endMonth, endDay] = (review.end_date || '').split('-').map(Number);
   title.textContent = review.complete || !review.end_date
-    ? `${year} 年度回顧` : `${year} 年度回顧（統計到 ${endMonth}/${endDay}）`;
+    ? `${year} 年度回顧` : `${year} 年度回顧（統計到 ${raceFormat.raceShortDate(review.end_date)}）`;
   if (!review.end_date) { target.innerHTML = `<p class="chart-note">${year} 年還沒開始。</p>`; return; }
   if (!review.has_runs) { target.innerHTML = '<p class="chart-note">這一年還沒有跑步紀錄。</p>'; return; }
   const km = value => `${Number(value).toFixed(1)} km`;
-  const md = iso => { const [, m, d] = iso.split('-').map(Number); return `${m}/${d}`; };
   // An unfinished year is compared with the same span of the previous year (SPEC-055).
   const versus = review.complete ? `${year - 1} 年` : `${year - 1} 年同期`;
   const change = review.previous_year_km
@@ -384,8 +382,8 @@ async function renderYearReview() {
     appCharts.reviewCard('總跑量', km(review.total_km), [change, goal].filter(Boolean).join('<br>')),
     appCharts.reviewCard('跑步', `${review.run_count} 次`, `${review.run_days} 天有跑（${review.active_day_percent}% 的日子）`),
     appCharts.reviewCard('平均每次', km(review.average_km), `最長連續 ${review.longest_streak_days} 天`),
-    appCharts.reviewCard('最長一次', km(longest.km), `${md(longest.date)} · ${esc(shoeFormat.shoeName(longest.shoe_id))}`),
-    appCharts.reviewCard('最多的一週', km(review.biggest_week.km), `${md(review.biggest_week.week_start)} 那週`),
+    appCharts.reviewCard('最長一次', km(longest.km), `${raceFormat.raceShortDate(longest.date)} · ${esc(shoeFormat.shoeName(longest.shoe_id))}`),
+    appCharts.reviewCard('最多的一週', km(review.biggest_week.km), `${raceFormat.raceShortDate(review.biggest_week.week_start)} 那週`),
     appCharts.reviewCard('最多的月份', `${review.biggest_month.month} 月`, km(review.biggest_month.km)),
     appCharts.reviewCard('最常穿', esc(shoeFormat.shoeName(review.top_shoe.shoe_id)), `${km(review.top_shoe.km)} · ${review.top_shoe.runs} 次`),
     appCharts.reviewCard('買鞋', `${review.shoes_bought} 雙`, review.shoes_bought

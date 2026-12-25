@@ -3,6 +3,7 @@
 ## [Unreleased]
 
 ### Fixed
+- **儲存跑量目標後同步更新訓練趨勢與年度回顧**（TENG-65、#253）：`saveRunningGoal()` 成功後除了失效 `goal`、`goal-progress` 與 `dashboard-analytics`，也一併失效 `training-trends` 與 `year-review` 快取，讓同一頁的每週跑量目標線、年度累計目標線與年度回顧目標百分比立即改用最新目標重繪；儲存失敗時維持既有快取不變。
 - **帳號設定與管理員操作登出後不再把晚到錯誤寫進下一個帳號，邀請碼到期日依帳號時區顯示**（#255、TENG-67）：`frontend/app-account.js` 的帳號設定（寄送／確認／移除 email、刪除帳號、登出所有裝置、更改密碼、載入 email 區段）與管理員視窗（載入／產生／停用／刪除邀請碼、重設臨時密碼）在請求前後比照 `saveTimeZone()` 檢查 `isCurrentAuthSession(session)`，登出或切換帳號後晚到的錯誤與回應不再覆蓋已清空的狀態列或重載邀請碼；邀請碼清單與產生結果改用 `appCalendar.localDateISO(new Date(invite.expires_at))` 依帳號時區顯示到期日（SPEC-147、SPEC-161）。
 - **同一天有兩筆同距離的路跑、一筆沒有時間時，比賽準備不再載入失敗**：`race_readiness()` 只依日期與距離排序，不再拿缺少的跑步時間和秒數比大小；`GET /api/analytics/race` 與 AI 教練的 `race_training_plan` 不再因此失敗。
 - **註冊成功後自動登入斷線時，改為提示「註冊成功！請登入」**：先前錯誤留在註冊表單，再按一次會變成「帳號已被註冊」。
@@ -11,6 +12,7 @@
 
 ### Changed
 - 同步備份視窗說明與文件現況（TENG-69，#257）：`workspace-modal.html` 更正異動歷史上限為 10,000 筆並於更新匯入說明補上「比賽紀錄」；同步 `docs/user-guide.md`（移除已下線的月跑量表單與編輯草稿敘述）、`docs/architecture.md`（更新 `runtime/race-plan-view.mjs` 載入邊界、`read_models/goal_progress` 路徑、SPEC-080 更改密碼流程、SPEC-040 手機底部分頁列、SPEC-059 自動更新重載與 SPEC-159 單一 `frontend-browser` job）、`docs/testing-strategy.md`（四個功能分頁與月報）與 `README.md`（七個彈窗片段）。
+- 清理圖表、支出與匯出模組的重複程式碼與無作用防護（TENG-68，#256）：`app-exports.js` 抽出共用的 `downloadAuthenticatedBlob()` 處理 `Content-Disposition`、session 檢查與 60 秒延遲釋放；`app-trend-charts.js` 與 `app-monthly-charts.js` 的月／日格式化改用 `raceFormat.raceShortDate()`；`app-spending.js` 的圖表提示框改呼叫 `fmtMoney()` 並移除 `renderSpendingCards()` 不可達的 `!summary` 防護；移除 `app-pace-charts.js` `paceAxis()` 未使用的 `extra` 參數，並將 `app-strava.js` 的 SPEC-047 註解移回 `stravaDateCorrectionText()`。
 - 更正過時的文件：每個帳號的還原預覽合計上限是 30 MiB（v4.7.3 起）；`docs/architecture.md` 的限流與 LLM 設定來源、run controller 的讀取邊界與 `FLY_API_TOKEN` 的存放位置；`README.md` 補上異地備份 job 也引用該 token；`docs/testing-strategy.md` 的自動更新條件（SPEC-059）。
 
 ## [5.7.14] - 2026-12-24

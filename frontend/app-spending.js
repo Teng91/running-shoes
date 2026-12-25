@@ -73,7 +73,6 @@ function onSpendingYearChange() {
 
 function renderSpendingCards() {
   const summary = coreData.spendingSummary;
-  if (!summary) return;
   const start = calendarMonthParts(summary.start_month);
   const highest = summary.highest_month;
   const spanLabel = start ? `從 ${start.year}/${String(start.month).padStart(2, '0')} 到今月，共 ${summary.month_span} 個月` : '無購買紀錄';
@@ -131,7 +130,7 @@ function renderSpendingChart() {
         legend: { display: false },
         tooltip: {
           callbacks: {
-            label: ctx => '$' + Math.round(ctx.raw).toLocaleString(),
+            label: ctx => fmtMoney(ctx.raw),
           },
         },
       },
@@ -183,7 +182,7 @@ function renderSpendingYearlyChart() {
         legend: { display: false },
         tooltip: {
           callbacks: {
-            label: ctx => '$' + Math.round(ctx.raw).toLocaleString(),
+            label: ctx => fmtMoney(ctx.raw),
           },
         },
       },
