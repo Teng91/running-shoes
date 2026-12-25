@@ -229,6 +229,7 @@ flowchart LR
     HTML --> State[app-state.js<br/>coreData / appStorage / runRules / appCalendar]
     State --> Session[app-session.js<br/>captureAuthSession]
     Session --> Format[app-format.js<br/>runFormat / shoeFormat / raceFormat / goalFormat]
+    Format --> RacePlanView[runtime/race-plan-view.mjs<br/>訓練課表排版]
     Format --> API
     API[app-api.js<br/>appApi] --> AuthUI[app-auth.js<br/>session lifecycle]
     AuthUI --> Streams[app-streams.js<br/>JSON SSE lifecycle]
@@ -270,9 +271,7 @@ flowchart LR
     Charts --> TrendCharts[app-trend-charts.js<br/>訓練趨勢]
     Charts --> PaceCharts[app-pace-charts.js<br/>配速分析]
     PaceCharts --> RaceGoal[app-race-goal.js<br/>目標賽事表單]
-    PaceCharts --> RacePlanView[runtime/race-plan-view.mjs<br/>訓練課表排版]
     PaceCharts --> RaceResults[app-race-results.js<br/>比賽紀錄]
-    RaceResults --> RacePlanView
     GoalsUI -.-> MileageCharts
     Core --> Spending[app-spending.js]
     Core --> Bootstrap[app.js<br/>init / dialog wiring]
@@ -325,8 +324,8 @@ Registry 繼續清理其他 feature，即使個別 reset 失敗；錯誤只記�
 
 `GET /api/runs/summary` 以日期／鞋款 grouping 供完整月曆與卡片；`GET /api/runs` 每頁最多取 201 筆判斷
 200 筆明細是否有下一頁，可加 day 篩選。切明細頁不截斷統計，日曆鞋款點選改為篩選當日明細。
-`/running-goal/progress` 與首頁／月報使用同一 `goals.goal_progress`，不混入手動歷史調整。
-`/running-goal/year` 的 `goals.year_goal_overview` 以同一 `goal_progress` 加上一次月份 group-by，今天應達里程與訓練趨勢共用 `yearly_goal_to_date`。
+`/running-goal/progress` 與首頁／月報使用同一 `read_models/goal_progress.goal_progress`，不混入手動歷史調整。
+`/running-goal/year` 的 `read_models/goal_progress.year_goal_overview` 以同一 `goal_progress` 加上一次月份 group-by，今天應達里程與訓練趨勢共用 `yearly_goal_to_date`。
 `/spending/summary` 在後端依日曆年月計算平均，前端只排版；支出非首頁必要請求，失敗局部重試。
 `shoe_metrics` 統一 ShoeOut、分析、匯出與工具成本／壽命數值；前端只處理格式與比例單位。
 Run list reload 與 aggregate reload 共用 request identity，切月份時不讓晚到明細覆寫目前月份，其他彙總仍可更新。
@@ -337,7 +336,7 @@ Dialog manager 使用 role/aria-modal/label、背景 inert、Tab trap 與 Escape
 
 [SPEC-013](specs/013-auth-modal-and-module-boundaries.md) 再依責任分離月跑量 CRUD、匯出、目標與兩類圖表；
 `app-charts.js` 僅保存共用 registry／label utilities，各 feature 保留既有函式契約。
-登入／註冊／更改密碼共用單一 auth operation，具有 AbortController、generation 與物件 identity；
+登入／註冊共用單一 auth operation（SPEC-013 原含更改密碼；SPEC-080 起更改密碼移至登入後的 `app-account.js`，改由 `publicPost()` 送出，不共用 auth operation），具有 AbortController、generation 與物件 identity；
 切換表單或 clearAuth 使舊操作失效，回應及 JSON body 後都再次檢查。成功登入後改以新 session
 保護後續資料載入，舊 finally 不解鎖或隱藏新操作的 UI。
 跑鞋視窗的 create/update/delete/move 共用 context 級鎖與原始 version/session，close/logout 失效 context。
@@ -384,7 +383,7 @@ sequenceDiagram
 ```
 
 登入後的 UI shell 由 `index.html` 與 `styles.css` 組成：桌面使用左側 sidebar 保存全域導覽與帳號操作，
-右側 workspace 只呈現唯一 active feature panel；窄螢幕則轉為單欄精簡頂部列，透過帶 ARIA 展開狀態的按鈕顯示同一組導覽及帳號操作，選取功能後收起。`app-core.js` 只同步 active、
+右側 workspace 只呈現唯一 active feature panel；窄螢幕則轉為單欄精簡頂部列搭配固定的底部分頁列（SPEC-040 起取代舊版單一收合選單）：主要導覽分頁固定在底部，頂部帶 ARIA 展開狀態的按鈕只展開帳號操作，操作後收起。`app-core.js` 只同步 active、
 ARIA 與 `agent-mode` 狀態，不以 inline style 決定 shell 幾何，因此功能 rendering 與 responsive layout 維持單向依賴。
 
 [SPEC-015](specs/015-run-log-home.md) 定義跑步日誌為固定首頁：`app.js` 在 init 驗證登入前
@@ -486,8 +485,7 @@ Service Worker 不攔截 `/api/`，因此資料與 SSE 永遠走網路；靜態 
 不再用新版 network HTML 覆寫舊 cache。install 先下載、讀完 response body（避免有限連線池被未讀 body 佔住）、
 檢查 MIME 與 HTML revision，再保存完整 shell；成功才 skipWaiting，activate 只清理本 app 前綴的舊 cache。
 新版安裝失敗保留既有 shell。首次安裝與 v3.2.2 舊 worker 遷移需要連網；全新離線裝置無法憑空載入 app。
-`app-updates.js` 透過 controllerchange/message 比較安裝的 shell revision；只有完整新版啟用後顯示通知，
-不強制重載。通知在認證區外，所以登入前也能看到；使用者確認後才 reload，可能丟棄未儲存的草稿。
+`app-updates.js` 透過 controllerchange/message 比較安裝的 shell revision；只有完整新版啟用後才顯示更新通知（通知在認證區外，登入前也能看到）。SPEC-014／SPEC-049 原先一律由使用者確認後才 reload；SPEC-059 起，在未忙碌且處於背景、剛回到前景尚未操作或閒置 5 分鐘時會自動重新載入，其餘情況仍留待使用者確認後才 reload。
 `.mjs` 與 `.js` 都必須通過 JavaScript MIME 檢查。載入順序、CSS sources 與 worker module list 由同一 manifest 生成。
 [SPEC-018](specs/018-pwa-origin-vary.md) 對公開同源 shell cache lookup 忽略 CORS 的 Vary variant，
 使預快取與 module 的 Origin 差異不影響離線載入；精確 URL／query、同源限制與 API 排除仍維持。
@@ -575,7 +573,7 @@ flowchart LR
     Bridge[Resource bridge] --> Store
     Bridge --> Caches[Feature cache adapters]
     Store --> Session[Injected session / ownership]
-    CI[Independent layout / CRUD / PWA jobs] --> Watchdog[Python process watchdog]
+    CI[frontend-browser job<br/>layout / CRUD / PWA suites] --> Watchdog[Python process watchdog]
     Watchdog --> Stage[Engine / stage deadlines]
     Stage --> Capture[Error first / bounded capture and close]
 ```
@@ -590,8 +588,7 @@ Goal 以 baseline 比較 draft，reconcile 處理背景重繪，acknowledge 處�
 `architecture-check` 的 `core_data_violations()` 擋住替換 view、寫入欄位、就地修改與讀取已移除的全域變數（SPEC-094、SPEC-095）。
 Native module 不讀 DOM、認證 storage 或 HTTP，architecture-check 同樣限制新 module。
 
-Browser capture 的錯誤文字先保存，截圖／trace 及 teardown 分別限時。Python watchdog 處理 IPC 完全卡住的程序樹，
-三個 CI jobs 以 composite setup 共用鎖定依賴，沒有彼此的成功依賴；diagnostics roundtrip 只依賴 PWA job。
+Browser capture 的錯誤文字先保存，截圖／trace 及 teardown 分別限時。Python watchdog 處理 IPC 完全卡住的程序樹；SPEC-024 原以三個獨立 CI jobs 搭配 composite setup 執行並由 PWA job 帶動 diagnostics roundtrip，SPEC-159 起合併為單一 `frontend-browser` job（`needs: verify`），共用容器與鎖定依賴並依變更範圍執行版面、CRUD E2E、PWA 套件與 diagnostics roundtrip。
 細部期限與可保留產物的限制見 README 及測試策略；驗證一律使用暫存 DB／合成 context。
 
 ## 12. SPEC-025：匯入生命週期與有界分析
