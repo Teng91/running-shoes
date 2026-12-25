@@ -60,7 +60,7 @@ router 只處理輸入、認證與 domain error 的 HTTP mapping，不能 commit
 Strava 匯入使用同一交易邊界；SPEC-020 當時無 schema migration，維持 schema 2。SPEC-023 新增 nickname 的 schema 3，詳見第 10 節。
 
 `dependencies.get_settings` 從 `app.state.settings` 提供 CRUD 與匯入配額；註冊容量與 middleware upload budget
-也由 app instance 決定。外部 provider discovery／LLM 設定與既有 rate-limit module 保留 process runtime policy。
+也由 app instance 決定。限流上限讀 app settings，LLM 設定由 `create_app` 注入 `LLMConfig`（SPEC-093）；只有今日免費模型清單的快取仍由整個程序共用（SPEC-053）。
 `read_models/run_statistics.py` 提供共用月／上月同期／YTD calendar bounds 與單一 conditional aggregate；
 reports 將同一份 totals 傳給 goal progress，避免重複計算；歷史手動月跑量仍是另一種資料來源。
 
@@ -77,8 +77,8 @@ flowchart LR
 ```
 
 `runtime/run-controller.mjs` 擁有日誌明細、summary、分頁、年度 cache、request identity、editor、retry key。
-`app-runs.js` 注入 JSON transport 與 auth session，負責表單／DOM；`app-core.js`、insights 與年度圖表透過
-controller.state 整合，不再共享各自的 run state globals。Boot 等待 native modules 完成後才初始化登入。
+`app-runs.js` 注入 JSON transport 與 auth session，負責表單／DOM；其他 script 不碰 run controller，
+跑步洞察與 Strava 只讀 `app-runs.js` 的凍結 `runLog`（SPEC-154）。Boot 等待 native modules 完成後才初始化登入。
 成功回應清理前比對原始表單值，保留等待期間的新草稿與查看月份；reset 作廢舊帳號操作。
 
 ### SPEC-021：認證寫入與文件數量契約
@@ -650,7 +650,7 @@ v3.10.0 保留上述所有權與 schema 5。`services/account_restore.py` 增加
 
 ### SPEC-030：獨立預覽與最小寫入
 
-v3.10.1／schema 6 將預覽主鍵改為 `(user_id, token)`，交易保留舊預覽，不改動業務表。建立新預覽只清理過期項目並檢查本人 8 份／64 MiB 上限，DELETE 只捨棄指定本人 token；hash、資料 revision 與回執保護仍有效。
+v3.10.1／schema 6 將預覽主鍵改為 `(user_id, token)`，交易保留舊預覽，不改動業務表。建立新預覽只清理過期項目並檢查本人 8 份／64 MiB 上限（v4.7.3 起為 30 MiB），DELETE 只捨棄指定本人 token；hash、資料 revision 與回執保護仍有效。
 
 `account_restore.py` 僅擁有解析、預覽、交易及回執；`account_import_plan.py` 在保留 SQLite writer 後載入本人快照、來源 mapping 與預先確定的 run targets，預覽和套用共用；`account_import.py` 依計畫寫入，不能自行 commit。`services/mileage.py` 擁有帳號日誌對帳，只有數值改變才更新版本。相同欄位不產生 ORM UPDATE，日期比較先統一 UTC 語意，額外紀錄不因 no-op 匯入而失效。
 
@@ -702,6 +702,7 @@ flowchart LR
 - **限流**：`rate_limits.consume()` 把同一請求的所有視窗放在一個交易，滿了就整筆回滾；限額來自 `app.state.settings`，不再保留記憶體桶。SPEC-071 再加上 AI 的每帳號與全站 24 小時視窗，限流桶保留 24 小時。
 - **稽核 trigger**：每次啟動依目前欄位重建，避免舊欄位清單使快照不完整或使寫入失敗。
 - **Strava**：`strava_import.parse_activity_dates()` 把 UTC 時間戳轉為帳號時區的日期（SPEC-147，路由以 `clock.zone_for(current_user)` 傳入）。`date_corrections()` 只修正仍停在舊 UTC 日期的既有活動（只對 `Asia/Taipei` 帳號），`services/strava_imports.py` 在匯入交易中移動日期與月跑量。
+- **v5.7.15**：比賽準備載入失敗、註冊後斷線提示與晚到回應修正。`race_readiness()` 只依日期與距離排序，不比較可能缺少的跑步時間；`settings._positive_int()` 把空值視為未設定，並在錯誤中指出變數名稱；`app-exports.js` 的 `downloadAuthenticatedBlob()` 供兩種下載共用（TENG-68）；`app-account.js` 與 `app-race-results.js` 的晚到回應先核對 session 與請求編號。模組邊界與依賴方向不變。
 - **v5.7.14**：輸入法誤送、比賽表單版本與匯出修正（SPEC-172）。課表版面模組 `runtime/race-plan-view.mjs` 只由 `app-format.js` 的 `raceFormat.racePlanView()` 載入，`app-pace-charts.js` 與 `app-race-results.js` 不再各自 `import()`；`app-race-goal.js` 以 `raceFormVersion` 記住欄位內容所屬的版本；`runtime/workspace-controller.mjs` 以 `workspace_refusal` 區分同步中的拒絕與儲存失敗（TENG-59），並新增先 detach 再清除的 `forget()` 供刪除帳號使用；`schemas.SqliteInteger` 是用戶端 ID、版本與位移的共同上限，由測試檢查整份 OpenAPI 與備份格式；`exporting.spreadsheet_safe()` 先去除控制字元再判斷公式。依賴方向不變。
 - **v5.7.13**：跨午夜預設日期、表單提示統一與狀態清理（SPEC-171）。`app-dates.js` 的 `followCalendarDay()` 由 `resumeCalendarDay()` 與 `account-timezone` 共用，跨午夜時前進未修改且無草稿的預設日／月；`app-runs.js` 的 `updateRunFormHints()` 統一購買日提醒、運動類型與配速預覽並掛在凍結的 `runLog` 命名空間；`app-workspace.js` 的 `forgetLocalWorkspace()` 清除後立即 detach；`app-race-results.js` 抽出 `loadRaceHistoryPlan()` 隨資料刷新重載展開的課表；`app-race-goal.js`、`app-shoes.js`、`app-strava.js` 與 `services/account_restore.py` 修補狀態殘留、無變更寫入與文案，並清理冗餘分支與過時註解。模組邊界與依賴方向不變。
 - **v5.7.12**：漏跑步、跨年連續天數與過期分頁（SPEC-170）。`read_models/runs.recent_strava_imports()` 提供下次匯入的起點 `latest_run_date`，`strava_import.filter_rows()` 改回傳區間內外兩組，由 `strava_preview.build_preview()` 回報區間外的新活動；`trends.days_run_before()` 讓連續天數跨年，趨勢、年度回顧與 AI 工具共用；`audit_schema._DELETED_FLOORS` 在刪除時墊高 `entity_sequences`，`identifiers` 另配置比賽紀錄 ID 與目標賽事的起始版本（`first_race_goal_version`）。`dataRefreshPolicy` 移除未使用的 `monthly`。模組邊界與依賴方向不變。
@@ -731,7 +732,7 @@ flowchart LR
 - **v5.5.4**：課表把每週拆成幾次跑（SPEC-151）。`read_models/race_plan` 依起點期間的跑步筆數決定每週次數（`runs_per_week`），為每週排出 `runs` 並由它們加總 `quality_runs`；`runtime/race-plan-view.mjs` 新增「建議怎麼跑」欄。模組邊界與依賴方向不變。
 - **v5.5.3**：課表跟著多跑的量往上排（SPEC-150）。`read_models/race_plan._planned_weeks` 逐週處理所有階段，`_adapted` 依已結束的兩週往下（SPEC-123）或往上調整，每週新增 `raised`；`runtime/race-plan-view.mjs` 標示「已調升」。模組邊界與依賴方向不變。
 - **v5.5.2**：前端 transport 收進 `appApi` 命名空間（SPEC-149）。`app-api.js` 對其他 script 只提供凍結的 `appApi`（成員沿用原函式名稱），24 個 script 改經它呼叫；串流以 `appApi.responseSession()` 讀取回應的 session，不再直接讀私有的 `authenticatedResponses`。跨 script 名稱基準 132 → 118；依賴方向不變（feature → transport）。
-- **v5.5.1**：公開 repo 的 secret 範圍與公鑰加密備份（SPEC-148）。部署、回滾與異地備份 job 改在只允許 `main` 的 `production` environment 執行（`FLY_API_TOKEN` 仍是 repository secret，改放 environment 的新 token 在 CI 無法 SSH，見 SPEC-148 的現況）；`verify.yml` 的 `deploy`、`rollback` 與 `offsite-backup.yml` 的 `backup` 是唯一宣告該 environment 的 job（`test_deploy_workflow` 把關）。異地備份改以 age 加密給 repository variable `BACKUP_AGE_RECIPIENT` 的公鑰，CI 不再持有能解密 artifact 的通行碼；加密前確認封存內容、加密後確認 age 格式才上傳。模組邊界與依賴方向不變。
+- **v5.5.1**：公開 repo 的 secret 範圍與公鑰加密備份（SPEC-148）。部署、回滾與異地備份 job 改在只允許 `main` 的 `production` environment 執行（當時 `FLY_API_TOKEN` 仍是 repository secret；2026-12-09 起改為 `production` environment secret，見 SPEC-148 的現況）；`verify.yml` 的 `deploy`、`rollback` 與 `offsite-backup.yml` 的 `backup` 是唯一宣告該 environment 的 job（`test_deploy_workflow` 把關）。異地備份改以 age 加密給 repository variable `BACKUP_AGE_RECIPIENT` 的公鑰，CI 不再持有能解密 artifact 的通行碼；加密前確認封存內容、加密後確認 age 格式才上傳。模組邊界與依賴方向不變。
 - **v5.5.0**：帳號時區（SPEC-147）。Schema 15 新增 `users.timezone`（IANA 名稱，預設 `Asia/Taipei`；回滾腳本 `scripts/rollback_schema_fifteen.sql` 保留欄位）。`clock.py` 仍是唯一的時區規則來源：有帳號 row 的路由用 `clock.user_today(current_user)`，只有 user id 的讀取模型 fallback、`services/runs.py` 與 `tools/db_tools.py` 用新的 `read_models/account_clock.py`；request schema 只擋晚於 UTC+14 今天的跑步日期，`services/runs.reject_future_run_date()` 依帳號的今天回 422（新的 `services.errors.Unprocessable`）。`PUT /api/auth/timezone` 由 `services/accounts.set_timezone()` 寫入；備份格式維持 v6。前端 `app-state.js` 以 `Intl.DateTimeFormat` 依每個時間點計算偏移，`app-account.js` 擁有帳號時區並以 window 事件 `account-timezone` 通知 `app-state.js` 與 `app-dates.js`，不新增跨 script 名稱。
 - **v5.4.1**：執行環境升級到 Python 3.13（SPEC-146）。正式映像的基底改為以 digest 固定的 `python:3.13-slim`，CI、Ruff 與 mypy 的目標版本跟著改為 3.13，`test_deploy_workflow` 確認各處版本一致；模組邊界與依賴方向不變。
 - **v5.4.0**：review 強化與前端解耦（SPEC-142～145）。`middleware.UploadLimitMiddleware` 在解析前限制每個 `/api/` 請求內容（`Settings.max_api_body_bytes`，上傳路徑各自的上限不變），讀完內容後把後續 `receive()` 交回原連線，SSE 仍收得到真正的中斷；`forecasting.rate_window_days()` 以第一筆跑步起算新鞋的月均（14～90 天）；`llm.current_config()` 沒有注入時不讀環境；`app_factory` 不提供 `templates/`、`css/` 與 `assets.json`，並在 lifespan 每小時清除過期的還原預覽；`services/account_import_changes.ImportTargets`（Protocol）取代型別檢查時的循環匯入。`credentials.create_access_token()` 記錄 `auth_time`，`auth.get_current_session()` 提供驗證過的 claims，`POST /api/auth/refresh`（`accounts.renew_session()`）換發新 token，但不超過登入後 30 天；前端 `app-auth.js` 在 token 過半時續期，`startAuthSession(…, { renewal: true })` 只接受同一個帳號的 token，`isCurrentAuthSession` 以帳號延續 session。`verify.yml` 的瀏覽器重跑保留第一次的診斷並寫入 run summary；新增 `rollback` job：release-check 失敗且這次 commit 的 schema 與部署前相同時，以 `flyctl deploy --image <上一版> --rollback` 回到上一版。前端新增 `app-format.js`，跑步、跑鞋、比賽與目標的共用格式化以凍結的 namespace 提供，功能不再從 `app-runs.js`／`app-dashboard.js` 取用；目標進度與訓練趨勢各自登記月度分頁 hook（`app-goals.js` 移到 `app-monthly-charts.js` 之後載入），換年度只重畫分頁；比賽目標由 `app-race-goal.js` 擁有，`onRaceGoalShown(goal)` 交付讀到的值，存檔後 `refreshPanels('race')`；Strava 匯入歷史與帳號還原以 `refreshPanels('strava-history')`／`refreshPanels('account-history')` 通知；`onWorkspaceModalOpen(opened, { closed })` 讓異動歷史與還原自行登記；年度堆疊圖的請求計數移回 `app-monthly-charts.js`，`run-controller` 不再持有 `annualRequest`。依賴方向改為 feature → app-format／shell／workspace，`cross_script_names` 由 153 降為 132。

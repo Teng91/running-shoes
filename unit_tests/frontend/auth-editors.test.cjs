@@ -45,6 +45,30 @@ test('register callbacks cannot mutate a replacement session', async () => {
   }
 });
 
+test('a sign-in that fails right after a successful sign-up asks to sign in, not to register again', async () => {
+  const { context, elements, controls, state } = authOperationContext();
+  const notices = [];
+  context.showLoginNotice = text => notices.push(text);
+  elements['reg-username'].value = 'Friend';
+  for (const id of ['reg-password', 'reg-password2']) elements[id].value = 'password';
+  const failAt = step => {
+    let calls = 0;
+    return async () => {
+      if (++calls === step) throw new Error('connection lost');
+      return { ok: true, status: 200, json: async () => ({}) };
+    };
+  };
+  context.fetch = failAt(2);
+  await context.handleRegister();
+  assert.deepEqual([notices, state.writes], [['註冊成功！請登入'], []]);
+  assert.equal(controls[0].disabled, false);
+
+  // The sign-up itself failing still belongs to the sign-up form.
+  context.fetch = failAt(1);
+  await context.handleRegister();
+  assert.deepEqual([notices.length, state.writes], [1, ['connection lost']]);
+});
+
 test('all shoe mutations lock their snapshot and leave replacement drafts and sessions untouched', async () => {
   const definition = source.slice(source.indexOf('class ShoeModal {'), source.indexOf('// 初始化一次'));
   for (const action of ['submit', 'delete', 'move']) {

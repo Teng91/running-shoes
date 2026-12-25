@@ -164,6 +164,27 @@ test('SPEC-171 refreshing race history reloads an open race plan', async () => {
   assert.equal(nodes['race-history-plan'].hidden, true);
 });
 
+test('an older plan read that fails late never closes the newer plan of the same race', async () => {
+  const { context, nodes } = resultsContext({ current: null, races: [kept] });
+  const reads = [];
+  context.apiGet = () => new Promise((resolve, reject) => reads.push({ resolve, reject }));
+  context.raceFormat = { ...context.raceFormat, racePlanView: async () => ({ rows: '<tr><td>new</td></tr>', note: 'note' }) };
+  const older = context.loadRaceHistoryPlan(kept), newer = context.loadRaceHistoryPlan(kept);
+  reads[1].resolve({});
+  await newer;
+  reads[0].reject(new Error('older read failed'));
+  await older;
+  assert.equal(nodes['race-history-plan'].hidden, false);
+  assert.equal(nodes['race-result-status'].textContent, '');
+
+  // The newest read failing still closes the plan and says why.
+  const latest = context.loadRaceHistoryPlan(kept);
+  reads[2].reject(new Error('latest read failed'));
+  await latest;
+  assert.equal(nodes['race-history-plan'].hidden, true);
+  assert.equal(nodes['race-result-status'].textContent, 'latest read failed');
+});
+
 test('TENG-66 a 409 on race result save or delete refreshes the list so reopening or retrying uses the new version', async () => {
   let served = { current: { ...current }, races: [{ ...kept }] };
   const { context, nodes, calls } = resultsContext(served);

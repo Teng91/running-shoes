@@ -244,7 +244,8 @@ async function loadRaceHistoryPlan(race) {
     document.getElementById('race-history-plan-note').textContent = view.note;
     document.getElementById('race-history-plan').hidden = false;
   } catch (failure) {
-    if (failure.name === 'AbortError' || !isCurrentAuthSession(session) || raceHistoryPlanId !== race.id) return;
+    if (failure.name === 'AbortError' || !isCurrentAuthSession(session)
+      || requestId !== raceHistoryPlanRequestId || raceHistoryPlanId !== race.id) return;
     closeRaceHistoryPlan();
     status.textContent = failure.message || '課表載入失敗。';
   }

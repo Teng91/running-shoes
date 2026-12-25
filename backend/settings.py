@@ -22,8 +22,16 @@ MAX_MODEL_REFRESH_COOLDOWN_SECONDS = 3600
 DEV_FALLBACK_SECRET_KEY = "development-only-insecure-secret-key-change-me"
 
 
-def _positive_int(values: Mapping[str, str], name: str, default: int) -> int:
-    return max(1, int(values.get(name, str(default))))
+def _positive_int(values: Mapping[str, str], name: str, default: int, *, minimum: int = 1) -> int:
+    """A whole-number setting; an empty value counts as unset, and an error names the variable."""
+    raw = values.get(name, "").strip()
+    if not raw:
+        return default
+    try:
+        return max(minimum, int(raw))
+    except ValueError:
+        # The value itself stays out of the log: a secret may have been pasted here.
+        raise ValueError(f"{name} must be a whole number") from None
 
 
 REGISTRATION_MODES = ("invite", "open", "closed")
@@ -148,7 +156,7 @@ class Settings:
                 _positive_int(env, "MODEL_REFRESH_COOLDOWN_SECONDS", 60),
             ),
             model_refresh_global_per_minute=_positive_int(env, "MODEL_REFRESH_GLOBAL_PER_MINUTE", 10),
-            llm_max_output_tokens=max(256, int(env.get("LLM_MAX_OUTPUT_TOKENS", "4096"))),
+            llm_max_output_tokens=_positive_int(env, "LLM_MAX_OUTPUT_TOKENS", 4096, minimum=256),
             openrouter_default_model=env.get("OR_MODEL") or None,
             restore_preview_rate_limit_per_minute=_positive_int(env, "RESTORE_PREVIEW_RATE_LIMIT_PER_MINUTE", 20),
             restore_preview_global_rate_limit_per_minute=_positive_int(
