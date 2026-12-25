@@ -7,6 +7,7 @@ from sqlalchemy.orm import Session
 from backend import models
 from backend.backup_contract import AccountBackup
 from backend.read_models.account_clock import account_today
+from backend.read_models.goal_progress import yearly_goal_km
 from backend.services.account_import_plan import ImportPlan
 from backend.services.errors import Conflict
 from backend.services.fingerprints import payload_hash
@@ -152,7 +153,7 @@ def _import_goal(db: Session, uid: int, backup: AccountBackup, plan: ImportPlan,
         _update_fields(existing_goal, plan.changes.goal)
     else:
         db.add(models.RunningGoal(user_id=uid, start_year=goal.start_year, monthly_km=goal.monthly_km,
-                                  yearly_km=round(goal.monthly_km * 12, 2), version=1))
+                                  yearly_km=yearly_goal_km(goal.monthly_km), version=1))
 
 
 def _import_race_goal(db: Session, uid: int, backup: AccountBackup, plan: ImportPlan, update_existing: bool) -> None:

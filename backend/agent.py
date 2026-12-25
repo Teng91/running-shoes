@@ -174,7 +174,7 @@ def _prefetch_plan(
         db_args: dict[str, Any] = {}
         yield agent_protocol.sse({"type": "tool", "name": tool_name, "args": db_args})
         if db is None or user_id is None:
-            yield agent_protocol.sse({"type": "error", "text": "無法執行資料庫工具：缺少使用者資料庫上下文。"})
+            yield agent_protocol.sse(_MISSING_DATABASE_EVENT)
             return search_fails, search_calls, executed_calls, search_payloads
         output = _execute_tool_safely(tool_name, db_args, db, user_id)
         yield agent_protocol.tool_done_event(tool_name, output)

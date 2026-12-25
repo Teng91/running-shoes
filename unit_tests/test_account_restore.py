@@ -242,6 +242,22 @@ def test_export_uses_one_read_snapshot_while_another_connection_writes(workspace
         assert db.get(models.Shoe, shoe_id).mileage == 25
 
 
+def test_imported_goals_store_the_shared_annual_target(workspace):
+    """SPEC-173: adding and updating a goal from an archive both use the derived two-decimal target."""
+    from backend.read_models.goal_progress import yearly_goal_km
+    with workspace.sessions() as db:
+        payload = archive(db)
+        for operation, mode, monthly_km, yearly_km in (("add-goal-operation", "merge", 12.3, 147.6),
+                                                       ("update-goal-operation", "update", 33.33, 399.96)):
+            payload['running_goal'] = {'start_year': 2026, 'monthly_km': monthly_km, 'yearly_km': 1}
+            preview = account_restore.preview_restore(db, 2, json.dumps(payload).encode(), workspace.config, mode)
+            account_restore.apply_restore(db, 2, preview['token'], operation, workspace.config)
+            db.expire_all()
+            goal = db.query(models.RunningGoal).filter_by(user_id=2).one()
+            assert (goal.monthly_km, goal.yearly_km) == (monthly_km, yearly_km)
+            assert goal.yearly_km == yearly_goal_km(monthly_km)
+
+
 def test_update_import_refreshes_existing_data_and_recalculates_totals(workspace):
     from backend.services import report_storage, runs
     with workspace.sessions() as db:

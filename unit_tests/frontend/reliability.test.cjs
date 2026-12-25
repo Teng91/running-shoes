@@ -117,7 +117,7 @@ test('SPEC-087 a browser that blocks site storage still starts and keeps the log
   for (const file of ['app-lifecycle.js', 'app-state.js', 'app-session.js', 'app-auth.js']) {
     nodeVm.runInContext(readText('frontend/' + file), context, { filename: file });
   }
-  context.resetFeatureLifecycles = () => {};
+  nodeVm.runInContext('featureLifecycle = { reset() {} }', context);
   const state = names => nodeVm.runInContext(`JSON.stringify([${names}])`, context);
   assert.equal(state("authToken, currentUser, appStorage.readStoredValue('theme')"), '[null,null,null]');
   context.setAuth('synthetic-token', 'synthetic-user');
@@ -152,10 +152,27 @@ test('SPEC-019 transient GETs retry once but writes and 401 never retry', async 
   assert.equal((await context.apiGet('/test')).recovered, true); assert.equal(calls, 2);
   calls = 0;
   context.fetch = async () => { calls++; throw new TypeError('synthetic offline'); };
-  await assert.rejects(context.apiPost('/runs', {}, { idempotencyKey: 'operation-0000001' }), /offline/);
+  await assert.rejects(context.apiPost('/runs', {}, { idempotencyKey: 'operation-0000001' }), /無法連線到伺服器/);
   assert.equal(calls, 1);
   calls = 0; context.fetch = async () => { calls++; return { status: 401 }; };
   await assert.rejects(context.apiGet('/test'), /登入已過期/); assert.equal(calls, 1);
+});
+
+test('SPEC-173 a connection that fails is explained in Chinese on sign-in and on every other request', async () => {
+  const context = transportContext(); let calls = 0;
+  const failures = [new TypeError('Failed to fetch'), new TypeError('Load failed')];
+  const message = '無法連線到伺服器，請檢查網路後重試。';
+  for (const failure of failures) {
+    context.fetch = async () => { calls++; throw failure; };
+    // It stays a TypeError with its cause: a GET is still retried once, and streams recognise it.
+    for (const send of [() => context.authRequest('/api/auth/login', {}), () => context.apiGet('/test'), () => context.authenticatedFetch('/x')]) {
+      await assert.rejects(send(), error => error.name === 'TypeError' && error.message === message && error.cause === failure);
+    }
+  }
+  assert.equal(calls, 8, 'one sign-in, two GET attempts and one stream for each browser');
+  // Any other failure, such as a cancelled request, passes through unchanged.
+  context.fetch = async () => { throw new DOMException('stopped', 'AbortError'); };
+  await assert.rejects(context.authRequest('/api/auth/login', {}), { name: 'AbortError', message: 'stopped' });
 });
 
 test('SPEC-019 request cancellation does not retry and SSE remains outside the JSON deadline', async () => {

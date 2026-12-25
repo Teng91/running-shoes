@@ -12,12 +12,16 @@ if (typeof Chart !== 'undefined') {
   });
 }
 
+// The canvas font of text a chart draws itself, in the same face as its axes.
+function chartFont(size, weight = '') {
+  return `${weight} ${size}px ${CHART_FONT_FAMILY}`.trim();
+}
 
 // Keep full data labels for tooltips; only shorten the axis presentation.
 function fitChartLabel(label, chart, widthFraction) {
   const ctx = chart.ctx;
   ctx.save();
-  ctx.font = `11px ${CHART_FONT_FAMILY}`;
+  ctx.font = chartFont(11);
   const result = shortenToWidth(ctx, String(label ?? ''), Math.min(160, chart.width * widthFraction));
   ctx.restore();
   return result;
@@ -28,7 +32,7 @@ function fitChartLabel(label, chart, widthFraction) {
 function wrapChartLabel(label, chart, maxWidth, maxLines = 3) {
   const ctx = chart.ctx;
   ctx.save();
-  ctx.font = `11px ${CHART_FONT_FAMILY}`;
+  ctx.font = chartFont(11);
   const lines = [];
   for (const word of String(label ?? '').trim().split(/\s+/).filter(Boolean)) {
     const joined = lines.length ? `${lines[lines.length - 1]} ${word}` : '';
@@ -77,4 +81,4 @@ function reviewCard(label, value, sub = '') {
   return `<div class="review-card"><div class="review-label">${label}</div><div class="review-value">${value}</div>${sub ? `<div class="review-sub">${sub}</div>` : ''}</div>`;
 }
 
-const appCharts = Object.freeze({ drawChart, dropCharts, dropAllCharts, chartList, fitChartLabel, wrapChartLabel, reviewCard });
+const appCharts = Object.freeze({ drawChart, dropCharts, dropAllCharts, chartList, chartFont, fitChartLabel, wrapChartLabel, reviewCard });

@@ -31,10 +31,10 @@ const shoeShareLabels = {
       const km = shareKm(value);
       const percentage = value / total * 100;
 
-      ctx.font = '700 11px "DIN Alternate", Bahnschrift, "Segoe UI", system-ui, sans-serif';
+      ctx.font = appCharts.chartFont(11, 700);
       ctx.strokeText(`${km} km`, x, y - 6);
       ctx.fillText(`${km} km`, x, y - 6);
-      ctx.font = '700 10px "DIN Alternate", Bahnschrift, "Segoe UI", system-ui, sans-serif';
+      ctx.font = appCharts.chartFont(10, 700);
       ctx.strokeText(`${percentage.toFixed(1)}%`, x, y + 6);
       ctx.fillText(`${percentage.toFixed(1)}%`, x, y + 6);
     });
@@ -382,7 +382,7 @@ function timelineTodayPlugin(today) {
       ctx.setLineDash([4, 4]);
       ctx.beginPath(); ctx.moveTo(position, chartArea.top); ctx.lineTo(position, chartArea.bottom); ctx.stroke();
       ctx.fillStyle = todayColor;
-      ctx.font = '10px "DIN Alternate", Bahnschrift, "Segoe UI", system-ui, sans-serif';
+      ctx.font = appCharts.chartFont(10);
       ctx.textAlign = 'center';
       ctx.textBaseline = 'bottom';
       ctx.fillText('今天', position, chartArea.top - 3);

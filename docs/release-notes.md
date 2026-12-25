@@ -4,6 +4,14 @@
 每版的摘要見 [CHANGELOG.md](../CHANGELOG.md)；目前的功能與操作方式以 [README](../README.md) 為準。
 這裡保留當時的文字，後續版本可能已調整其中的行為。
 
+### 版號檢查、連線錯誤說明與穩定的離線測試（SPEC-173，v5.7.16）
+
+- 連不上伺服器時，登入、註冊與其他操作顯示「無法連線到伺服器，請檢查網路後重試。」，不再是瀏覽器的英文訊息。重試、離線佇列與 AI 串流的行為不變。
+- CI 的 `verify` job 新增 `version-check`：App 殼層的檔案和同版號的 release tag 不同時，PR 無法合併。升版後即可通過；只改後端、測試或文件不受影響。
+- 開發：外殼改經 `appFeatures` 使用功能登記表，功能的 `register*()` 用法不變；畫布文字的字型用 `appCharts.chartFont(size, weight)`。
+- 測試：`frontend_workspace.cjs` 以拒絕連線模擬斷網，WebKit 不再偶爾卡住。
+- 回滾：直接部署 v5.7.15 image 即可，沒有 schema 或資料變更。Asset 5.7.16／shell v181，schema 16、備份 v7 與 API 形狀不變。
+
 ### 比賽準備載入失敗、註冊後斷線提示與晚到回應（v5.7.15）
 
 - 設了目標賽事，且同一天有兩筆同距離的路跑、其中一筆沒有時間時，`GET /api/analytics/race` 不再回 500，AI 教練的 `race_training_plan` 也恢復正常；既有紀錄不必修改。

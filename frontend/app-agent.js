@@ -367,10 +367,8 @@ function showAgentTool(turn, event) {
     turn.toolStatusDiv.className = 'agent-tools';
     turn.container.insertBefore(turn.toolStatusDiv, turn.botDiv);
   }
-  // Use a sequence counter so each tool item has a unique ID
   const toolItem = document.createElement('div');
   toolItem.className = 'tool-item';
-  toolItem.dataset.toolSeq = turn.toolStatusDiv.children.length;
   const query = event.name === 'web_search' && event.args && event.args.query
     ? '：' + event.args.query
     : '';

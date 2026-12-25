@@ -32,7 +32,7 @@ async function init() {
   }
 }
 
-initializeFeatureLifecycle().then(() => {
+appFeatures.initializeFeatureLifecycle().then(() => {
   return initializeRunFeature();
 }).then(() => {
   return initializeDataResources();

@@ -46,9 +46,19 @@ async function withRequestDeadline(job, { signal, timeoutMs = JSON_TIMEOUT_MS } 
   }
 }
 
+// A connection that fails rejects with a TypeError whose text is the browser's own English ("Failed to
+// fetch", "Load failed"). It stays a TypeError, which the GET retry and the streams look for.
+async function fetchResponse(url, options) {
+  try {
+    return await fetch(url, options);
+  } catch (error) {
+    throw error.name === 'TypeError' ? new TypeError('無法連線到伺服器，請檢查網路後重試。', { cause: error }) : error;
+  }
+}
+
 async function authRequest(url, options) {
   return withRequestDeadline(async signal => {
-    const response = await fetch(url, { ...options, signal });
+    const response = await fetchResponse(url, { ...options, signal });
     let body = {};
     try { body = await response.json(); } catch (error) {
       if (signal.aborted) throw signal.reason;
@@ -62,7 +72,7 @@ async function authenticatedFetch(url, options = {}) {
   const session = captureAuthSession();
   let response;
   try {
-    response = await fetch(url, options);
+    response = await fetchResponse(url, options);
   } catch (error) {
     requireAuthSession(session);
     throw error;

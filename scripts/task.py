@@ -37,6 +37,7 @@ PUBLIC_TASKS = (
     "verify",
     "verify-all",
     "release-check",
+    "version-check",
     "diagnostics-generate",
     "diagnostics-verify",
 )
@@ -313,6 +314,10 @@ def _diagnostics_verify(_base_url: str | None) -> None:
     run_checked(Command("Verify downloaded diagnostics", (project_python(), "scripts/verify_diagnostics.py")))
 
 
+def _version_check(_base_url: str | None) -> None:
+    run_checked(Command("Released version check", (project_python(), "scripts/check_version.py")))
+
+
 def _release_check(base_url: str | None) -> None:
     if not base_url:
         raise TaskError("release-check requires --base-url (HTTPS or a loopback fixture)")
@@ -331,6 +336,7 @@ _TASK_RUNNERS: dict[str, str] = {
     "security-check": "_security_check", "docs-check": "_docs_check", "verify": "run_verify",
     "verify-all": "_verify_all", "diagnostics-generate": "_diagnostics_generate",
     "diagnostics-verify": "_diagnostics_verify", "release-check": "_release_check",
+    "version-check": "_version_check",
 }
 # Runners that take the optional base URL; the others take no arguments.
 _URL_RUNNERS = {name for name in _TASK_RUNNERS.values() if name.startswith("_")}

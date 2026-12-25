@@ -21,6 +21,7 @@ def test_public_tasks_cover_the_documented_harness():
         "verify",
         "verify-all",
         "release-check",
+        "version-check",
         "diagnostics-generate",
         "diagnostics-verify",
     )
