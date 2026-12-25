@@ -11,6 +11,23 @@ function closeExportModal() {
   document.getElementById('export-modal').classList.remove('active');
 }
 
+async function downloadAuthenticatedBlob(res, session, fallbackFilename) {
+  const disposition = res.headers.get('Content-Disposition') || '';
+  const match = disposition.match(/filename="([^"]+)"/);
+  const blob = await appApi.readAuthenticatedBody(res, 'blob');
+  if (!isCurrentAuthSession(session)) return false;
+  const url = window.URL.createObjectURL(blob);
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = match ? match[1] : fallbackFilename;
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
+  // SPEC-133: some WebKit builds cancel a download whose URL is revoked at once.
+  setTimeout(() => window.URL.revokeObjectURL(url), 60000);
+  return true;
+}
+
 async function doExport() {
   const format = document.getElementById('export-format').value;
   const mode = document.getElementById('export-mode').value;
@@ -37,26 +54,8 @@ async function doExport() {
       throw new Error(err.detail || `匯出失敗: ${res.status}`);
     }
 
-    // Get filename from Content-Disposition header
-    const disposition = res.headers.get('Content-Disposition');
-    let filename = `running_shoes_${mode}_${appCalendar.localDateISO()}.${format}`;
-    if (disposition) {
-      const match = disposition.match(/filename="([^"]+)"/);
-      if (match) filename = match[1];
-    }
-
-    // Download the file
-    const blob = await appApi.readAuthenticatedBody(res, 'blob');
-    if (!isCurrentAuthSession(session)) return;
-    const url = window.URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = filename;
-    document.body.appendChild(a);
-    a.click();
-    // SPEC-133: some WebKit builds cancel a download whose URL is revoked at once.
-    setTimeout(() => window.URL.revokeObjectURL(url), 60000);
-    document.body.removeChild(a);
+    const downloaded = await downloadAuthenticatedBlob(res, session, `running_shoes_${mode}_${appCalendar.localDateISO()}.${format}`);
+    if (!downloaded) return;
 
     closeExportModal();
 
@@ -84,19 +83,8 @@ async function exportAccountData(fromWorkspace = false) {
       const detail = await appApi.readAuthenticatedError(res);
       throw new Error(detail.detail || '帳號資料下載失敗：' + res.status);
     }
-    const disposition = res.headers.get('Content-Disposition') || '';
-    const match = disposition.match(/filename="([^"]+)"/);
-    const blob = await appApi.readAuthenticatedBody(res, 'blob');
-    if (!isCurrentAuthSession(session)) return;
-    const url = window.URL.createObjectURL(blob);
-    const link = document.createElement('a');
-    link.href = url;
-    link.download = match ? match[1] : `running_shoes_account_${appCalendar.localDateISO()}.json`;
-    document.body.appendChild(link);
-    link.click();
-    link.remove();
-    // SPEC-133: some WebKit builds cancel a download whose URL is revoked at once.
-    setTimeout(() => window.URL.revokeObjectURL(url), 60000);
+    const downloaded = await downloadAuthenticatedBlob(res, session, `running_shoes_account_${appCalendar.localDateISO()}.json`);
+    if (!downloaded) return;
     if (fromWorkspace) error.textContent = '資料檔案已交給瀏覽器，請查看下載項目。' + (includeHistory ? '已包含異動歷史。' : '此檔案不含異動歷史。') + '可在本機版登入後選擇此 JSON 匯入。';
     else closeExportModal();
   } catch (e) {

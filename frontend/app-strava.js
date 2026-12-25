@@ -177,13 +177,13 @@ async function previewStravaFile() {
   }
 }
 
-// SPEC-047: Strava exports UTC times; older imports stored the UTC date, which a re-import corrects.
 // Activities whose runs were deleted stay deleted (SPEC-055); history recovery restores one.
 function stravaDeletedText(preview) {
   const count = Number(preview?.deleted_count || 0);
   return count ? `另有 ${count} 筆先前刪除過的活動不會重新匯入（可從異動歷史復原）。` : '';
 }
 
+// SPEC-047: Strava exports UTC times; older imports stored the UTC date, which a re-import corrects.
 function stravaDateCorrectionText(preview) {
   const count = Number(preview?.date_correction_count || 0);
   if (!count) return '';

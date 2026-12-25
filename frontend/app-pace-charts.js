@@ -32,8 +32,8 @@ function destroyPaceCharts() {
   appCharts.dropCharts(...PACE_CHART_KEYS);
 }
 
-function paceAxis(textColor, gridColor, extra = {}) {
-  return { reverse: true, grid: { color: gridColor }, ticks: { color: textColor, callback: value => raceFormat.paceClock(value) }, ...extra };
+function paceAxis(textColor, gridColor) {
+  return { reverse: true, grid: { color: gridColor }, ticks: { color: textColor, callback: value => raceFormat.paceClock(value) } };
 }
 
 async function readAnalytics(name, path, check) {
