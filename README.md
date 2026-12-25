@@ -439,7 +439,7 @@ running-shoes/
 ├── frontend/
 │   ├── index.html        # 由 templates/ 產生的完整 Dashboard HTML
 │   ├── assets.json       # Script 順序、CSS 來源與 PWA revision 的單一清單
-│   ├── templates/        # Shell、六個彈窗片段、登入頁隱私說明與 worker 的可編輯來源
+│   ├── templates/        # Shell、七個彈窗片段、登入頁隱私說明與 worker 的可編輯來源
 │   ├── css/              # 依責任拆分的樣式來源，產生單一 styles.css
 │   ├── runtime/
 │   │   ├── feature-lifecycle.mjs # 功能生命週期
