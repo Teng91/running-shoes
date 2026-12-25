@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## [5.7.15] - 2026-12-26
+
 ### Fixed
 - **儲存跑量目標後同步更新訓練趨勢與年度回顧**（TENG-65、#253）：`saveRunningGoal()` 成功後除了失效 `goal`、`goal-progress` 與 `dashboard-analytics`，也一併失效 `training-trends` 與 `year-review` 快取，讓同一頁的每週跑量目標線、年度累計目標線與年度回顧目標百分比立即改用最新目標重繪；儲存失敗時維持既有快取不變。
 - **帳號設定與管理員操作登出後不再把晚到錯誤寫進下一個帳號，邀請碼到期日依帳號時區顯示**（#255、TENG-67）：`frontend/app-account.js` 的帳號設定（寄送／確認／移除 email、刪除帳號、登出所有裝置、更改密碼、載入 email 區段）與管理員視窗（載入／產生／停用／刪除邀請碼、重設臨時密碼）在請求前後比照 `saveTimeZone()` 檢查 `isCurrentAuthSession(session)`，登出或切換帳號後晚到的錯誤與回應不再覆蓋已清空的狀態列或重載邀請碼；邀請碼清單與產生結果改用 `appCalendar.localDateISO(new Date(invite.expires_at))` 依帳號時區顯示到期日（SPEC-147、SPEC-161）。
