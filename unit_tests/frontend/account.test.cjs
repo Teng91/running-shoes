@@ -1,5 +1,6 @@
 // SPEC-075: invite-only sign-up, admin invites/password help and account deletion.
-const { runContext, test, assert, vm, extract, htmlSource, source, authOperationContext } = require('./helpers.cjs');
+const nodeVm = require('node:vm');
+const { runContext, test, assert, vm, extract, htmlSource, readText, source, authOperationContext } = require('./helpers.cjs');
 
 function nodes() {
   return new Proxy({}, { get: (target, id) => target[id] ||= { id, value: '', textContent: '', innerHTML: '', hidden: false, style: {}, dataset: {},
@@ -13,7 +14,7 @@ function accountContext(elements, globals = {}) {
     API_BASE: '/api', translateError: value => value, esc: text => String(text).replace(/[&<>"]/g, c => `&#${c.charCodeAt(0)};`),
     confirm: () => true, currentUser: 'Demo', ...globals,
   });
-  vm.runInContext(`let registrationMode = null;\nlet adminRequestId = 0;\nlet logoutEverywhereRunning = false;\n${['loadRegistrationMode', 'refreshAdminEntry', 'openAdminModal', 'closeAdminModal', 'inviteStatus',
+  vm.runInContext(`let registrationMode = null;\nlet adminRequestId = 0;\nlet logoutEverywhereRunning = false;\n${['loadRegistrationMode', 'refreshAdminEntry', 'openAdminModal', 'closeAdminModal', 'inviteStatus', 'formatInviteExpiry',
     'loadInvites', 'createInvite', 'revokeInvite', 'deleteInvite', 'deleteInactiveInvites', 'adminResetPassword', 'deleteAccount', 'logoutEverywhere'].map(extract).join('\n')}`, context);
   return { context, submit };
 }
@@ -253,4 +254,181 @@ test('SPEC-172 a device copy that could not be wiped is reported after the accou
   await context.deleteAccount();
   assert.match(notices[0], /^帳號已刪除，但這台裝置的草稿與待送跑步沒有清除成功/);
   assert.equal(notices.length, 1, 'the session still ends');
+});
+
+test('SPEC-147 invite expiry dates follow the account time zone across UTC day boundaries', async () => {
+  const admin = nodes();
+  // 2027-01-07T23:30:00Z is 2027-01-08 07:30 in Asia/Taipei and 2027-01-07 in UTC / Pacific/Honolulu.
+  // 2027-01-08T02:00:00Z is 2027-01-08 10:00 in Asia/Taipei and 2027-01-07 16:00 in Pacific/Honolulu.
+  const listed = [
+    { id: 2, note: 'early-tw', max_uses: 1, used_count: 0, expires_at: '2027-01-07T23:30:00Z', revoked: false, active: true },
+    { id: 1, note: 'late-hnl', max_uses: 1, used_count: 0, expires_at: '2027-01-08T02:00:00Z', revoked: false, active: true },
+  ];
+  const { context } = accountContext(admin, {
+    apiGet: async () => listed,
+    apiPost: async () => ({ code: 'TW08-1234', max_uses: 1, expires_at: '2027-01-07T23:30:00Z' }),
+  });
+
+  // Default account time zone is Asia/Taipei (UTC+8).
+  await context.loadInvites();
+  assert.match(admin['invite-list'].innerHTML, /<td>early-tw<\/td>[\s\S]*?<td>2027-01-08<\/td>/, 'Taipei shows 2027-01-08 for 23:30Z');
+  assert.match(admin['invite-list'].innerHTML, /<td>late-hnl<\/td>[\s\S]*?<td>2027-01-08<\/td>/);
+  await context.createInvite();
+  assert.match(admin['invite-result'].textContent, /2027-01-08 到期/, 'created invite uses account time zone');
+
+  // Switching to Pacific/Honolulu (UTC-10) shifts both UTC instants to 2027-01-07.
+  context.useCalendarTimeZone('Pacific/Honolulu');
+  await context.loadInvites();
+  assert.match(admin['invite-list'].innerHTML, /<td>early-tw<\/td>[\s\S]*?<td>2027-01-07<\/td>/);
+  assert.match(admin['invite-list'].innerHTML, /<td>late-hnl<\/td>[\s\S]*?<td>2027-01-07<\/td>/, 'Honolulu shows 2027-01-07 for 02:00Z');
+  await context.createInvite();
+  assert.match(admin['invite-result'].textContent, /2027-01-07 到期/);
+});
+
+function deferred() {
+  let resolve, reject;
+  const promise = new Promise((res, rej) => { resolve = res; reject = rej; });
+  return { promise, resolve, reject };
+}
+
+function accountSessionHarness() {
+  const elements = new Proxy({}, {
+    get: (target, id) => target[id] ||= {
+      id, value: '', textContent: '', innerHTML: '', hidden: false, style: {}, dataset: {},
+      classList: { names: new Set(), add(name) { this.names.add(name); }, remove(name) { this.names.delete(name); } },
+      replaceChildren() { this.innerHTML = ''; this.textContent = ''; },
+    },
+  });
+  const stored = new Map();
+  const resets = new Map();
+  const calls = [];
+  const pending = [];
+  const nextGate = (method, url) => {
+    const gate = deferred();
+    pending.push({ method, url, gate });
+    return gate.promise;
+  };
+  const makeToken = (sub, aid) => `h.${Buffer.from(JSON.stringify({ sub, aid, exp: 4102444800 })).toString('base64url')}.s`;
+  const context = nodeVm.createContext({
+    window: new EventTarget(), CustomEvent, DOMException, atob, TextDecoder, Uint8Array, console,
+    document: { getElementById: id => elements[id], querySelector: () => ({ disabled: false }) },
+    localStorage: {
+      getItem: key => (stored.has(key) ? stored.get(key) : null),
+      setItem: (key, value) => stored.set(key, String(value)),
+      removeItem: key => stored.delete(key),
+    },
+    confirm: () => true,
+    translateError: value => value,
+    registerFeatureReset: (name, fn) => resets.set(name, fn),
+    onWorkspaceModalOpen() {}, onAuthView() {}, registerDialog() {}, registerUiActions() {},
+    closeDialog: id => calls.push(`close:${id}`),
+    signOutWithNotice: text => calls.push(`signout:${text}`),
+    forgetLocalWorkspace: async () => calls.push('forget'),
+    fetch: (url, options) => nextGate(options?.method || 'GET', url),
+    appApi: {
+      API_BASE: '/api',
+      apiGet: url => nextGate('GET', url),
+      apiPost: url => nextGate('POST', url),
+      apiPut: url => nextGate('PUT', url),
+      apiDelete: url => nextGate('DELETE', url),
+    },
+  });
+  for (const file of ['app-state.js', 'app-session.js', 'app-account.js']) {
+    nodeVm.runInContext(readText('frontend/' + file), context, { filename: file });
+  }
+  const signIn = (name, aid) => context.startAuthSession(makeToken(name, aid), name);
+  const signOutAndSwitch = (nextName, nextAid) => {
+    context.endAuthSession(() => resets.forEach(fn => fn()));
+    signIn(nextName, nextAid);
+  };
+  return { context, elements, calls, pending, signIn, signOutAndSwitch };
+}
+
+test('SPEC-161 late account and admin errors or responses after sign-out never write into the next account', async () => {
+  const abort = () => new DOMException('登入工作階段已變更', 'AbortError');
+  const h = accountSessionHarness();
+  h.signIn('alice', 'aid-alice');
+
+  // 1. Account settings actions: late AbortError after sign-out leaves every status blank.
+  h.elements['email-address'].value = 'alice@example.com';
+  const sendErr = h.context.sendEmailCode();
+  h.elements['email-code'].value = '123456';
+  const confirmErr = h.context.confirmEmailCode();
+  const removeErr = h.context.removeEmail();
+  h.elements['delete-account-password'].value = 'secret12';
+  const deleteErr = h.context.deleteAccount();
+  const logoutErr = h.context.logoutEverywhere();
+  h.elements['account-old-password'].value = 'secret12';
+  h.elements['account-new-password'].value = h.elements['account-new-password2'].value = 'newpass12';
+  const passwordErr = h.context.changePassword();
+
+  // Admin modal actions: late AbortError after sign-out leaves invite list/results blank and skips reloads.
+  const loadErr = h.context.loadInvites();
+  const createErr = h.context.createInvite();
+  const revokeErr = h.context.revokeInvite(11);
+  const deleteInviteErr = h.context.deleteInvite(12, true);
+  const deleteInactiveErr = h.context.deleteInactiveInvites();
+  h.elements['reset-username'].value = 'friend';
+  const resetErr = h.context.adminResetPassword();
+
+  const beforeSwitch = h.pending.splice(0);
+  h.signOutAndSwitch('bob', 'aid-bob');
+  for (const { gate } of beforeSwitch) gate.reject(abort());
+  await Promise.all([sendErr, confirmErr, removeErr, deleteErr, logoutErr, passwordErr,
+    loadErr, createErr, revokeErr, deleteInviteErr, deleteInactiveErr, resetErr]);
+
+  for (const id of ['email-status', 'delete-account-status', 'logout-all-status', 'password-status', 'invite-result', 'reset-result']) {
+    assert.equal(h.elements[id].textContent, '', `${id} stays blank after stale error`);
+  }
+  assert.equal(h.elements['invite-list'].textContent, '', 'invite-list stays blank after stale error');
+  assert.equal(h.elements['invite-list'].innerHTML, '', 'invite-list HTML stays empty after stale error');
+  assert.deepEqual(h.pending, [], 'stale admin failures do not trigger loadInvites() for the next account');
+
+  // 2. Late successful responses after sign-out neither leak data nor reload invites / sign out the next account.
+  h.elements['email-address'].value = 'bob@example.com';
+  const sendOk = h.context.sendEmailCode();
+  h.elements['email-code'].value = '654321';
+  const confirmOk = h.context.confirmEmailCode();
+  const removeOk = h.context.removeEmail();
+  h.elements['delete-account-password'].value = 'secret12';
+  const deleteOk = h.context.deleteAccount();
+  const logoutOk = h.context.logoutEverywhere();
+  h.elements['account-old-password'].value = 'secret12';
+  h.elements['account-new-password'].value = h.elements['account-new-password2'].value = 'newpass12';
+  const passwordOk = h.context.changePassword();
+  const loadOk = h.context.loadInvites();
+  const createOk = h.context.createInvite();
+  const revokeOk = h.context.revokeInvite(21);
+  const deleteInviteOk = h.context.deleteInvite(22, false);
+  const deleteInactiveOk = h.context.deleteInactiveInvites();
+  h.elements['reset-username'].value = 'other';
+  const resetOk = h.context.adminResetPassword();
+
+  const successGates = h.pending.splice(0);
+  h.signOutAndSwitch('carol', 'aid-carol');
+  const payloads = [
+    { ok: true }, { email: 'bob@example.com' }, { ok: true }, { ok: true }, { ok: true },
+    { ok: true, json: async () => ({ ok: true }) },
+    [{ id: 9, note: 'bob-invite', max_uses: 1, used_count: 0, expires_at: '2027-01-07T23:30:00Z', revoked: false, active: true }],
+    { code: 'SECRET-CODE', max_uses: 1, expires_at: '2027-01-07T23:30:00Z' },
+    { ok: true }, { deleted: 1 }, { deleted: 1 },
+    { username: 'other', temporary_password: 'temp-password' },
+  ];
+  successGates.forEach(({ gate }, index) => gate.resolve(payloads[index]));
+  await Promise.all([sendOk, confirmOk, removeOk, deleteOk, logoutOk, passwordOk,
+    loadOk, createOk, revokeOk, deleteInviteOk, deleteInactiveOk, resetOk]);
+
+  for (const id of ['email-status', 'email-current', 'delete-account-status', 'logout-all-status', 'password-status', 'invite-result', 'reset-result']) {
+    assert.equal(h.elements[id].textContent, '', `${id} stays blank after stale success`);
+  }
+  assert.equal(h.elements['invite-list'].innerHTML, '', 'stale loadInvites does not render into the next account');
+  assert.deepEqual(h.calls, [], 'stale delete/logout/password success never signs out or wipes the next account');
+  assert.deepEqual(h.pending, [], 'stale invite mutations do not call loadInvites() for the next account');
+
+  // 3. Same-session error still reports to the active account.
+  h.elements['email-address'].value = 'carol@example.com';
+  const activeSend = h.context.sendEmailCode();
+  h.pending.shift().gate.reject(new Error('network error'));
+  await activeSend;
+  assert.equal(h.elements['email-status'].textContent, '寄送失敗：network error');
 });
