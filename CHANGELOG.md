@@ -5,6 +5,7 @@
 ### Fixed
 - **儲存跑量目標後同步更新訓練趨勢與年度回顧**（TENG-65、#253）：`saveRunningGoal()` 成功後除了失效 `goal`、`goal-progress` 與 `dashboard-analytics`，也一併失效 `training-trends` 與 `year-review` 快取，讓同一頁的每週跑量目標線、年度累計目標線與年度回顧目標百分比立即改用最新目標重繪；儲存失敗時維持既有快取不變。
 - **帳號設定與管理員操作登出後不再把晚到錯誤寫進下一個帳號，邀請碼到期日依帳號時區顯示**（#255、TENG-67）：`frontend/app-account.js` 的帳號設定（寄送／確認／移除 email、刪除帳號、登出所有裝置、更改密碼、載入 email 區段）與管理員視窗（載入／產生／停用／刪除邀請碼、重設臨時密碼）在請求前後比照 `saveTimeZone()` 檢查 `isCurrentAuthSession(session)`，登出或切換帳號後晚到的錯誤與回應不再覆蓋已清空的狀態列或重載邀請碼；邀請碼清單與產生結果改用 `appCalendar.localDateISO(new Date(invite.expires_at))` 依帳號時區顯示到期日（SPEC-147、SPEC-161）。
+- **比賽紀錄 409 衝突後自動重讀，刪除最後一筆不再隱藏狀態訊息**（#254、TENG-66）：`app-race-results.js` 的儲存與刪除收到 409 時透過 `showRaceResultFailure()` 失效 `race-results`（記錄目前目標賽事時一併失效 `race-readiness`）並重畫，同時保留使用者已輸入的內容，關閉重開或重試即使用最新版本；並將 `#race-result-status` 移出 `#race-history` 外，避免刪除最後一筆比賽紀錄隱藏區塊時連帶把「比賽紀錄已刪除，可以在異動歷史復原。」藏起來。
 - **同一天有兩筆同距離的路跑、一筆沒有時間時，比賽準備不再載入失敗**：`race_readiness()` 只依日期與距離排序，不再拿缺少的跑步時間和秒數比大小；`GET /api/analytics/race` 與 AI 教練的 `race_training_plan` 不再因此失敗。
 - **註冊成功後自動登入斷線時，改為提示「註冊成功！請登入」**：先前錯誤留在註冊表單，再按一次會變成「帳號已被註冊」。
 - **比賽紀錄較早送出的課表讀取晚失敗時，不再關掉較新的課表**。

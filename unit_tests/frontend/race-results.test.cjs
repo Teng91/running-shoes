@@ -185,6 +185,130 @@ test('an older plan read that fails late never closes the newer plan of the same
   assert.equal(nodes['race-result-status'].textContent, 'latest read failed');
 });
 
+test('TENG-66 a 409 on race result save or delete refreshes the list so reopening or retrying uses the new version', async () => {
+  let served = { current: { ...current }, races: [{ ...kept }] };
+  const { context, nodes, calls } = resultsContext(served);
+  context.apiGet = async path => { calls.gets.push(path); return path === '/race-results' ? served : context.planResponse; };
+  context.refreshPanels = resource => { calls.refreshed.push(resource); return context.renderRaceResults(); };
+  await context.renderRaceResults();
+
+  // Kept-race update receives 409: invalidates race-results, keeps typed value, and reopening sends the new version.
+  context.openRaceResultForm(button(5));
+  nodes['race-result-time'].value = '1:56:00';
+  served = { ...served, races: [{ ...kept, version: 3, finish_seconds: 7020 }] };
+  const originalPut = context.apiPut;
+  context.apiPut = async (path, payload) => {
+    calls.puts.push({ path, payload });
+    throw Object.assign(new Error('比賽紀錄已被更新，請重新載入後再編輯'), { status: 409 });
+  };
+  await context.saveRaceResult();
+  await new Promise(resolve => setImmediate(resolve));
+  assert.deepEqual(JSON.parse(JSON.stringify(calls.puts)), [{ path: '/race-results/5', payload: { finish_seconds: 6960, expected_version: 2 } }]);
+  assert.match(nodes['race-result-status'].textContent, /已被更新/);
+  assert.deepEqual(calls.invalidated, ['race-results']);
+  assert.deepEqual(calls.refreshed, ['race']);
+  assert.equal(nodes['race-result-form'].hidden, false);
+  assert.equal(nodes['race-result-time'].value, '1:56:00', 'the refused form keeps what the user typed');
+
+  context.closeRaceResultForm();
+  context.openRaceResultForm(button(5));
+  assert.equal(nodes['race-result-time'].value, '1:57:00', 'reopening starts from the refreshed record');
+  context.apiPut = originalPut;
+  nodes['race-result-time'].value = '1:56:00';
+  await context.saveRaceResult();
+  assert.deepEqual(JSON.parse(JSON.stringify(calls.puts[1])), { path: '/race-results/5', payload: { finish_seconds: 6960, expected_version: 3 } });
+
+  // Goal-race record receives 409: invalidates both race-results and race-readiness, and reopening uses the new goal version.
+  calls.invalidated.length = 0;
+  calls.refreshed.length = 0;
+  context.openRaceResultForm(button());
+  nodes['race-result-time'].value = '1:55:00';
+  served = { ...served, current: { ...current, goal_version: 5 } };
+  const originalPost = context.apiPost;
+  context.apiPost = async (path, payload) => {
+    calls.posts.push({ path, payload });
+    throw Object.assign(new Error('比賽目標已被更新，請重新載入後再記錄成績'), { status: 409 });
+  };
+  await context.saveRaceResult();
+  await new Promise(resolve => setImmediate(resolve));
+  assert.deepEqual(JSON.parse(JSON.stringify(calls.posts)), [{ path: '/race-results', payload: { finish_seconds: 6900, expected_goal_version: 4 } }]);
+  assert.match(nodes['race-result-status'].textContent, /已被更新/);
+  assert.deepEqual(calls.invalidated, ['race-results', 'race-readiness']);
+  assert.deepEqual(calls.refreshed, ['race']);
+  assert.equal(nodes['race-result-time'].value, '1:55:00');
+
+  context.closeRaceResultForm();
+  context.openRaceResultForm(button());
+  context.apiPost = originalPost;
+  nodes['race-result-time'].value = '1:55:00';
+  await context.saveRaceResult();
+  assert.deepEqual(JSON.parse(JSON.stringify(calls.posts[1])), { path: '/race-results', payload: { finish_seconds: 6900, expected_goal_version: 5 } });
+
+  // Kept-race delete receives 409: invalidates race-results and retrying sends the refreshed version.
+  calls.invalidated.length = 0;
+  calls.refreshed.length = 0;
+  served = { ...served, races: [{ ...kept, version: 4 }] };
+  const originalDelete = context.apiDelete;
+  context.apiDelete = async path => {
+    calls.deletes.push(path);
+    throw Object.assign(new Error('比賽紀錄已被更新，請重新載入後再編輯'), { status: 409 });
+  };
+  await context.deleteRaceResult(button(5));
+  await new Promise(resolve => setImmediate(resolve));
+  assert.deepEqual(calls.deletes, ['/race-results/5?expected_version=3']);
+  assert.match(nodes['race-result-status'].textContent, /已被更新/);
+  assert.deepEqual(calls.invalidated, ['race-results']);
+  assert.deepEqual(calls.refreshed, ['race']);
+
+  context.apiDelete = originalDelete;
+  await context.deleteRaceResult(button(5));
+  assert.equal(calls.deletes[1], '/race-results/5?expected_version=4');
+
+  // Non-409 failures show the message without invalidating or refreshing.
+  calls.invalidated.length = 0;
+  calls.refreshed.length = 0;
+  context.openRaceResultForm(button(5));
+  context.apiPut = async () => { throw new Error('offline'); };
+  context.apiDelete = async () => { throw new Error('offline'); };
+  await context.saveRaceResult();
+  await context.deleteRaceResult(button(5));
+  assert.deepEqual(calls.invalidated, []);
+  assert.deepEqual(calls.refreshed, []);
+});
+
+test('TENG-66 deleting the last finished race keeps its status message outside the hidden history box', async () => {
+  let served = { current: null, races: [{ ...kept }] };
+  const { context, nodes } = resultsContext(served);
+  nodes['race-result-status'].hidden = false;
+  context.apiGet = async path => (path === '/race-results' ? served : context.planResponse);
+  context.apiDelete = async () => { served = { current: null, races: [] }; return { deleted: true }; };
+  context.refreshPanels = () => context.renderRaceResults();
+
+  await context.renderRaceResults();
+  assert.equal(nodes['race-history'].hidden, false);
+  await context.deleteRaceResult(button(5));
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(nodes['race-history'].hidden, true, 'empty history box hides as before');
+  assert.equal(nodes['race-result-status'].hidden, false, 'status element itself stays visible');
+  assert.match(nodes['race-result-status'].textContent, /比賽紀錄已刪除，可以在異動歷史復原/);
+
+  // Verify the built HTML places #race-result-status outside the #race-history container.
+  const start = htmlSource.indexOf('<div class="chart-box race-history" id="race-history"');
+  assert.ok(start >= 0);
+  const tagPattern = /<\/?div\b/g;
+  tagPattern.lastIndex = start;
+  let depth = 0;
+  let end = -1;
+  for (let match; (match = tagPattern.exec(htmlSource));) {
+    depth += match[0].startsWith('</') ? -1 : 1;
+    if (depth === 0) { end = htmlSource.indexOf('>', match.index) + 1; break; }
+  }
+  assert.ok(end > start);
+  const historyBox = htmlSource.slice(start, end);
+  assert.equal(historyBox.includes('id="race-result-status"'), false, '#race-result-status must not be hidden inside #race-history');
+  assert.ok(htmlSource.slice(end).includes('<p class="goal-settings-status" id="race-result-status" role="status"></p>'));
+});
+
 test('SPEC-155 a backup preview names the finished races it adds or updates', () => {
   const context = vm.createContext({});
   vm.runInContext(extract('restoreRaceResultsText'), context);

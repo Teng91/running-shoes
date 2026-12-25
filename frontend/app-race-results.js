@@ -167,12 +167,22 @@ function raceResultRequest(finish) {
     { finish_seconds: finish, expected_goal_version: Number(raceResultTarget.current.goal_version) });
 }
 
+// TENG-66: a 409 means the list or goal is out of date. Refresh behind the open form so closing
+// and reopening starts from the newest version, while keeping what the user typed until then.
+function showRaceResultFailure(failure, fallback, { refreshGoal = false } = {}) {
+  document.getElementById('race-result-status').textContent = failure.message || fallback;
+  if (failure.status !== 409) return;
+  invalidateDataResources(refreshGoal ? ['race-results', 'race-readiness'] : ['race-results']);
+  appShell.refreshPanels('race');
+}
+
 async function saveRaceResult() {
   if (raceResultSaving || !raceResultTarget) return;
   const status = document.getElementById('race-result-status');
   const { finish, error } = readRaceResultForm();
   if (error) { status.textContent = error; return; }
   const session = captureAuthSession();
+  const refreshGoal = !raceResultTarget.id;
   raceResultSaving = true;
   document.getElementById('save-race-result-btn').disabled = true;
   try {
@@ -184,7 +194,7 @@ async function saveRaceResult() {
     appShell.refreshPanels('race');
   } catch (failure) {
     if (failure.name === 'AbortError' || !isCurrentAuthSession(session)) return;
-    status.textContent = failure.message || '比賽成績儲存失敗。';
+    showRaceResultFailure(failure, '比賽成績儲存失敗。', { refreshGoal });
   } finally {
     raceResultSaving = false;
     document.getElementById('save-race-result-btn').disabled = false;
@@ -207,7 +217,7 @@ async function deleteRaceResult(element) {
     appShell.refreshPanels('race');
   } catch (failure) {
     if (failure.name === 'AbortError' || !isCurrentAuthSession(session)) return;
-    status.textContent = failure.message || '比賽紀錄刪除失敗。';
+    showRaceResultFailure(failure, '比賽紀錄刪除失敗。');
   } finally {
     raceResultSaving = false;
   }
