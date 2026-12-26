@@ -155,8 +155,9 @@ async function saveRaceGoal() {
   raceGoalActiveOp = op;
   document.getElementById('save-race-btn').disabled = true;
   try {
-    raceGoal = await appApi.apiPut('/race-goal', payload);
+    const saved = await appApi.apiPut('/race-goal', payload);
     if (!isCurrentAuthSession(session) || raceGoalActiveOp !== op) return;
+    raceGoal = saved;
     status.textContent = '比賽目標已儲存。';
     setRaceSettingsOpen(false);
     prepareRaceForm();

@@ -62,6 +62,8 @@ async function loadWorkspaceHistory(more = false) {
 registerFeatureReset('workspace-history', () => {
   workspaceHistory.request++; workspaceHistory.cursor = null;
   document.getElementById('workspace-history').replaceChildren();
+  const more = document.getElementById('history-more');
+  if (more) more.hidden = true;
 });
 
 // SPEC-113: this feature's delegated UI actions; markup names them with data-click and the like.

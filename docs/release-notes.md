@@ -4,6 +4,14 @@
 每版的摘要見 [CHANGELOG.md](../CHANGELOG.md)；目前的功能與操作方式以 [README](../README.md) 為準。
 這裡保留當時的文字，後續版本可能已調整其中的行為。
 
+### 合併後稽核回歸修正、備份防呆、查詢效能與無障礙強化（SPEC-178，v5.7.20）
+
+- 回歸修正：`POST /api/runs/import/strava` 改經 `service_errors()` 捕捉 `Unauthorized`（併發刪帳號回 401 而非 500）；`app-workspace.js` 的 `pagehide` 改以無參 wrapper 儲存草稿，不再因 `event.target === document` 而略過；`app-auth.js` 僅在 `localStorage` 可讀且登入成功持久化時於 `pageshow` 比對憑證，封鎖或無法寫入儲存環境不再誤登出。
+- 後端驗證與效能：備份契約拒收空白 `strava_id` 與進位後低於 `0.01` 的目標公里數；Strava 匯入儲存前正規化起訖日期；`app_factory` 重用單一 `StaticFiles`；`pace._rolling()` 改為 O(N) 滑動視窗、`race_results` 預先抽取跑步日期集；啟動時冪等建立 3 條只讀索引（`idx_rate_limit_window_started`、`idx_runs_user_shoe`、`idx_audit_user_imported_id`，不升 schema）；`account_import` 以 `Conflict` 取代 `assert`；`seeding` 補齊 `user_id` 範圍與 `allocate_id()`。
+- 前端與無障礙：修正比賽目標登出後寫入、支出離頁抵達未標記過期、跨日未更新跑鞋 90 天退役預估與 Chart.js 缺席時跳過年份選單／年度回顧；補齊帳號設定連點鎖、月報歷史逾時、模型刷新重設與多項登出／關閉彈窗清理（含 Strava 匯入後重開解鎖）；AI 重試改用 `<button>` 並為錯誤訊息與控制項補上 `role="alert"`／`aria-label`。
+- 文件：修正 `README.md` 雲端同步 `database_backup.py` 參數，並同步架構與測試策略文件。
+- 回滾：直接部署 v5.7.19 image 即可，新增只讀索引對舊版程式完全透明。Asset 5.7.20／shell v185，schema 16、備份 v7 與 API 形狀不變。
+
 ### 全專案健檢修正、回滾腳本強化與文件同步（SPEC-175，v5.7.19）
 
 - 後端：`POST /api/operations` 拒收 `NaN`/`Infinity` 與刪除／復原的多餘欄位；併發刪帳號後的寫入回 401 而非 500；Strava CSV 不再把匿名空欄誤讀成時間、裝備對應拒收布林值；備份還原以 UTC 正規化帶偏移的時間戳、精確進位 merge 月跑量、拒收未來日期的比賽紀錄，且跨來源／v1 還原尊重已刪 Strava 墓碑；編輯已軟刪鞋款的跑步可保留原 `shoe_id`；目標起始年前月份正確回報日均跑量，`shoe_analytics` 與 `shoe_timeline` 對齊 `as_of`；回執修剪在同時間戳時維持精確上限；用戶端上傳中途斷線記為 `499`。

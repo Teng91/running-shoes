@@ -28,6 +28,7 @@ async function loadSpendingData() {
     if (!isCurrentAuthSession(session) || requestId !== spendingLoadRequestId) return;
     applyCoreResource('spending', summary);  // rejects a malformed summary (SPEC-094)
     if (document.querySelector('.tab-panel.active')?.dataset.panel === 'shoes') renderSpendingCharts();
+    else appShell.markPanelStale('shoes');
   } catch (error) {
     if (error.name === 'AbortError' || !isCurrentAuthSession(session) || requestId !== spendingLoadRequestId) return;
     appShell.markPanelStale('shoes');

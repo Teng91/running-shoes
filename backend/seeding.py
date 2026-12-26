@@ -30,7 +30,7 @@ def seed_default_data(session_factory: Callable[[], Session], config: Settings) 
             db.add(demo_user)
             db.commit()
             db.refresh(demo_user)
-        if db.query(models.Shoe).count() == 0:
+        if db.query(models.Shoe).filter(models.Shoe.user_id == demo_user.id).count() == 0:
             # Fictional sample shoes (SPEC-081): no real purchases, sizes or prices.
             defaults = [
                 models.Shoe(user_id=demo_user.id, brand="Mizuno", model="Wave Rider", date="2025-03-01", size="us10/28cm", price=3000, orig_price=4500, mileage=520, expected_mileage=800, monthly_km=60, categories=["Daily"]),
@@ -59,7 +59,8 @@ def seed_default_data(session_factory: Callable[[], Session], config: Settings) 
             ]
             db.add_all([
                 models.MonthlyMileage(
-                    user_id=demo_user.id, year=year, month=month, km=km, adjustment_km=km
+                    id=allocate_id(db, "monthly_mileages"),
+                    user_id=demo_user.id, year=year, month=month, km=km, adjustment_km=km,
                 )
                 for year, month, km in mileage_data
             ])

@@ -16,7 +16,7 @@ function accountContext(elements, globals = {}) {
     authRequest: (url, options) => context.fetch(url, options),
     ...globals,
   });
-  vm.runInContext(`let registrationMode = null;\nlet registrationModeRequestId = 0;\nlet mailEnabled = false;\nlet adminRequestId = 0;\nlet invitesRequestId = 0;\nlet deleteAccountOp = 0;\nlet deleteAccountActiveOp = 0;\nlet logoutEverywhereOp = 0;\nlet logoutEverywhereActiveOp = 0;\n${['loadRegistrationMode', 'refreshAdminEntry', 'openAdminModal', 'closeAdminModal', 'inviteStatus', 'formatInviteExpiry',
+  vm.runInContext(`let registrationMode = null;\nlet registrationModeRequestId = 0;\nconst accountActionLocks = new Set();\nlet mailEnabled = false;\nlet adminRequestId = 0;\nlet invitesRequestId = 0;\nlet deleteAccountOp = 0;\nlet deleteAccountActiveOp = 0;\nlet logoutEverywhereOp = 0;\nlet logoutEverywhereActiveOp = 0;\n${['loadRegistrationMode', 'refreshAdminEntry', 'openAdminModal', 'closeAdminModal', 'inviteStatus', 'formatInviteExpiry',
     'loadInvites', 'createInvite', 'revokeInvite', 'deleteInvite', 'deleteInactiveInvites', 'adminResetPassword', 'deleteAccount', 'logoutEverywhere'].map(extract).join('\n')}`, context);
   return { context, submit };
 }

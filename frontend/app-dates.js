@@ -61,6 +61,8 @@ function resumeCalendarDay() {
   // Invalidate date-based results, but leave tab, picked month, picked date and drafts alone.
   resourceStore.invalidate(CALENDAR_DAY_RESOURCES);
   appShell.refreshPanels();
+  // SPEC-178: refresh server-computed 90-day shoe forecasts (and spending month span) once loaded.
+  if (resourceStore.peek?.('shoes') !== undefined) void appShell.loadData?.({ mutation: 'shoe' });
 }
 
 // SPEC-147: the account's zone can move "today" (app-state.js applies it first, since its

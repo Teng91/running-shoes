@@ -4,6 +4,7 @@
 let authToken = appStorage.readStoredValue('token');
 let currentUser = appStorage.readStoredValue('username');
 let authGeneration = 0;
+let authPersisted = Boolean(authToken);
 
 // SPEC-129: the token's claims. `sub` is the account name as the server spells it (names
 // ignore ASCII case) and `aid` the account's never-reused ID; a deleted account's name can
@@ -29,6 +30,7 @@ function captureAuthSession() {
     generation: authGeneration, token: authToken, name: currentUser,
     account: typeof claims.aid === 'string' ? claims.aid : null,
     expiresAt: Number.isFinite(claims.exp) ? claims.exp * 1000 : null,
+    persisted: typeof authPersisted === 'undefined' ? true : authPersisted,
   };
 }
 
@@ -56,8 +58,8 @@ function startAuthSession(token, username, { renewal = false } = {}) {
   }
   authToken = token;
   currentUser = typeof claims.sub === 'string' && claims.sub ? claims.sub : username;
-  appStorage.writeStoredValue('token', token);
-  appStorage.writeStoredValue('username', currentUser);
+  authPersisted = appStorage.writeStoredValue('token', token) !== false
+    && appStorage.writeStoredValue('username', currentUser) !== false;
   return true;
 }
 
@@ -69,6 +71,7 @@ function endAuthSession(beforeForget, { persist = true } = {}) {
   beforeForget();
   authToken = null;
   currentUser = null;
+  authPersisted = false;
   if (persist) {
     appStorage.removeStoredValue('token');
     appStorage.removeStoredValue('username');

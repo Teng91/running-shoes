@@ -45,7 +45,10 @@ class RateLimitBucket(Base):
     """Shared fixed-window counters used across server processes."""
 
     __tablename__ = "rate_limit_buckets"
-    __table_args__ = (UniqueConstraint("scope", "bucket_key", name="uq_rate_limit_bucket"),)
+    __table_args__ = (
+        UniqueConstraint("scope", "bucket_key", name="uq_rate_limit_bucket"),
+        Index("idx_rate_limit_window_started", "window_started"),
+    )
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
     scope: Mapped[str] = mapped_column(String(40), nullable=False)
@@ -232,6 +235,7 @@ class Run(Base):
     __tablename__ = "runs"
     __table_args__ = (
         Index("idx_runs_user_date", "user_id", "date"),
+        Index("idx_runs_user_shoe", "user_id", "shoe_id"),
         Index(
             "idx_runs_user_strava_id",
             "user_id",
@@ -327,7 +331,10 @@ class WriteContext(Base):
 
 class AuditEvent(Base):
     __tablename__ = "audit_events"
-    __table_args__ = (Index("idx_audit_user_id", "user_id", "id"),)
+    __table_args__ = (
+        Index("idx_audit_user_id", "user_id", "id"),
+        Index("idx_audit_user_imported_id", "user_id", "imported", "id"),
+    )
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
     user_id: Mapped[int] = mapped_column(ForeignKey("users.id"), nullable=False)
     operation_id: Mapped[str] = mapped_column(String(128), nullable=False)

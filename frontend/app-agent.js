@@ -133,9 +133,10 @@ function appendAgentSourceStatus(content, summary, attempted, succeeded) {
 
 function addRetryButton() {
   const container = document.getElementById('agent-messages');
-  const btn = document.createElement('div');
+  const btn = document.createElement('button');
+  btn.type = 'button';
   btn.className = 'agent-retry-btn';
-  btn.innerHTML = '↻ 重新產生';
+  btn.textContent = '↻ 重新產生';
   btn.onclick = () => sendAgentMessage(lastUserText);
   container.appendChild(btn);
   container.scrollTop = container.scrollHeight;

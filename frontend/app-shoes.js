@@ -10,7 +10,7 @@ async function inlineEditRow(arr, idx, field, el) {
   input.value = arr[idx][field];
   const shoe = { ...arr[idx] };
   let committed = false;
-  const editor = appInlineEdits.beginInlineEdit(el.closest('tbody').id, () => { committed = true; }, { kind: 'shoe', base: shoe, field, input });
+  const editor = appInlineEdits.beginInlineEdit(el.closest('tbody').id, () => { committed = true; input.remove?.(); }, { kind: 'shoe', base: shoe, field, input });
   const commit = async () => {
     if (committed || !operations.current(operation)) return;
     committed = true;
@@ -135,7 +135,7 @@ class ShoeModal {
     return context && !context.saving && isCurrentAuthSession(context.session);
   }
 
-  async _mutate(context, request, errorMessage, acknowledged = null) {
+  async _mutate(context, request, errorMessage, acknowledged = null, { forceClose = false } = {}) {
     const operations = appForms.getFormOperations('shoes');
     const operation = operations.begin(context, this._formSnapshot());
     if (!operation) return;
@@ -145,8 +145,8 @@ class ShoeModal {
       const saved = await request();
       if (!operations.owns(context, operation)) return;
       const baseline = acknowledged || operation.form;
-      if (this.context === context && appForms.matchesForm(baseline.fields)
-          && JSON.stringify(getSelectedCategories()) === baseline.categories) {
+      if (this.context === context && (forceClose || (appForms.matchesForm(baseline.fields)
+          && JSON.stringify(getSelectedCategories()) === baseline.categories))) {
         discardWorkspaceEditor('shoe', context.mode === 'create' ? null : context.shoe?.id);
         this.close();
       }
@@ -225,7 +225,13 @@ class ShoeModal {
     if (!this._canSubmit(context) || !context.shoe) return;
     const shoe = context.shoe;
     if (!confirm(`確定刪除 ${shoe.brand} ${shoe.model}？跑步紀錄會保留；誤刪可到「資料與同步」的異動歷史復原。`)) return;
-    return this._mutate(context, () => appApi.apiDelete('/shoes/' + shoe.id + '?expected_version=' + (shoe.version || 0)), '刪除失敗');
+    return this._mutate(
+      context,
+      () => appApi.apiDelete('/shoes/' + shoe.id + '?expected_version=' + (shoe.version || 0)),
+      '刪除失敗',
+      null,
+      { forceClose: true },
+    );
   }
 
   async move() {

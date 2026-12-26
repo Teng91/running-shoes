@@ -1205,6 +1205,7 @@ body.light-theme .modal-overlay { background: rgba(11, 16, 21, .45); }
 /* Retry button — small inline icon like ChatGPT */
 .agent-retry-btn {
   min-height: var(--control-compact-height);
+  font-family: inherit;
   font-size: 12px;
   color: var(--text-dim);
   cursor: pointer;
@@ -1221,6 +1222,7 @@ body.light-theme .modal-overlay { background: rgba(11, 16, 21, .45); }
   line-height: 1.6;
 }
 .agent-retry-btn:hover { color: var(--text); border-color: var(--accent-line); background: var(--accent-soft); }
+.agent-retry-btn:focus-visible { outline: 2px solid var(--accent-light); outline-offset: 2px; }
 
 /* Source: css/08-responsive.css */
 /* Allow grid/flex children to shrink without pushing the viewport wider. */

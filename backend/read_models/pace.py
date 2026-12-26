@@ -33,11 +33,14 @@ def _rolling(timed: list[Run]) -> list[dict]:
     points: list[dict] = []
     days = sorted({day for day, _, _ in timed})
     start = 0
+    end = 0
+    total = len(timed)
     for day in days:
-        while timed[start][0] <= day - timedelta(days=ROLLING_DAYS):
+        while end < total and timed[end][0] <= day:
+            end += 1
+        while start < end and timed[start][0] <= day - timedelta(days=ROLLING_DAYS):
             start += 1
-        window = [run for run in timed[start:] if run[0] <= day]
-        points.append({"date": day.isoformat(), "pace": _pace(window)})
+        points.append({"date": day.isoformat(), "pace": _pace(timed[start:end])})
     return points
 
 

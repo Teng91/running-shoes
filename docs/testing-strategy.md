@@ -85,8 +85,7 @@ flowchart BT
 ## 4. 開發流程
 
 PWA fixture 凍結 v3.2.2 worker 進行線上 migration，再測試完整新版 worker 的失敗升級／離線恢復；
-Chromium 使用 browser offline emulation，WebKit 使用 fixture transport 斷線（避免 emulation 同時阻止 cache navigation）。
-WebKit 的 API probe 另外在 HTTP headers 後截斷 body，讀取完整 JSON 並檢查 server 請求計數，避免 headers 前 TCP 中斷讓 fetch 不結束；沒有降低 API 不可從 worker cache 讀取的要求。
+Chromium 使用 browser offline emulation，WebKit 與離線工作區測試共用 `unit_tests/offline_origin.cjs` 以拒絕連線模擬斷網（避免 emulation 同時阻止 cache navigation）。
 兩者都要求 API network failure、舊 shell 完整、新版恢復及實際 cache key／HTML revision 正確；不連正式站，亦不取代 iPhone 實機驗證。
 SPEC-017 增加 native runtime MIME 失敗，以及 worker 完整啟用後提示更新但保留舊 document／草稿的斷言。
 Node suites 位於 `unit_tests/frontend/*.test.cjs`，由原有入口載入；共享 source/extraction helpers 不註冊測試。
@@ -318,6 +317,14 @@ SPEC-032：合成資料驗證歷史筆數上限（v4.7.3 起 10,000／10,001）�
 ## SPEC-161 換帳號清空分析頁與帳號設定，跨午夜的點擊不吃掉重新整理
 
 [規格與具名案例](specs/161-frontend-state-resets.md) 以 `vm` 執行各功能實際的 `registerFeatureReset` 敘述：登出後個人最佳、比賽卡片、課表、熱力圖、年度回顧與各圖說明清空，進行中的載入作廢；帳號設定的 email、驗證碼與六個狀態文字清空，「移除 email」隱藏；匯出對話框關閉、錯誤清除。跨午夜後先點擊或打開表單，下一次 focus 仍作廢依今天計算的資源並重畫一次。
+
+## SPEC-178 合併後稽核回歸修正、備份防呆、查詢效能與無障礙強化
+
+[規格與具名案例](specs/178-post-audit-regressions-and-hardening.md) 以 pytest 驗證併發刪帳號後 Strava 匯入回 401、未補零日期正規化、備份拒收低於 0.01 目標與空白 `strava_id`，以及三條只讀索引冪等建立且 schema 維持 16；Node 回歸測試覆蓋 `pagehide` 草稿儲存、封鎖／滿載 `localStorage` 時 `pageshow` 不誤登出、`saveRaceGoal`／`loadSpendingData` 競態、登出清理、跨日重載跑鞋預估、無 Chart.js 時年份選單與年度回顧、帳號設定連點鎖，以及 Strava 匯入後重開解鎖。
+
+## SPEC-177 檢查工具盲點修補
+
+[規格與具名案例](specs/177-check-tool-blind-spots.md) 以 `unit_tests/test_architecture_boundaries.py` 與 `unit_tests/test_docs_harness.py` 驗證 `scripts/task.py` 的 `mypy` 涵蓋 `scripts/`、架構檢查攔截載入期間對後方 script 命名空間的呼叫與超過 80 行的 class 方法／箭頭函式，以及文件清單要求同名模組連同資料夾名稱出現在架構文件中。
 
 ## SPEC-176 部署判斷和正式站目前的 commit 比對
 

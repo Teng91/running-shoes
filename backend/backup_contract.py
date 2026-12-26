@@ -5,10 +5,11 @@ import math
 from datetime import datetime
 from typing import Annotated, Any, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_validator
+from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator, model_validator
 
 from backend import models, schemas
 from backend.clock import latest_today
+from backend.read_models.rounding import round_metric
 from backend.run_metrics import DEFAULT_ACTIVITY_TYPE, counts_toward_training, is_plausible_duration
 from backend.services.errors import Invalid
 from backend.services.fingerprints import payload_hash
@@ -46,6 +47,13 @@ class BackupRun(schemas.RunCreate):
     strava_id: str | None = Field(default=None, max_length=128)
     aliases: list[Annotated[schemas.SqliteInteger, Field(gt=0, strict=True)]] = Field(default_factory=list, max_length=MAX_RUN_ALIASES)
 
+    @field_validator("strava_id")
+    @classmethod
+    def reject_blank_strava_id(cls, value: str | None) -> str | None:
+        if value is not None and not value.strip():
+            raise ValueError("strava_id must not be blank")
+        return value
+
     @model_validator(mode="after")
     def validate_pace(self):
         # Archived rows are stored data: a moving time kept across a distance
@@ -63,6 +71,14 @@ class BackupGoal(BaseModel):
     start_year: schemas.ReasonableYear
     monthly_km: float = Field(gt=0, le=100_000, allow_inf_nan=False)
     yearly_km: float = Field(gt=0, le=1_200_000, allow_inf_nan=False)
+
+    @field_validator("monthly_km", "yearly_km")
+    @classmethod
+    def normalize_goal_km(cls, value: float) -> float:
+        rounded = round_metric(value, 2)
+        if rounded < 0.01:
+            raise ValueError("goal km must be at least 0.01")
+        return rounded
 
 
 class BackupRaceGoal(schemas.RaceGoalUpdate):

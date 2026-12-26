@@ -125,7 +125,7 @@ window.__appBootLegacyPoll = window.setInterval(function () {
       <label for="login-password">密碼</label>
       <input id="login-password" type="password" autocomplete="current-password" placeholder="Password">
     </div>
-    <div class="auth-error" id="auth-error"></div>
+    <div class="auth-error" id="auth-error" role="alert"></div>
     <button type="submit" class="btn btn-primary btn-block auth-submit">登入</button>
     <div class="auth-switch">
       <a href="#" data-click="show-register-form">註冊</a>
@@ -155,7 +155,7 @@ window.__appBootLegacyPoll = window.setInterval(function () {
       <input id="reg-invite" autocapitalize="characters" spellcheck="false" maxlength="24" placeholder="向管理員索取">
     </div>
     <p class="auth-note" id="reg-mode-note" role="status" hidden></p>
-    <div class="auth-error" id="reg-error"></div>
+    <div class="auth-error" id="reg-error" role="alert"></div>
     <button type="submit" class="btn btn-primary btn-block auth-submit">註冊</button>
     <div class="auth-switch">
       <a href="#" data-click="show-login-form">已有帳號？登入</a>
@@ -186,7 +186,7 @@ window.__appBootLegacyPoll = window.setInterval(function () {
       <label for="reset-new-password2">確認新密碼</label>
       <input id="reset-new-password2" type="password" autocomplete="new-password">
     </div>
-    <div class="auth-error" id="reset-error"></div>
+    <div class="auth-error" id="reset-error" role="alert"></div>
     <button type="submit" class="btn btn-primary btn-block auth-submit">重設密碼</button>
     <div class="auth-switch">
       <a href="#" data-click="show-login-form">回登入頁</a>
@@ -326,7 +326,7 @@ window.__appBootLegacyPoll = window.setInterval(function () {
         <div class="chart-box">
           <div class="chart-title-row">
             <h3>年度月支出</h3>
-            <select id="spending-year-select" class="year-select" data-change="spending-year"></select>
+            <select id="spending-year-select" class="year-select" aria-label="選擇支出年份" data-change="spending-year"></select>
           </div>
           <div class="chart-canvas"><canvas id="chart-spending"></canvas></div>
         </div>
@@ -402,7 +402,7 @@ window.__appBootLegacyPoll = window.setInterval(function () {
         </div>
         <p class="run-date-warning" id="run-date-warning" role="status" hidden></p>
         <div class="shoe-suggestion" id="shoe-suggestion" hidden></div>
-        <div class="inline-error" id="run-error"></div>
+        <div class="inline-error" id="run-error" role="alert"></div>
         <button class="btn btn-primary" id="add-run-btn" type="submit">+ 新增跑步紀錄</button>
       </form>
     </div>
@@ -702,7 +702,7 @@ window.__appBootLegacyPoll = window.setInterval(function () {
       </div>
     </div>
     <div class="agent-input-area">
-      <textarea id="agent-input" rows="2" placeholder="問問你的跑鞋資料..." data-keydown="agent-compose"></textarea>
+      <textarea id="agent-input" rows="2" aria-label="向 AI 教練提問" placeholder="問問你的跑鞋資料..." data-keydown="agent-compose"></textarea>
       <button id="agent-send-btn" data-click="send-agent-message">送出</button>
     </div>
   </div><!-- /tab-panel agent -->

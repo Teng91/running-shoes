@@ -215,6 +215,14 @@ def test_scripts_call_only_earlier_scripts_while_loading(tmp_path):
     (tmp_path / "late.js").write_text("function registerLater() {}\nhook();\n", encoding="utf-8")
     assert check_architecture.load_order_violations(tmp_path, ["early.js", "late.js"]) == [
         "early.js calls registerLater() while loading, but late.js loads later"]
+    # SPEC-177: a frozen namespace of a later script does not exist yet either.
+    (tmp_path / "early.js").write_text(
+        "appLate.start();\nvoid appLate.menu.open(1);\nearly.go();\nfunction run() { appLate.start(); }\n"
+        "const early = 1;\n", encoding="utf-8")
+    (tmp_path / "late.js").write_text("const appLate = Object.freeze({ start });\nearly.go();\n", encoding="utf-8")
+    assert check_architecture.load_order_violations(tmp_path, ["early.js", "late.js"]) == [
+        "early.js calls appLate.start() while loading, but late.js loads later",
+        "early.js calls appLate.menu.open() while loading, but late.js loads later"]
 
 
 def test_only_the_session_module_writes_the_signed_in_identity(tmp_path):
@@ -322,6 +330,27 @@ def test_single_line_frontend_functions_do_not_swallow_following_functions(tmp_p
     }
     violations = check_architecture.function_length_violations(measured, {})
     assert len(violations) == 1 and "mix.js:tooLong has 83 lines" in violations[0]
+
+
+def test_long_class_methods_and_arrow_functions_count_too(tmp_path):
+    """SPEC-177: a method or a top-level arrow function has the same limit as a function."""
+    body = "\n".join("    step();" for _ in range(81))
+    (tmp_path / "kinds.js").write_text(
+        "class Panel {\n  constructor(a) {\n    this.a = a;\n  }\n"
+        f"  async load(id, options = {{}}) {{\n{body}\n  }}\n"
+        "  render() { return `${this.a}`; }\n"
+        "  static of(a) {\n    if (a) {\n      return a;\n    }\n    return null;\n  }\n}\n"
+        f"const draw = async (a, b) => {{\n{body}\n}};\n"
+        "const double = value => value * 2;\n"
+        "const once = value => {\n  return value;\n};\n"
+        "function last() {\n  return 1;\n}\n", encoding="utf-8")
+    measured = check_architecture.frontend_function_lengths(tmp_path, ["kinds.js"])
+    assert measured == {
+        "kinds.js:Panel.constructor": 3, "kinds.js:Panel.load": 83, "kinds.js:Panel.of": 6,
+        "kinds.js:draw": 83, "kinds.js:once": 3, "kinds.js:last": 3,
+    }
+    assert [problem.split(" has ")[0] for problem in check_architecture.function_length_violations(measured, {})] == [
+        "kinds.js:Panel.load", "kinds.js:draw"]
 
 
 def test_read_models_never_depend_on_application_services():

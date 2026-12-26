@@ -92,7 +92,8 @@ async function loadReportHistory() {
   const requestId = ++reportHistoryRequestId;
   const select = document.getElementById('report-history');
   try {
-    const res = await appApi.authenticatedFetch(appApi.API_BASE + '/reports', { headers: appApi.authHeaders() });
+    const res = await appApi.withRequestDeadline(signal =>
+      appApi.authenticatedFetch(appApi.API_BASE + '/reports', { headers: appApi.authHeaders(), signal }));
     if (!res.ok) return;
     const rows = await appApi.readAuthenticatedBody(res);
     if (!isCurrentAuthSession(session) || requestId !== reportHistoryRequestId) return;
@@ -137,10 +138,11 @@ async function loadSavedReport() {
   document.getElementById('report-title').textContent = '報告內容 — ' + reportMonthLabel(requestedMonth);
   content.textContent = '載入中…';
   try {
-    const res = await appApi.authenticatedFetch(appApi.API_BASE + '/reports/' + parts[0] + '/' + parts[1], {
-      headers: appApi.authHeaders(),
-      signal: controller.signal,
-    });
+    const res = await appApi.withRequestDeadline(signal =>
+      appApi.authenticatedFetch(appApi.API_BASE + '/reports/' + parts[0] + '/' + parts[1], {
+        headers: appApi.authHeaders(),
+        signal,
+      }), { signal: controller.signal });
     if (requestId !== reportLoadRequestId || selectedReportMonth() !== requestedMonth) return;
     if (res.status === 404) {
       content.textContent = '此月份尚無報告，按「產生報告」由 AI 生成。';

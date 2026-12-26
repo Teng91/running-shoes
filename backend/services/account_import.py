@@ -150,7 +150,8 @@ def _import_months(db: Session, uid: int, backup: AccountBackup, plan: ImportPla
                 db.flush()
             month_row.km = round(month_row.km + float(month_item.adjustment_km or 0), 2)
             month_row.adjustment_km = float(month_item.adjustment_km or 0)
-        assert month_row is not None
+        if month_row is None:
+            raise Conflict("月份資料不存在，請重試")
         _remember(db, plan, "month", key, month_row.id)
 
 

@@ -17,6 +17,7 @@ from backend.clock import DEFAULT_ZONE, zone_for
 from backend.dependencies import get_db, get_settings
 from backend.rate_limits import enforce_strava_upload_limits
 from backend.read_models.runs import recent_strava_imports
+from backend.routers.errors import service_errors
 from backend.services import strava_imports
 from backend.settings import Settings, megabytes_label
 
@@ -109,22 +110,27 @@ def _import_upload(db: Session, user_id: int, zone: ZoneInfo, raw: bytes, mappin
     parsed_mapping = _parsed_mapping(mapping)
     choices = _conflict_choices(conflicts)
     rows, invalid, _ = _parse_strava_csv(raw, config.max_strava_csv_rows, zone)
-    rows, outside = _filter_strava_rows(rows, start_date, end_date)
+    try:
+        normalized_start, normalized_end = strava_import.normalize_date_range(start_date, end_date)
+    except strava_import.InvalidCSVError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    rows, outside = _filter_strava_rows(rows, normalized_start, normalized_end)
     rows, walk_hike_count, _ = strava_import.split_shoe_only(rows, include_walks_hikes)
     try:
-        result = strava_imports.import_runs(
-            db,
-            user_id,
-            rows,
-            parsed_mapping,
-            start_date=start_date,
-            end_date=end_date,
-            invalid=invalid,
-            filtered_out=len(outside),
-            max_runs=config.max_runs_per_user,
-            history_limit=config.max_strava_import_history_per_user,
-            conflict_choices=choices,
-        )
+        with service_errors():
+            result = strava_imports.import_runs(
+                db,
+                user_id,
+                rows,
+                parsed_mapping,
+                start_date=normalized_start,
+                end_date=normalized_end,
+                invalid=invalid,
+                filtered_out=len(outside),
+                max_runs=config.max_runs_per_user,
+                history_limit=config.max_strava_import_history_per_user,
+                conflict_choices=choices,
+            )
     except strava_import.DuplicateConflictLinkError as exc:
         raise HTTPException(status_code=400, detail="同一筆手動紀錄只能連結一個 Strava 活動") from exc
     except strava_import.ConflictChoiceError as exc:

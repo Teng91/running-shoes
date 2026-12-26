@@ -158,7 +158,7 @@ function renderRunCalendar(filtered, month) {
         return `<button class="calendar-run" data-click="filter-run-day" data-date="${date}">${esc(shoe?.model || shoeFormat.DELETED_SHOE_NAME)}</button>`;
       }).join('');
       const shoe = runLog.runShoe(run.shoe_id);
-      return `<button class="calendar-run" data-click="open-run" data-run-id="${run.id}">${esc(shoe?.model || '跑鞋')}</button>`;
+      return `<button class="calendar-run" data-click="open-run" data-run-id="${run.id}">${esc(shoe?.model || shoeFormat.DELETED_SHOE_NAME)}</button>`;
     }).join('');
     return `<div class="calendar-day${total ? ' has-run' : ''}${date === today ? ' today' : ''}" style="--day-load:${intensity.toFixed(2)}" data-click="select-calendar-date" data-date="${date}"><div class="calendar-number">${day}</div>${total ? `<div class="calendar-total">${total.toFixed(2)} km</div>` : ''}${items}</div>`;
   });
@@ -190,6 +190,8 @@ async function openShoeAnalytics(shoeId) {
   const modal = document.getElementById('shoe-analysis-modal');
   const content = document.getElementById('shoe-analysis-content');
   const requestId = ++shoeAnalyticsRequestId;
+  document.getElementById('shoe-analysis-title').textContent = '跑鞋分析';
+  document.getElementById('shoe-analysis-sub').textContent = '';
   modal.classList.add('active');
   content.innerHTML = '<div class="empty-state">載入跑鞋分析…</div>';
   try {
@@ -205,6 +207,12 @@ async function openShoeAnalytics(shoeId) {
 function closeShoeAnalytics() {
   shoeAnalyticsRequestId += 1;
   document.getElementById('shoe-analysis-modal').classList.remove('active');
+  const title = document.getElementById('shoe-analysis-title');
+  const sub = document.getElementById('shoe-analysis-sub');
+  const content = document.getElementById('shoe-analysis-content');
+  if (title) title.textContent = '';
+  if (sub) sub.textContent = '';
+  if (content) content.replaceChildren();
   appCharts.dropCharts('shoeAnalytics');
 }
 

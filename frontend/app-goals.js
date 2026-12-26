@@ -8,6 +8,9 @@ registerFeatureReset('goal-progress', () => {
   goalSaveOperation = null;
   document.getElementById('save-goal-btn').disabled = false;
   document.getElementById('goal-settings-status').textContent = '';
+  document.getElementById('goal-overview')?.replaceChildren();
+  const summary = document.getElementById('goal-target-summary');
+  if (summary) summary.textContent = '';
   setGoalSettingsOpen(false);
 });
 

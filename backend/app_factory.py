@@ -95,7 +95,10 @@ def _asset_response(request: Request, root: Path, asset: Path) -> Response:
     """
     if asset.name == "service-worker.js":
         return FileResponse(asset)
-    return StaticFiles(directory=root).file_response(asset, asset.stat(), request.scope)
+    static_files = getattr(request.app.state, "static_files", None)
+    if static_files is None or Path(static_files.directory).resolve() != root:
+        static_files = StaticFiles(directory=root)
+    return static_files.file_response(asset, asset.stat(), request.scope)
 
 
 async def http_exception_handler(request: Request, exc: Exception) -> Response:
@@ -200,6 +203,7 @@ def create_app(
     app.state.db_engine = db_engine
     app.state.session_factory = selected_session_factory
     app.state.frontend_dir = selected_frontend
+    app.state.static_files = StaticFiles(directory=selected_frontend)
     # Memory is per process: one backup preview or restore at a time in this process.
     app.state.restore_slot = Lock()
     app.state.preview_sweep_seconds = PREVIEW_SWEEP_SECONDS

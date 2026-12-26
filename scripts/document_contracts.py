@@ -3,6 +3,7 @@
 import ast
 import json
 import re
+from collections import Counter
 from pathlib import Path
 from urllib.parse import unquote, urlsplit
 
@@ -263,6 +264,22 @@ def environment_errors(root: Path, readme: str) -> list[str]:
             if f"`{name}`" not in readme and f"{name}=" not in readme]
 
 
+def unplaced_modules(modules: list[str], architecture: str) -> list[str]:
+    """Modules the SDD does not name. Several folders hold a file of the same name (`goals.py`,
+    `errors.py`); such a module counts only on a line that names its folder too (SPEC-177)."""
+    names = Counter(module.rsplit("/", 1)[-1] for module in modules)
+    missing = []
+    for module in modules:
+        folder, name = module.rsplit("/", 1)
+        named = re.compile(rf"(?<![\w.-]){re.escape(name)}")
+        lines = [line for line in architecture.splitlines() if named.search(line)]
+        if names[name] > 1:
+            lines = [line for line in lines if f"{folder.rsplit('/', 1)[-1]}/" in line]
+        if not lines:
+            missing.append(module)
+    return missing
+
+
 def inventory_errors(root: Path) -> list[str]:
     readme = (root / "README.md").read_text(encoding="utf-8")
     errors = environment_errors(root, readme)
@@ -276,9 +293,8 @@ def inventory_errors(root: Path) -> list[str]:
         if not (root / entry.rstrip("/")).exists():
             errors.append(f"README.md: 目錄結構 lists a path that does not exist: {entry}")
     architecture = (root / "docs" / "architecture.md").read_text(encoding="utf-8")
-    for module in repository_modules(root, SDD_MODULES):
-        if module.rsplit("/", 1)[-1] not in architecture:
-            errors.append(f"docs/architecture.md: the SDD does not place {module}")
+    for module in unplaced_modules(repository_modules(root, SDD_MODULES), architecture):
+        errors.append(f"docs/architecture.md: the SDD does not place {module}")
     return errors
 
 

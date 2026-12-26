@@ -10,8 +10,6 @@ import pytest
 
 from backend import llm
 
-settings_module = importlib.import_module("backend.settings")
-
 
 def test_llm_does_not_inject_stale_or_model_env_defaults():
     original = os.environ.get("OR_MODEL")

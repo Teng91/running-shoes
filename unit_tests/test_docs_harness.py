@@ -161,6 +161,19 @@ def test_inventory_rejects_unlisted_modules_stale_entries_and_unplaced_sdd_modul
     ]
 
 
+def test_sdd_tells_modules_with_the_same_file_name_apart(tmp_path):
+    """SPEC-177: `routers/errors.py` in the SDD does not place `services/errors.py`."""
+    from scripts.document_contracts import unplaced_modules
+
+    modules = ["backend/routers/errors.py", "backend/services/errors.py", "backend/services/goals.py",
+               "backend/routers/goals.py", "backend/clock.py"]
+    text = "| `routers/errors.py` | HTTP |\n| `backend/services/` | `race_goals.py` |\n`clock.py`\n"
+    assert unplaced_modules(modules, text) == [
+        "backend/services/errors.py", "backend/services/goals.py", "backend/routers/goals.py"]
+    text += "| `backend/services/` | `errors.py`、`goals.py` |\n`routers/goals.py`\n"
+    assert unplaced_modules(modules, text) == []
+
+
 def test_settings_environment_variables_include_module_helper_reads(tmp_path):
     """TENG-15: names read through ``values.get(...)`` helpers and multi-line calls are documented too."""
     from scripts.document_contracts import environment_errors, settings_environment_variables
