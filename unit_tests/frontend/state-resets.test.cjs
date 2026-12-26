@@ -438,3 +438,29 @@ test('SPEC-175 beginInlineEdit cancels a preexisting editor on the same table', 
   edits.beginInlineEdit('shoe-table', () => cancelled.push('second'));
   assert.deepEqual(cancelled, ['first']);
 });
+
+test('SPEC-175 race plan load failure marks monthly panel stale without ReferenceError', async () => {
+  const elements = nodes();
+  const stale = [];
+  const context = nodeVm.createContext({
+    document: { getElementById: id => elements[id], querySelector: () => ({ dataset: { panel: 'monthly' } }) },
+    resourceStore: {
+      read: async (name, { loader }) => ({ status: 'fulfilled', value: await loader(), ticket: 1 }),
+      current: () => true,
+    },
+    appApi: {
+      apiGet: async path => (path === '/analytics/race'
+        ? { as_of: '2026-03-01', goal: null, plan: { weeks: [] } }
+        : { as_of: '2026-03-01', timed_run_count: 0, runs: [], rolling: [] }),
+    },
+    appCharts: { dropCharts() {} },
+    appShell: { markPanelStale: panel => stale.push(panel) },
+    raceFormat: { racePlanView: async () => { throw new Error('offline module'); } },
+    getThemeColor: (_name, fallback) => fallback,
+    registerFeatureReset() {}, registerPanel() {}, registerUiActions() {},
+    console: { error() {} },
+  });
+  nodeVm.runInContext(readText('frontend/app-pace-charts.js'), context, { filename: 'app-pace-charts.js' });
+  await context.renderPaceAnalysis();
+  assert.deepEqual(stale, ['monthly']);
+});
