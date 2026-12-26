@@ -1,8 +1,10 @@
 """Run deterministic repository checks before Claude Code finishes a changed turn.
 
-The hook is local-only: it reads Claude's hook event from stdin, runs the same
-checks as the repository harness, and returns a blocking JSON decision when a
-check fails. No prompt, diff, source file, or test output is sent to a service.
+The hook reads Claude's hook event from stdin, runs the same checks as the
+repository harness, and returns a blocking JSON decision when a check fails. No
+prompt, diff, source file, or test output is sent to a service. The harness's
+dependency audits need network access: they send the locked package names and
+versions to PyPI and the npm registry.
 """
 
 from __future__ import annotations

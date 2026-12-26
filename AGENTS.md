@@ -86,7 +86,7 @@
 - `scripts/diagnostics_drill.cjs`, `verify_diagnostics.py`: the synthetic diagnostics roundtrip behind `diagnostics-generate` and `diagnostics-verify`; no server, accounts or credentials.
 - `scripts/check_architecture.py`, `check_docs.py`, `check_secrets.py`: `architecture-check`, `docs-check` and `security-check`.
 - `scripts/check_version.py`: `version-check`, which fails when the app shell differs from the release tag of the version it still carries (SPEC-173); it reads the tag from `origin`, so CI runs it in the `verify` job, also when the exact tree already passed (the version may have been released since, #265), and the `verify` task leaves it out.
-- `scripts/claude_stop_hook_launcher.cjs`, `claude_stop_hook.py`: the Claude Code Stop hook: the launcher finds the project Python on every platform, the hook runs the local checks for a changed turn within one time budget and sends nothing to a service.
+- `scripts/claude_stop_hook_launcher.cjs`, `claude_stop_hook.py`: the Claude Code Stop hook: the launcher finds the project Python on every platform, the hook runs `verify` (and layout when needed) for a changed turn within one time budget; only its dependency audits use the network, sending locked package names and versions to PyPI and the npm registry.
 - `scripts/database_backup.py`, `offsite_backup.py`: SQLite backup (snapshots leave WAL mode, and pending files older than a day are removed, #266), checksum, retention and restore, and the Fly snapshot pull with its isolated restore drill; neither ever restores production on its own.
 - `scripts/render_icons.cjs`: rasterizes `frontend/icons/app-icon.svg` into the PWA PNGs on a developer's machine, never in CI.
 - `scripts/rollback_preview_schema.sql`: the schema 6 → 5 rollback; it discards only temporary restore previews.
@@ -191,7 +191,9 @@ add the latter once with `sudo npx playwright install-deps chromium webkit`).
 
 Claude Code imports this file through `CLAUDE.md`. Its project Stop hook runs the deterministic
 repository checks after a changed worktree reaches a stopping point and returns failures to the
-agent. The hook does not call an LLM or send repository content to an external service.
+agent. The hook does not call an LLM or send prompts, diffs, source files or test output to a service.
+Its dependency audits do send the locked package names and versions to PyPI and the npm registry, so
+it needs network access: an unreachable index can fail verification.
 
 ## Completion criteria
 
