@@ -80,18 +80,17 @@ def retirement_forecast(
             "actual_monthly_km_90_days": 0.0,
             "remaining_mileage_km": remaining,
         }
-    rate = actual_rate
     forecast_date = None
-    if remaining > 0 and rate > 0:
+    if remaining > 0:
         try:
-            forecast_date = (as_of + timedelta(days=round(remaining / rate * 30.4375))).isoformat()
+            forecast_date = (as_of + timedelta(days=round(remaining / actual_rate * 30.4375))).isoformat()
         except (OverflowError, ValueError):
             # Legacy data may exceed current API bounds. Keep the list readable.
             pass
     return {
         "forecast_retirement_date": forecast_date,
         "forecast_source": _active_source(first_run, as_of),
-        "forecast_monthly_km": rate,
+        "forecast_monthly_km": actual_rate,
         "actual_monthly_km_90_days": actual_rate,
         "remaining_mileage_km": remaining,
     }

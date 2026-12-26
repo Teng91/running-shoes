@@ -1,7 +1,13 @@
 // Shared provider/model menus; no conversation state or Markdown.
+// SPEC-174: a response that is no longer wanted (signed out, or a newer load) changes nothing.
+let agentModelsRequestId = 0;
+
 async function loadAgentModels() {
+  const session = captureAuthSession();
+  const requestId = ++agentModelsRequestId;
   try {
     const providers = await appApi.apiGet('/agent/providers');
+    if (!isCurrentAuthSession(session) || requestId !== agentModelsRequestId) return;
     const orProv = providers.find(p => p.id === 'openrouter');
     if (!orProv) return;
     for (const selectId of ['agent-model', 'report-model']) {
@@ -27,11 +33,13 @@ async function loadAgentModels() {
       modelSel.disabled = !orProv.models.length;
     }
   } catch (e) {
+    if (e.name === 'AbortError' || !isCurrentAuthSession(session)) return;
     console.error('載入模型清單失敗:', e);
   }
 }
 
 async function refreshAgentModels() {
+  const session = captureAuthSession();
   const btn = document.getElementById('agent-refresh-btn');
   btn.disabled = true;
   btn.textContent = '⏳';
@@ -39,6 +47,7 @@ async function refreshAgentModels() {
     await appApi.apiPost('/agent/models/refresh', {});
     await loadAgentModels();
   } catch (e) {
+    if (e.name === 'AbortError' || !isCurrentAuthSession(session)) return;
     alert('刷新模型列表失敗：' + e.message);
   } finally {
     btn.disabled = false;

@@ -263,7 +263,7 @@ def _agent_turns(run: _AgentRun, prov: llm.LLMProvider, model_id: str, available
     for turn_number in range(MAX_TURNS):
         is_last_turn = turn_number == MAX_TURNS - 1
         if is_last_turn:
-            run.messages.append({"role": "user", "content": _LAST_TURN_PROMPT})
+            _add_user_note(run.messages, _LAST_TURN_PROMPT)
         turn = yield from _stream_model_turn(prov, model_id, run.messages, None if is_last_turn else available_tools,
                                              is_last_turn)
         if turn.failed:
@@ -277,17 +277,25 @@ def _agent_turns(run: _AgentRun, prov: llm.LLMProvider, model_id: str, available
         if blocked is None:
             return False
         if run.web_search_fails >= WEB_SEARCH_FAIL_LIMIT or blocked:
-            run.messages.append({"role": "user", "content": _STOP_TOOLS_PROMPT})
+            _add_user_note(run.messages, _STOP_TOOLS_PROMPT)
     return True
 
 
+def _add_user_note(messages: list[dict], note: str) -> None:
+    """Add a system note as user text, joined to a user message that is already last.
+
+    Some models refuse two user messages in a row (SPEC-174).
+    """
+    if messages[-1]["role"] == "user":
+        messages[-1] = {**messages[-1], "content": f"{messages[-1]['content']}\n\n{note}"}
+    else:
+        messages.append({"role": "user", "content": note})
+
+
 def _resolve_model(provider: str, model: str | None) -> tuple[llm.LLMProvider, str]:
-    """The provider and model to call; without a model, the provider's first listed one."""
+    """The provider and model to call; without a model, today's first available one."""
     prov = llm.LLMProvider.from_str(provider)
-    if model is not None:
-        return prov, model
-    available_models = llm.MODELS.get(prov.value, [])
-    return prov, available_models[0]["id"] if available_models else ""
+    return prov, model if model is not None else llm.resolve_allowed_model(prov, None)
 
 
 def _offered_tools(query_plan: QueryPlan, user_message: str, history: list[dict] | None) -> Any:
@@ -332,11 +340,28 @@ def _stream_model_turn(
         close_stream = getattr(stream, "close", None)
         if close_stream is not None:
             close_stream()
+    yield from _finish_turn(turn, result, is_last_turn)
+    return turn
+
+
+def _finish_turn(turn: _Turn, result: dict[str, Any], is_last_turn: bool) -> Generator[str]:
+    """What the end of one model call means: a cut-off answer, native tool calls or text (SPEC-174)."""
+    incomplete = llm.incomplete_answer(result)
+    if incomplete:
+        # Tool arguments may be cut off too, so nothing the model asked for runs.
+        turn.failed = True
+        yield agent_protocol.sse({"type": "error", "text": incomplete})
+        return
     native_calls = result.get("tool_calls", [])
     if native_calls and not is_last_turn:
         turn.tool_calls, turn.native = native_calls, True
         yield agent_protocol.sse({"type": "reasoning_start", "text": turn.content.strip()})
-    return turn
+    elif is_last_turn and db_tools.parse_tool_calls(turn.content):
+        # No tool runs after the last turn: show the answer again without the written call.
+        turn.content = db_tools.strip_tool_markers(turn.content)
+        yield agent_protocol.sse({"type": "reasoning_start", "text": ""})
+        if turn.content:
+            yield agent_protocol.sse({"type": "token", "text": turn.content})
 
 
 def _chunk_event(turn: _Turn, chunk: Any, is_last_turn: bool) -> str | None:

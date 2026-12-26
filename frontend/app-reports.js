@@ -4,6 +4,10 @@ let reportLoadRequestId = 0;
 let reportLoadController = null;
 let reportGenerationRequestId = 0;
 let reportGenerationController = null;
+// SPEC-133: an older history response that arrives last never replaces a newer one.
+let reportHistoryRequestId = 0;
+// SPEC-174: until someone picks a month, the field follows the account's last complete month.
+let reportMonthPicked = false;
 // SPEC-135: a report still generating postpones an automatic update (SPEC-059).
 registerBusyCheck(() => Boolean(reportGenerationController));
 registerFeatureReset('monthly-reports', () => {
@@ -13,6 +17,10 @@ registerFeatureReset('monthly-reports', () => {
   reportGenerationRequestId += 1;
   reportGenerationController?.abort();
   reportGenerationController = null;
+  reportHistoryRequestId += 1;
+  reportMonthPicked = false;
+  followReportMonth();
+  document.getElementById('report-title').textContent = '報告內容';
   document.getElementById('report-content').textContent = '尚未選擇報告。';
   document.getElementById('report-content').classList.remove('is-streaming');
   document.getElementById('report-history').replaceChildren();
@@ -31,6 +39,19 @@ function previousMonthValue(now = new Date()) {
   const prevYear = month === 0 ? year - 1 : year;
   return prevYear + '-' + String(prevMonth).padStart(2, '0');
 }
+
+function followReportMonth() {
+  if (reportMonthPicked || reportGenerationController) return;
+  document.getElementById('report-month').value = previousMonthValue();
+}
+
+// The account's zone can move the last complete month (SPEC-147); an open report tab reloads.
+window.addEventListener('account-timezone', () => {
+  const shown = selectedReportMonth();
+  followReportMonth();
+  const open = document.getElementById('panel-report').classList.contains('active');
+  if (open && selectedReportMonth() !== shown) loadSavedReport();
+});
 
 function reportMonthLabel(value) {
   const parts = String(value || '').split('-');
@@ -66,9 +87,6 @@ function renderReport(report) {
     ' · 更新於 ' + formatLocalTimestamp(report.updated_at), 'success');
 }
 
-// SPEC-133: an older history response that arrives last never replaces a newer one.
-let reportHistoryRequestId = 0;
-
 async function loadReportHistory() {
   const session = captureAuthSession();
   const requestId = ++reportHistoryRequestId;
@@ -99,6 +117,7 @@ async function loadReportHistory() {
 function onReportHistoryChange() {
   const value = document.getElementById('report-history').value;
   if (!value) return;
+  reportMonthPicked = true;
   document.getElementById('report-month').value = value;
   loadSavedReport();
 }
@@ -278,6 +297,7 @@ function endReportGeneration(report) {
 // SPEC-101: opening the report tab loads the saved reports, only when signed in.
 registerPanel('report', { enter: () => {
   if (!captureAuthSession().token) return;
+  followReportMonth();
   loadReportHistory();
   loadSavedReport();
 } });
@@ -288,7 +308,10 @@ registerUiActions({
     'generate-report': () => generateReport(),
   },
   change: {
-    'load-saved-report': () => loadSavedReport(),
+    'load-saved-report': () => {
+      reportMonthPicked = true;
+      loadSavedReport();
+    },
     'report-history': () => onReportHistoryChange(),
   },
 });

@@ -9,7 +9,17 @@
 - 後端：`POST /api/operations` 拒收 `NaN`/`Infinity` 與刪除／復原的多餘欄位；併發刪帳號後的寫入回 401 而非 500；Strava CSV 不再把匿名空欄誤讀成時間、裝備對應拒收布林值；備份還原以 UTC 正規化帶偏移的時間戳、精確進位 merge 月跑量、拒收未來日期的比賽紀錄，且跨來源／v1 還原尊重已刪 Strava 墓碑；編輯已軟刪鞋款的跑步可保留原 `shoe_id`；目標起始年前月份正確回報日均跑量，`shoe_analytics` 與 `shoe_timeline` 對齊 `as_of`；回執修剪在同時間戳時維持精確上限；用戶端上傳中途斷線記為 `499`。
 - 前端：登出重設續期節流，bfcache 還原重核登入與跨日；工作區不再因聊天或密碼輸入而逐字寫入 IndexedDB，並補齊佇列渲染序號與草稿欄位防呆；匯出補上逾時、登出 401 隔離與 modal 連點鎖；支出／目標／課表載入失敗會標記分頁過期，比賽表單與帳號操作補上 operation token 與自動更新保護；行內編輯覆寫前先取消舊編輯器。
 - 維運與依賴：`rollback_schema_twelve.sql` 清除暫時驗證碼以避免回滾後刪帳號撞 FK、`rollback_schema_thirteen.sql` 遵循 `entity_sequences` 不重用已刪 ID；移除未使用的 `pyjwt[crypto]`（`cryptography`/`cffi`/`pycparser`）；同步 `README.md`（含雲端同步改用 `database_backup.py`）、`docs/user-guide.md` 與 `AGENTS.md`。
-- 回滾：直接部署上一版映像即可，沒有 schema 或資料變更。Asset 5.7.19／shell v184，schema 16、備份 v7 與 API 形狀不變。
+- 回滾：直接部署 v5.7.18 image 即可，沒有 schema 或資料變更。Asset 5.7.19／shell v184，schema 16、備份 v7 與 API 形狀不變。
+
+### 未寫完的 AI 內容、退役時間軸與晚到的狀態（SPEC-174，v5.7.18）
+
+- 模型達到長度上限、被供應商中止或連線中途關閉時，月報顯示「報告未儲存」與原因，同月份原本的報告不變；AI 對話保留已收到的文字並附上原因，該則回答不列入後續對話的上下文。先前已存成一半的月報不會自動修復，重新產生即可。
+- 今天沒有可用的免費模型時，聊天室不送出訊息，輸入的文字留在欄位裡。
+- 退役時間軸只涵蓋實際日期前後各一個月；沒有可以預估的跑鞋時顯示說明。
+- 離線新增別的月份的跑步時，畫面留在原本的月份；恢復連線並同步後，選擇那個月份就能看到。
+- 月報的預設月份跟著帳號時區與日期更新；自己選過的月份不變，登出後回到預設。
+- 對未知的非 API 路徑使用 POST、PUT、PATCH 或 DELETE 時回 404 JSON；GET 仍回首頁。靜態檔支援 `If-None-Match`，`service-worker.js` 與首頁仍一律送完整內容。
+- 回滾：直接部署 v5.7.17 image 即可，沒有 schema 或資料變更。Asset 5.7.18／shell v183，schema 16、備份 v7 與 API 形狀不變。
 
 ### 版號檢查的時機、備份暫存檔與 PWA 離線測試（SPEC-173，v5.7.17）
 

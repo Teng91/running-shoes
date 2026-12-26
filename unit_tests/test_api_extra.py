@@ -892,6 +892,7 @@ def test_http_exception_429_reports_rate_limited_code(client, monkeypatch):
 
 def test_404_handler_falls_back_when_path_resolution_fails(monkeypatch):
     request = SimpleNamespace(
+        method="GET",
         url=SimpleNamespace(path="/broken"),
         app=SimpleNamespace(state=SimpleNamespace(frontend_dir=None)),
     )

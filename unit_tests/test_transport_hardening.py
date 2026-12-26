@@ -131,6 +131,32 @@ def test_frontend_build_inputs_are_not_served(tmp_path):
     engine.dispose()
 
 
+def test_unknown_paths_refuse_writes_and_unchanged_assets_answer_304(tmp_path):
+    """SPEC-174: only reads fall back to the shell, and the service worker is always sent whole."""
+    engine = create_engine("sqlite://", connect_args={"check_same_thread": False}, poolclass=StaticPool)
+    frontend = tmp_path / "frontend"
+    frontend.mkdir()
+    for name in ("index.html", "styles.css", "service-worker.js"):
+        (frontend / name).write_text(f"/* {name} */", encoding="utf-8")
+    config = replace(settings, seed_data=False, frontend_dir=frontend)
+    app = create_app(config, db_engine=engine, session_factory=sessionmaker(bind=engine))
+    with TestClient(app) as test_client:
+        for method in ("POST", "PUT", "PATCH", "DELETE"):
+            for path in ("/some/spa/route", "/styles.css"):
+                response = test_client.request(method, path)
+                assert response.status_code == 404 and response.json()["error"]["code"] == "not_found", (method, path)
+        assert test_client.get("/some/spa/route").text == "/* index.html */"
+        assert test_client.head("/some/spa/route").status_code == 200
+        for path, repeated in (("/styles.css", 304), ("/service-worker.js", 200), ("/", 200)):
+            first = test_client.get(path)
+            again = test_client.get(path, headers={"If-None-Match": first.headers["etag"]})
+            assert (first.status_code, again.status_code) == (200, repeated), path
+            assert again.headers["x-content-type-options"] == "nosniff"
+        changed = test_client.get("/styles.css", headers={"If-None-Match": '"older"'})
+        assert changed.status_code == 200 and changed.text == "/* styles.css */"
+    engine.dispose()
+
+
 def test_expired_restore_previews_are_swept_while_the_app_runs(tmp_path):
     """SPEC-142: an abandoned preview does not wait for the next restart."""
     import time

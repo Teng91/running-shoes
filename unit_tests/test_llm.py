@@ -973,3 +973,14 @@ def test_an_unconfigured_adapter_never_reads_the_environment(monkeypatch):
     assert llm.current_config() == llm.LLMConfig()
     with pytest.raises(llm.LLMError, match="未設定 OPENROUTER_API_KEY"):
         llm._build_client(llm.LLMProvider.openrouter)
+
+
+@pytest.mark.parametrize(("result", "expected"), [
+    ({"finish_reason": "stop"}, None), ({"finish_reason": "tool_calls"}, None), (None, None),
+    ({"finish_reason": "length"}, "長度上限"), ({"finish_reason": "content_filter"}, "停止回應"),
+    ({"finish_reason": "error"}, "中途中斷"), ({"finish_reason": None, "content": "半句"}, "中途中斷"),
+])
+def test_incomplete_answers_are_explained(result, expected):
+    """SPEC-174: only a model that finished on its own wrote a whole answer."""
+    message = llm.incomplete_answer(result)
+    assert message is None if expected is None else expected in message

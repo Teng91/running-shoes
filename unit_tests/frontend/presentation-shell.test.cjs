@@ -135,6 +135,41 @@ test('SPEC-168 the share doughnut says a pair worn under two weeks is estimated 
   assert.equal(label({ raw: 30, dataIndex: 0 }), '近 90 天月均 30 km');
 });
 
+test('SPEC-174 the retirement chart keeps its axis around the dates it shows, or says there are none', () => {
+  const configs = {};
+  const nodes = {};
+  const shoe = (id, date) => ({ id, brand: 'Mizuno', model: 'Rider ' + id, forecast_retirement_date: date });
+  const context = vm.createContext({
+    document: { getElementById: id => (nodes[id] ||= { id }) }, shoes: [shoe(1, null)],
+    chartInstances: {}, getThemeColor: (_, fallback) => fallback, shoeColor: () => '#123456',
+    progressColor: () => '#123456', fitChartLabel: label => label, registerFeatureReset() {},
+    Chart: function(canvas, config) { configs[canvas.id] = config; this.destroy = () => {}; },
+  });
+  vm.runInContext(`${['calc', 'fmtDate'].map(extract).join('\n')}\n${fs.readFileSync('frontend/app-shoe-charts.js', 'utf8')}`, context);
+  context.renderShoeTimeline = context.renderDistanceMix = () => {};
+  const labels = () => {
+    const { x } = configs['chart-retire'].options.scales;
+    const axis = {};
+    x.afterBuildTicks(axis);
+    assert.equal(x.min, axis.ticks[0].value);
+    assert.equal(x.max, axis.ticks.at(-1).value);
+    return Array.from(axis.ticks, tick => x.ticks.callback(tick.value));
+  };
+  context.renderCharts();
+  assert.equal(configs['chart-retire'], undefined, 'no dates, no 1970 axis');
+  assert.equal(nodes['retire-note'].hidden, false);
+  context.coreData = { shoes: [shoe(1, null), shoe(2, '2027-01-31')] };
+  context.renderCharts();
+  assert.equal(nodes['retire-note'].hidden, true);
+  assert.deepEqual(labels(), ['2026/12', '2027/1', '2027/2']);
+  context.coreData = { shoes: [shoe(1, '2027-01-31'), shoe(2, '2030-03-01')] };
+  context.renderCharts();
+  const wide = labels();
+  assert.ok(wide.length <= 8 && new Set(wide).size === wide.length, wide.join());
+  assert.equal(wide[0], '2026/12');
+  assert.ok(configs['chart-retire'].options.scales.x.max > new Date(2030, 2, 1).getTime());
+});
+
 test('run shoe distribution shows monthly percentage, mileage, and wear count', () => {
   const legend = {};
   const context = vm.createContext({

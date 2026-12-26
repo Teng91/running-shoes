@@ -140,6 +140,20 @@ function renderCostChart({ labels, colors, calcs, textColor, gridColor }) {
   });
 }
 
+// SPEC-174: month starts from the month before the first date to the month after the last one,
+// at most eight, so a single date is not lost on an axis of years.
+function retireMonthTicks(times) {
+  const monthIndex = time => { const day = new Date(time); return day.getFullYear() * 12 + day.getMonth(); };
+  const first = monthIndex(Math.min(...times)) - 1;
+  const last = monthIndex(Math.max(...times)) + 1;
+  const step = Math.ceil((last - first) / 7);
+  const ticks = [];
+  for (let month = first; month < last + step; month += step) {
+    ticks.push(new Date(Math.floor(month / 12), month % 12, 1).getTime());
+  }
+  return ticks;
+}
+
 function renderRetireChart({ labels, colors, calcs, textColor, gridColor }) {
   const retireData = calcs.map((c, i) => ({
     x: c.retireDate ? c.retireDate.getTime() : null,
@@ -147,6 +161,9 @@ function renderRetireChart({ labels, colors, calcs, textColor, gridColor }) {
     shoeIdx: i,
     label: labels[i]
   })).filter(d => d.x !== null);
+  document.getElementById('retire-note').hidden = retireData.length > 0;
+  if (!retireData.length) return;
+  const monthTicks = retireMonthTicks(retireData.map(d => d.x));
   appCharts.drawChart('retire', 'chart-retire', {
     type: 'scatter',
     data: {
@@ -166,6 +183,9 @@ function renderRetireChart({ labels, colors, calcs, textColor, gridColor }) {
       scales: {
         x: {
           type: 'linear',
+          min: monthTicks[0],
+          max: monthTicks[monthTicks.length - 1],
+          afterBuildTicks: axis => { axis.ticks = monthTicks.map(value => ({ value })); },
           grid: { color: gridColor },
           ticks: {
             color: textColor,

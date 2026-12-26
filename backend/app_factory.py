@@ -15,6 +15,7 @@ from fastapi.responses import FileResponse, JSONResponse, Response
 from sqlalchemy.engine import Engine
 from sqlalchemy.orm import Session, sessionmaker
 from starlette.exceptions import HTTPException as StarletteHTTPException
+from starlette.staticfiles import StaticFiles
 
 from backend import llm, migrations
 from backend.backup_contract import MAX_BACKUP_BYTES
@@ -87,6 +88,16 @@ def _index_response(frontend_dir: Path) -> FileResponse:
     )
 
 
+def _asset_response(request: Request, root: Path, asset: Path) -> Response:
+    """An asset, or 304 when the browser already has it (SPEC-174).
+
+    The service worker always answers in full: it is what tells installed apps about an update.
+    """
+    if asset.name == "service-worker.js":
+        return FileResponse(asset)
+    return StaticFiles(directory=root).file_response(asset, asset.stat(), request.scope)
+
+
 async def http_exception_handler(request: Request, exc: Exception) -> Response:
     """Serve SPA assets/fallbacks while preserving JSON API errors."""
     exc = cast(StarletteHTTPException, exc)
@@ -96,7 +107,8 @@ async def http_exception_handler(request: Request, exc: Exception) -> Response:
                 "message": exc.detail}}, status_code=exc.status_code, headers=exc.headers
         )
     path = request.url.path
-    if path.startswith(("/api/", "/docs", "/redoc", "/openapi.json")):
+    # SPEC-174: only reads fall back to the shell; a write to an unknown path is a 404.
+    if request.method not in ("GET", "HEAD") or path.startswith(("/api/", "/docs", "/redoc", "/openapi.json")):
         return JSONResponse({"detail": exc.detail, "error": {"code": "not_found", "message": exc.detail}}, status_code=404, headers=exc.headers)
     frontend_dir: Path = request.app.state.frontend_dir
     try:
@@ -107,7 +119,7 @@ async def http_exception_handler(request: Request, exc: Exception) -> Response:
     # The SPA shell must always revalidate, whether requested as "/" or "/index.html".
     if root in candidate.parents and candidate.is_file() and candidate != root / "index.html":
         if candidate.relative_to(root).parts[0].casefold() not in UNSERVED_FRONTEND_ENTRIES:
-            return FileResponse(candidate)
+            return _asset_response(request, root, candidate)
     return _index_response(frontend_dir)
 
 
