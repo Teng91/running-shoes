@@ -4,6 +4,7 @@ import argparse
 import hashlib
 import re
 import sqlite3
+import stat
 import tempfile
 import time
 from contextlib import closing
@@ -14,9 +15,7 @@ REQUIRED_TABLES = {"users", "shoes", "runs", "monthly_mileages"}
 _SHA256_HEX = re.compile(r"[0-9a-f]{64}")
 _SQLITE_SIDECARS = ("-wal", "-shm", "-journal")
 _SQLITE_HEADER = b"SQLite format 3\x00"
-_PENDING_PREFIX = ".tmp-shoes-"
-# A younger pending file may belong to a backup that is still running.
-_ABANDONED_AFTER_SECONDS = 24 * 60 * 60
+STALE_TMP_AGE_SECONDS = 24 * 60 * 60
 
 
 def _timestamp() -> str:
@@ -64,32 +63,39 @@ def verify_backup(path: Path, *, check_checksum: bool = True) -> dict[str, objec
     return {"path": str(path), "sha256": digest, "tables": sorted(tables)}
 
 
+def _unlink_sqlite_files(path: Path) -> None:
+    """Remove a SQLite file and any accompanying WAL/SHM/journal sidecars."""
+    path.unlink(missing_ok=True)
+    for suffix in _SQLITE_SIDECARS:
+        path.with_name(path.name + suffix).unlink(missing_ok=True)
+
+
+def _prune_stale_temps(
+    output_dir: Path, *, max_age_seconds: float = STALE_TMP_AGE_SECONDS
+) -> None:
+    """Remove leftover .tmp-shoes-* files old enough not to belong to a concurrent backup."""
+    cutoff = time.time() - max_age_seconds
+    for candidate in output_dir.glob(".tmp-shoes-*"):
+        try:
+            info = candidate.lstat()
+        except FileNotFoundError:
+            continue
+        if stat.S_ISREG(info.st_mode) and info.st_mtime <= cutoff:
+            candidate.unlink(missing_ok=True)
+
+
 def _sqlite_snapshot(source: Path, destination: Path) -> None:
-    source_connection = sqlite3.connect(f"file:{source.resolve()}?mode=ro", uri=True)
-    destination_connection = sqlite3.connect(destination)
-    try:
+    with (
+        closing(sqlite3.connect(f"file:{source.resolve()}?mode=ro", uri=True)) as source_connection,
+        closing(sqlite3.connect(destination)) as destination_connection,
+    ):
         source_connection.backup(destination_connection)
-        # The copy inherits the source's WAL mode, and then every read-only check of it would leave
-        # -wal and -shm files behind. The app switches a restored database back to WAL by itself.
-        destination_connection.execute("PRAGMA journal_mode=DELETE")
-    finally:
-        destination_connection.close()
-        source_connection.close()
+        # Snapshots from a WAL source inherit WAL in their header; switching to
+        # DELETE ensures later read-only verify/drill calls never leave -shm/-wal files.
+        mode = destination_connection.execute("PRAGMA journal_mode=DELETE").fetchone()
+        if mode is None or mode[0].lower() != "delete":
+            raise ValueError(f"failed to switch snapshot journal mode to DELETE: {mode}")
     destination.chmod(0o600)
-
-
-def _discard(database: Path) -> None:
-    """Delete one managed snapshot with its checksum and any SQLite side files."""
-    for suffix in ("", ".sha256", *_SQLITE_SIDECARS):
-        database.with_name(database.name + suffix).unlink(missing_ok=True)
-
-
-def _remove_abandoned_files(output_dir: Path) -> None:
-    """Delete what interrupted backups, and versions before #266, left under pending names."""
-    cutoff = time.time() - _ABANDONED_AFTER_SECONDS
-    for path in output_dir.glob(f"{_PENDING_PREFIX}*"):
-        if path.stat().st_mtime < cutoff:
-            path.unlink(missing_ok=True)
 
 
 def create_backup(source: Path, output_dir: Path, *, keep: int = 14) -> Path:
@@ -105,7 +111,7 @@ def create_backup(source: Path, output_dir: Path, *, keep: int = 14) -> Path:
     checksum_path = destination.with_suffix(destination.suffix + ".sha256")
     # Snapshot and verify under a name the retention glob never matches; only a
     # verified snapshot is renamed into place, so a failure cannot take a slot.
-    pending = output_dir / f"{_PENDING_PREFIX}{timestamp}.db"
+    pending = output_dir / f".tmp-shoes-{timestamp}.db"
     try:
         _sqlite_snapshot(source, pending)
         metadata = verify_backup(pending, check_checksum=False)
@@ -113,11 +119,10 @@ def create_backup(source: Path, output_dir: Path, *, keep: int = 14) -> Path:
         checksum_path.chmod(0o600)
         pending.replace(destination)
     except BaseException:
-        _discard(pending)
+        _unlink_sqlite_files(pending)
         checksum_path.unlink(missing_ok=True)
         raise
 
-    _remove_abandoned_files(output_dir)
     # Coarse filesystem clocks give back-to-back snapshots equal mtimes; the UTC
     # timestamp in the managed name breaks the tie so the newest is never removed.
     backups = sorted(
@@ -126,7 +131,9 @@ def create_backup(source: Path, output_dir: Path, *, keep: int = 14) -> Path:
     for stale in backups[:-keep]:
         if stale.resolve() == source:
             continue
-        _discard(stale)
+        _unlink_sqlite_files(stale)
+        stale.with_suffix(stale.suffix + ".sha256").unlink(missing_ok=True)
+    _prune_stale_temps(output_dir)
     return destination
 
 

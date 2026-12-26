@@ -9,13 +9,21 @@ import pytest
 from sqlalchemy import create_engine
 
 from backend.database import Base
-from scripts.database_backup import create_backup, drill_backup, restore_backup, verify_backup
+from scripts.database_backup import (
+    STALE_TMP_AGE_SECONDS,
+    create_backup,
+    drill_backup,
+    restore_backup,
+    verify_backup,
+)
 
 
-def make_database(path, username="Demo"):
+def make_database(path, username="Demo", *, journal_mode=None):
     engine = create_engine(f"sqlite:///{path}")
     Base.metadata.create_all(engine)
     with engine.begin() as connection:
+        if journal_mode is not None:
+            connection.exec_driver_sql(f"PRAGMA journal_mode={journal_mode}")
         connection.exec_driver_sql(
             "INSERT INTO users (username, hashed_password, token_version, created_at) "
             "VALUES (?, ?, 0, CURRENT_TIMESTAMP)",
@@ -57,8 +65,6 @@ def test_backup_retention_removes_only_old_managed_snapshots(tmp_path):
 
 def test_backup_retention_keeps_newest_when_snapshots_share_an_mtime(tmp_path, monkeypatch):
     """Back-to-back snapshots in one filesystem clock tick must still keep the newest."""
-    import os
-
     from scripts import database_backup
 
     source = tmp_path / "source.db"
@@ -224,57 +230,6 @@ def test_failed_backup_leaves_no_snapshot_and_keeps_valid_backups(tmp_path):
     assert sorted(backup_dir.glob("shoes-*.db")) == [second, third]
 
 
-def use_wal(path):
-    with closing(sqlite3.connect(path)) as connection:
-        assert connection.execute("PRAGMA journal_mode=WAL").fetchone() == ("wal",)
-
-
-def managed_names(*backups):
-    return sorted(name for backup in backups for name in (backup.name, f"{backup.name}.sha256"))
-
-
-def test_backups_of_a_wal_database_leave_only_the_snapshot_and_checksum(tmp_path):
-    """#266: the app's database is always in WAL mode, and its copies inherited that."""
-    source, backup_dir = tmp_path / "source.db", tmp_path / "backups"
-    make_database(source)
-    use_wal(source)
-    kept = [create_backup(source, backup_dir, keep=2) for _ in range(3)][1:]
-    assert sorted(path.name for path in backup_dir.iterdir()) == managed_names(*kept)
-
-    verify_backup(kept[0])
-    assert drill_backup(kept[0])["restore_drill"] == "passed"
-    broken = tmp_path / "broken.db"
-    with closing(sqlite3.connect(broken)) as connection:
-        connection.execute("CREATE TABLE unrelated (id INTEGER)")
-        connection.commit()
-    use_wal(broken)
-    with pytest.raises(ValueError, match="missing required tables"):
-        create_backup(broken, backup_dir, keep=2)
-    assert sorted(path.name for path in backup_dir.iterdir()) == managed_names(*kept)
-    with closing(sqlite3.connect(source)) as connection:
-        assert connection.execute("PRAGMA journal_mode").fetchone() == ("wal",), "the live database keeps its mode"
-
-
-def test_backup_removes_abandoned_files_but_not_those_of_a_running_backup(tmp_path):
-    source, backup_dir = tmp_path / "source.db", tmp_path / "backups"
-    make_database(source)
-    expired = create_backup(source, backup_dir, keep=1)
-    for suffix in ("-wal", "-shm"):  # left by checking a snapshot from before #266
-        (backup_dir / (expired.name + suffix)).write_bytes(b"")
-    old, running = backup_dir / ".tmp-shoes-old.db-shm", backup_dir / ".tmp-shoes-running.db"
-    unrelated = backup_dir / "notes.txt"
-    for path in (old, running, unrelated):
-        path.write_bytes(b"x")
-    two_days_ago = time.time() - 2 * 24 * 60 * 60
-    for path in (old, unrelated):
-        os.utime(path, (two_days_ago, two_days_ago))
-
-    newest = create_backup(source, backup_dir, keep=1)
-    assert sorted(path.name for path in backup_dir.iterdir()) == sorted(
-        [*managed_names(newest), running.name, unrelated.name]
-    )
-
-
 @pytest.mark.parametrize("content", ["", "   \n", "not-a-digest  shoes.db\n"])
 def test_verify_rejects_an_empty_or_malformed_checksum_file(tmp_path, content):
     source = tmp_path / "source.db"
@@ -284,3 +239,109 @@ def test_verify_rejects_an_empty_or_malformed_checksum_file(tmp_path, content):
 
     with pytest.raises(ValueError, match="checksum file is empty or malformed"):
         verify_backup(backup)
+
+
+def test_wal_source_backup_verify_and_drill_leave_no_sidecars(tmp_path):
+    source, backup_dir = tmp_path / "source.db", tmp_path / "backups"
+    make_database(source, "WalUser", journal_mode="WAL")
+    # Keep a WAL writer open with an uncheckpointed commit to match production.
+    writer = sqlite3.connect(source)
+    try:
+        writer.execute("PRAGMA wal_autocheckpoint=0")
+        writer.execute(
+            "INSERT INTO users (username, hashed_password, token_version, created_at) "
+            "VALUES ('WalPending', 'not-a-real-hash', 0, CURRENT_TIMESTAMP)"
+        )
+        writer.commit()
+
+        create_backup(source, backup_dir, keep=2)
+        second = create_backup(source, backup_dir, keep=2)
+        third = create_backup(source, backup_dir, keep=2)
+    finally:
+        writer.close()
+
+    with closing(sqlite3.connect(f"file:{third}?mode=ro", uri=True)) as connection:
+        assert connection.execute("PRAGMA journal_mode").fetchone() == ("delete",)
+    assert sorted(usernames(third)) == ["WalPending", "WalUser"]
+    assert verify_backup(third)["sha256"]
+    assert drill_backup(third)["restore_drill"] == "passed"
+    assert sorted(path.name for path in backup_dir.iterdir()) == sorted(
+        [second.name, f"{second.name}.sha256", third.name, f"{third.name}.sha256"]
+    )
+
+
+def test_failed_wal_backup_leaves_no_temp_or_sidecar_files(tmp_path, monkeypatch):
+    from scripts import database_backup
+
+    source, backup_dir = tmp_path / "source.db", tmp_path / "backups"
+    make_database(source, journal_mode="WAL")
+    existing = create_backup(source, backup_dir, keep=2)
+
+    broken = tmp_path / "broken.db"
+    with closing(sqlite3.connect(broken)) as connection:
+        connection.execute("PRAGMA journal_mode=WAL")
+        connection.execute("CREATE TABLE unrelated (id INTEGER)")
+        connection.commit()
+
+    with pytest.raises(ValueError, match="missing required tables"):
+        create_backup(broken, backup_dir, keep=2)
+
+    assert sorted(path.name for path in backup_dir.iterdir()) == sorted(
+        [existing.name, f"{existing.name}.sha256"]
+    )
+
+    # Even if a failure occurs while temp sidecars exist, cleanup removes them too.
+    real_snapshot = database_backup._sqlite_snapshot
+
+    def snapshot_then_leave_sidecars(src, dst):
+        real_snapshot(src, dst)
+        dst.with_name(dst.name + "-wal").write_bytes(b"")
+        dst.with_name(dst.name + "-shm").write_bytes(b"stale")
+        raise RuntimeError("interrupted after snapshot")
+
+    monkeypatch.setattr(database_backup, "_sqlite_snapshot", snapshot_then_leave_sidecars)
+    with pytest.raises(RuntimeError, match="interrupted after snapshot"):
+        create_backup(source, backup_dir, keep=2)
+
+    assert sorted(path.name for path in backup_dir.iterdir()) == sorted(
+        [existing.name, f"{existing.name}.sha256"]
+    )
+
+
+def test_backup_retention_removes_expired_sidecars_and_stale_temps(tmp_path):
+    source, backup_dir = tmp_path / "source.db", tmp_path / "backups"
+    make_database(source, journal_mode="WAL")
+    oldest = create_backup(source, backup_dir, keep=2)
+    for suffix in ("-wal", "-shm", "-journal"):
+        oldest.with_name(oldest.name + suffix).write_bytes(b"legacy-sidecar")
+
+    stale_time = time.time() - STALE_TMP_AGE_SECONDS - 60
+    stale_files = [
+        backup_dir / ".tmp-shoes-20260101T000000000000Z.db",
+        backup_dir / ".tmp-shoes-20260101T000000000000Z.db-shm",
+        backup_dir / ".tmp-shoes-20260101T000000000000Z.db-wal",
+    ]
+    for path in stale_files:
+        path.write_bytes(b"leftover")
+        os.utime(path, (stale_time, stale_time))
+
+    active_files = [
+        backup_dir / ".tmp-shoes-active.db",
+        backup_dir / ".tmp-shoes-active.db-shm",
+        backup_dir / ".tmp-shoes-active.db-wal",
+    ]
+    for path in active_files:
+        path.write_bytes(b"in-progress")
+
+    second = create_backup(source, backup_dir, keep=2)
+    third = create_backup(source, backup_dir, keep=2)
+
+    assert sorted(path.name for path in backup_dir.iterdir()) == sorted(
+        [
+            second.name,
+            f"{second.name}.sha256",
+            third.name,
+            f"{third.name}.sha256",
+            *(path.name for path in active_files),
+        ]
+    )
