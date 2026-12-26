@@ -825,7 +825,7 @@ def test_static_asset_and_non404_http_errors(client):
 
     service_worker = client.get("/service-worker.js")
     assert service_worker.status_code == 200
-    assert "running-shoes-shell-v182" in service_worker.text
+    assert "running-shoes-shell-v183" in service_worker.text
 
     agent_script = client.get("/app-agent.js")
     assert agent_script.status_code == 200
@@ -891,6 +891,7 @@ def test_http_exception_429_reports_rate_limited_code(client, monkeypatch):
 
 def test_404_handler_falls_back_when_path_resolution_fails(monkeypatch):
     request = SimpleNamespace(
+        method="GET",
         url=SimpleNamespace(path="/broken"),
         app=SimpleNamespace(state=SimpleNamespace(frontend_dir=None)),
     )

@@ -171,7 +171,7 @@ CI 的 `frontend-browser` job（SPEC-159）在長測試前上傳專用 artifact�
 | CI 瀏覽器套件卡住需完整診斷 | Workflow contract 驗證合併後的 `frontend-browser` job 含各套件 watchdog／重跑／取消時產物上傳；診斷 artifact 下載驗證內容 |
 
 PWA API probe 10 秒、worker update 外層 20 秒（瀏覽器內 statechange timer 15 秒，與 registration.update 一起等待，避免未處理的 timeout）。
-Layout 每引擎 300 秒、PWA 每引擎 120 秒，E2E 真實 CRUD 90 秒／各 feature stage 60 秒，release 每引擎 90 秒。
+Layout 每引擎 420 秒、PWA 每引擎 120 秒，E2E 真實 CRUD 90 秒／各 feature stage 60 秒（離線工作區 120 秒），release 每引擎 90 秒。
 Trace 啟動 10 秒；失敗 capture 的 screenshot／trace 各 5 秒，context／browser close 各 5 秒。
 外層 layout／E2E／PWA／release browser watchdog 分別 660／420／300／240 秒；超時本身屬失敗，不可視為通過。
 完全卡死時可能只有 watchdog/error 文字；CI 失敗／取消使用 `always()` 嘗試上傳已有產物，不保證取消的 runner 還能生成 trace。
@@ -319,6 +319,10 @@ SPEC-032：合成資料驗證歷史筆數上限（v4.7.3 起 10,000／10,001）�
 
 [規格與具名案例](specs/161-frontend-state-resets.md) 以 `vm` 執行各功能實際的 `registerFeatureReset` 敘述：登出後個人最佳、比賽卡片、課表、熱力圖、年度回顧與各圖說明清空，進行中的載入作廢；帳號設定的 email、驗證碼與六個狀態文字清空，「移除 email」隱藏；匯出對話框關閉、錯誤清除。跨午夜後先點擊或打開表單，下一次 focus 仍作廢依今天計算的資源並重畫一次。
 
+## SPEC-174 未寫完的 AI 內容與晚到的狀態
+
+[規格與具名案例](specs/174-unfinished-ai-output.md) 以帶有結束原因的假串流確認：月報因長度上限或沒有結束原因而中斷時不存檔，原本的報告不變；對話送出 `error`、不執行參數沒寫完的工具，最後一輪不顯示工具標記，送給模型的訊息沒有連續兩則 `user`。Node 測試執行實際的聊天、月報、模型清單、新增跑步與退役時間軸程式，確認沒有模型時不送出、登出後的晚到回應不改畫面、月份跟著帳號時區，以及沒有、一個與相隔數年的日期各自的座標軸。暫存的前端目錄確認未知路徑的寫入回 404、沒變的靜態檔回 304 而 service worker 仍送完整內容。這些測試在修正前的程式上都會失敗。
+
 ## SPEC-173 版號檢查、功能登記與離線測試
 
 [規格與具名案例](specs/173-version-guard-registry-and-offline-suite.md) 以暫存 Git repo 驗證 `version-check`：殼層改變而版號已發佈時失敗並列出檔案，只改後端或版號未發佈時通過，淺層 checkout 結果相同，連不上 `origin` 時失敗，同一份內容在版號發佈後改為失敗；workflow 測試確認這項檢查沒有任何跳過條件。Node 測試確認連線失敗的中文說明、`appFeatures` 是登記表的唯一出口，以及每個圖表 script 只清自己的圖。離線工作區與 PWA 兩個瀏覽器測試都經 `offline_origin.cjs` 關閉測試用的伺服器來模擬斷網；接受連線後再切斷會讓 WebKit 偶爾留下不送請求的連線，`test_browser_harness.py` 會擋下改回去的寫法。
@@ -369,7 +373,7 @@ SPEC-032：合成資料驗證歷史筆數上限（v4.7.3 起 10,000／10,001）�
 
 ## SPEC-156 共用狀態各有一個擁有者
 
-[規格與具名案例](specs/156-shared-state-ownership.md) 載入真正的 `app-lifecycle.js`、`app-inline-editors.js` 與 `app-charts.js`，確認 `appForms`、`appInlineEdits`、`appCharts` 是凍結物件，同 key 再畫會取代並銷毀舊圖、`dropCharts`／`dropAllCharts` 會移除、`chartList` 列出目前的圖，`appForms.formSnapshotMatches` 使用之後才載入的比對函式；掃描每個其他 script（去掉註解）找不到 `renderedPanels`、`drawnCharts`、`selectedYear`、`dashboardAnalyticsRequest`、`localWorkspace`、`inlineEditors`、`coreDataStore`、換鞋門檻、`new Chart(` 或 `chartInstances`。store 的月跑量 patch 只有資料，`chooseAnalysisYear()` 依原本的規則選年份。測試 helper 為新的命名空間安裝讀取 context 同名 binding 的 Proxy，沒有真正登記表時以 context 的 `Chart` 畫圖並記在它的 `chartInstances`，所以既有測試照舊。`architecture-check` 的跨 script 名稱基準是 77。
+[規格與具名案例](specs/156-shared-state-ownership.md) 載入真正的 `app-lifecycle.js`、`app-inline-editors.js` 與 `app-charts.js`，確認 `appForms`、`appInlineEdits`、`appCharts` 是凍結物件，同 key 再畫會取代並銷毀舊圖、`dropCharts`／`dropAllCharts` 會移除、`chartList` 列出目前的圖，`appForms.formSnapshotMatches` 使用之後才載入的比對函式；掃描每個其他 script（去掉註解）找不到 `renderedPanels`、`drawnCharts`、`selectedYear`、`dashboardAnalyticsRequest`、`localWorkspace`、`inlineEditors`、`coreDataStore`、換鞋門檻、`new Chart(` 或 `chartInstances`。store 的月跑量 patch 只有資料，`chooseAnalysisYear()` 依原本的規則選年份。測試 helper 為新的命名空間安裝讀取 context 同名 binding 的 Proxy，沒有真正登記表時以 context 的 `Chart` 畫圖並記在它的 `chartInstances`，所以既有測試照舊。`architecture-check` 的跨 script 名稱基準當時降到 77。
 
 ## SPEC-155 比賽紀錄：記下完賽時間，換下一場目標時保留已結束的比賽與課表
 
@@ -377,7 +381,7 @@ SPEC-032：合成資料驗證歷史筆數上限（v4.7.3 起 10,000／10,001）�
 
 ## SPEC-154 共用狀態收進命名空間、功能之間不再直接引用、複雜度上限降到 9
 
-[規格與具名案例](specs/154-shared-namespaces-and-complexity.md) 載入真正的 `app-state.js` 與 `app-session.js`，確認 `appStorage`、`runRules`、`appCalendar` 是凍結物件且成員就是原本的函式，`captureAuthSession()` 帶有 `token` 與 `name`；掃描每個其他 script（去掉註解）找不到這些成員、主題狀態、支出年份、`authToken`／`currentUser` 與 run log 的裸名稱；`runLog.runPage()` 是凍結快照，改它不影響 run controller；新帳號引導的「設定目標」由 goals 註冊的 action 切換分頁並打開設定。後端以 `race_plan_runs.week_targets()` 直接拆一個累積週與比賽週，並確認模組只依賴 `race_readiness` 與 `rounding`；`pyproject.toml` 的 C901 上限是 9。測試 helper 為命名空間安裝讀取 context 同名 binding 的 Proxy，並替 session 替身補上 `token`／`name`，所以既有測試照舊以 `localDateISO`、`authToken` 等名稱放替身。`architecture-check` 的跨 script 名稱基準是 97。
+[規格與具名案例](specs/154-shared-namespaces-and-complexity.md) 載入真正的 `app-state.js` 與 `app-session.js`，確認 `appStorage`、`runRules`、`appCalendar` 是凍結物件且成員就是原本的函式，`captureAuthSession()` 帶有 `token` 與 `name`；掃描每個其他 script（去掉註解）找不到這些成員、主題狀態、支出年份、`authToken`／`currentUser` 與 run log 的裸名稱；`runLog.runPage()` 是凍結快照，改它不影響 run controller；新帳號引導的「設定目標」由 goals 註冊的 action 切換分頁並打開設定。後端以 `race_plan_runs.week_targets()` 直接拆一個累積週與比賽週，並確認模組只依賴 `race_readiness` 與 `rounding`；`pyproject.toml` 的 C901 上限是 9。測試 helper 為命名空間安裝讀取 context 同名 binding 的 Proxy，並替 session 替身補上 `token`／`name`，所以既有測試照舊以 `localDateISO`、`authToken` 等名稱放替身。`architecture-check` 的跨 script 名稱基準當時降到 97。
 
 ## SPEC-153 比賽結束後保留課表，直到設定下一場比賽
 
@@ -413,7 +417,7 @@ SPEC-032：合成資料驗證歷史筆數上限（v4.7.3 起 10,000／10,001）�
 
 ## SPEC-145 前端共用格式化模組與功能間解耦
 
-[規格與具名案例](specs/145-frontend-feature-decoupling.md) 載入 `app-format.js` 確認四個 namespace 凍結且輸出不變，並以原始碼確認列出的功能不再呼叫彼此；設定視窗依序執行登記的 open／close hook；月度分頁的目標進度與訓練趨勢由各自的 hook 畫出，換年度只重畫分頁並回到最新 16 週。測試的 `featureContext` 以 `installFormatNamespaces()` 提供 namespace，既有 stub 仍生效。`architecture-check` 把 `cross_script_names` 固定在 132。
+[規格與具名案例](specs/145-frontend-feature-decoupling.md) 載入 `app-format.js` 確認四個 namespace 凍結且輸出不變，並以原始碼確認列出的功能不再呼叫彼此；設定視窗依序執行登記的 open／close hook；月度分頁的目標進度與訓練趨勢由各自的 hook 畫出，換年度只重畫分頁並回到最新 16 週。測試的 `featureContext` 以 `installFormatNamespaces()` 提供 namespace，既有 stub 仍生效。`architecture-check` 的 `cross_script_names` 當時降到 132；目前的值以 `scripts/architecture_ratchet.json` 為準。
 
 ## SPEC-144 CI 重跑保留診斷、部署後檢查失敗自動回滾
 
@@ -641,7 +645,7 @@ SPEC-032：合成資料驗證歷史筆數上限（v4.7.3 起 10,000／10,001）�
 
 ## SPEC-087 登入綁定帳號、Actions 釘選與瀏覽器儲存
 
-[規格與具名案例](specs/087-session-binding-and-hardening.md) 以 API 刪除帳號後用同一名稱重新註冊，先確認新帳號拿到相同的 id 與 `token_version`，再確認舊 token 回 401、新登入可用；解開登入 token 確認 `aid` 等於 `backup_id`，沒有 `aid` 的舊格式 token 仍可用，`aid` 不符的回 401。一般帳號呼叫管理員 API 時 `error` 為 `forbidden`。workflow 測試掃描 `.github` 下所有 YAML，確認每個外部 action 都釘選到 40 位 SHA 並標註版本。前端在 VM 裡讓 `localStorage` 的每次存取都丟出例外，實際載入 `app-lifecycle.js`、`app-state.js`、`app-auth.js`，確認不中斷、登入與登出只改記憶體，並檢查所有 script 的 `localStorage` 存取都在 try 裡。
+[規格與具名案例](specs/087-session-binding-and-hardening.md) 以 API 刪除帳號後用同一名稱重新註冊，先確認新帳號拿到相同的 id 與 `token_version`，再確認舊 token 回 401、新登入可用；解開登入 token 確認 `aid` 等於 `backup_id`，`aid` 不符的回 401；沒有 `aid` 的舊格式 token 當時仍可用，SPEC-093 起也回 401。一般帳號呼叫管理員 API 時 `error` 為 `forbidden`。workflow 測試掃描 `.github` 下所有 YAML，確認每個外部 action 都釘選到 40 位 SHA 並標註版本。前端在 VM 裡讓 `localStorage` 的每次存取都丟出例外，實際載入 `app-lifecycle.js`、`app-state.js`、`app-auth.js`，確認不中斷、登入與登出只改記憶體，並檢查所有 script 的 `localStorage` 存取都在 try 裡。
 
 ## SPEC-086 AI 對話即時顯示思考過程
 

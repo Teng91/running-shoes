@@ -226,6 +226,12 @@ async function sendAgentMessage(retryText) {
   const input = document.getElementById('agent-input');
   const text = retryText || input.value.trim();
   if (!text) return;
+  const model = document.getElementById('agent-model').value;
+  if (!model) {
+    // SPEC-174: nothing is sent and the typed question stays.
+    addAgentMessage('bot', '⚠️ 目前沒有可用的今日免費模型，請稍後刷新再試。');
+    return;
+  }
   const session = captureAuthSession();
   const requestId = ++agentRequestId;
   const controller = new AbortController();
@@ -246,7 +252,7 @@ async function sendAgentMessage(retryText) {
         user_message: text,
         history: agentHistoryForRequest(requestHistory),
         provider: 'openrouter',
-        model: document.getElementById('agent-model').value,
+        model,
       }),
       signal: controller.signal,
     });

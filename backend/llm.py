@@ -459,6 +459,25 @@ def call_llm_stream(
     }
 
 
+# SPEC-174: how a stream ends when the model did not finish what it was writing.
+_INCOMPLETE_ANSWERS = {
+    "length": "模型的回應達到長度上限而中斷，內容不完整。請重試或更換模型。",
+    "content_filter": "模型中途停止回應，內容不完整。請重試或更換模型。",
+    "error": "模型的回應中途中斷，內容不完整。請重試或更換模型。",
+}
+
+
+def incomplete_answer(result: dict[str, Any] | None) -> str | None:
+    """User-facing text when a finished stream's answer was cut short, else ``None``.
+
+    ``result`` is what ``call_llm_stream`` returned; a stream its caller stopped early has none.
+    A stream that closes without any finish reason was cut off as well.
+    """
+    if not result:
+        return None
+    return _INCOMPLETE_ANSWERS.get(result.get("finish_reason") or "error")
+
+
 class _StreamState:
     """What a streamed answer has gathered so far: text, finish reason, tool calls and model."""
 

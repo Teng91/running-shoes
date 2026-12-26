@@ -1,4 +1,4 @@
-const { test, assert, fs, path, vm, htmlSource, scriptPaths, scriptSource, styleSource, source, authOperationContext, streamContext, editContext, tableHeaders, extract, reportGenerationSource, panelWiring, transportContext } = require('./helpers.cjs');
+const { test, assert, fs, path, vm, htmlSource, scriptPaths, scriptSource, styleSource, source, authOperationContext, streamContext, editContext, tableHeaders, extract, reportGenerationSource, panelWiring, transportContext, installApiNamespace } = require('./helpers.cjs');
 
 test('the external application script parses', () => {
   scriptPaths.forEach(path => {
@@ -50,7 +50,8 @@ test('the report tab wires its panel and only loads data after login', () => {
     querySelector: () => ({ setAttribute() {}, textContent: '' }),
     getElementById: () => ({ classList: { toggle() {}, contains: () => false }, textContent: '' }) },
     setMobileMenu() {}, requestAnimationFrame() {}, window: { matchMedia: () => ({ matches: false }) },
-    loadReportHistory: () => calls.push('history'), loadSavedReport: () => calls.push('saved'), prepareGoalForm() {} });
+    loadReportHistory: () => calls.push('history'), loadSavedReport: () => calls.push('saved'),
+    followReportMonth() {}, prepareGoalForm() {} });
   vm.runInContext(panelWiring() + extract('switchTab'), context);
   context.switchTab('report');
   assert.deepEqual(calls, []);
@@ -124,6 +125,73 @@ test('SPEC-133 an older report history response never replaces a newer one', asy
   responses[0]({ ok: true, rows: [{ year: 2026, month: 9 }] });
   await older;
   assert.deepEqual(select.children, ['', '2026-10', '2026-09'], 'the newer list, with the month just generated, stays');
+});
+
+test('SPEC-174 model menus ignore answers of an ended session and only the newest load draws', async () => {
+  const element = () => ({ value: '', children: [], replaceChildren() { this.children = []; }, appendChild(option) { this.children.push(option.value); } });
+  const nodes = { 'agent-model': element(), 'report-model': element(), 'agent-refresh-btn': {} };
+  const alerts = [];
+  let session = {}, answers = [];
+  const wait = () => new Promise((resolve, reject) => answers.push({ resolve, reject }));
+  const context = vm.createContext({ document: { getElementById: id => nodes[id], createElement: () => ({}) },
+    console: { error() {} }, alert: message => alerts.push(message), registerUiActions() {},
+    captureAuthSession: () => session, isCurrentAuthSession: value => value === session, apiGet: wait, apiPost: wait });
+  installApiNamespace(context);
+  vm.runInContext(fs.readFileSync('frontend/app-models.js', 'utf8'), context);
+  const providers = id => [{ id: 'openrouter', models: [{ id, display: id }] }];
+  const older = context.loadAgentModels(), newer = context.loadAgentModels();
+  answers[1].resolve(providers('new')); await newer;
+  answers[0].resolve(providers('old')); await older;
+  assert.deepEqual(nodes['agent-model'].children, ['new']);
+
+  answers = [];
+  const refreshing = context.refreshAgentModels(), loading = context.loadAgentModels();
+  session = {};
+  answers[0].reject(new Error('請求已取消')); answers[1].resolve(providers('stale'));
+  await Promise.all([refreshing, loading]);
+  assert.deepEqual(alerts, [], 'signing out never opens a dialog');
+  assert.deepEqual(nodes['agent-model'].children, ['new']);
+  assert.equal(nodes['agent-refresh-btn'].disabled, false);
+
+  answers = [];
+  const failing = context.refreshAgentModels();
+  answers[0].reject(new Error('請求過多')); await failing;
+  assert.deepEqual(alerts, ['刷新模型列表失敗：請求過多']);
+});
+
+test('SPEC-174 the report month follows the account until one is picked, and signing out clears it', () => {
+  const nodes = {};
+  const node = id => (nodes[id] ||= { value: '', textContent: '', active: false, classList: { contains: () => nodes[id].active, remove() {}, toggle() {} }, replaceChildren() {} });
+  const listeners = {};
+  let reset, panel, actions, today = { year: 2026, month: 12, day: 31 };
+  const context = vm.createContext({ document: { getElementById: node }, AbortController, console,
+    window: { addEventListener: (name, listener) => { listeners[name] = listener; } },
+    registerBusyCheck() {}, registerFeatureReset: (_, callback) => { reset = callback; },
+    registerPanel: (_, hooks) => { panel = hooks; }, registerUiActions: value => { actions = value; },
+    captureAuthSession: () => ({ token: 'token' }), appCalendar: { appCalendarDate: () => today } });
+  vm.runInContext(fs.readFileSync('frontend/app-reports.js', 'utf8'), context);
+  const loads = [];
+  context.loadSavedReport = () => loads.push(node('report-month').value);
+  context.loadReportHistory = () => {};
+  reset();
+  assert.equal(node('report-month').value, '2026-11');
+  today = { year: 2027, month: 1, day: 1 };
+  listeners['account-timezone']();
+  assert.equal(node('report-month').value, '2026-12');
+  assert.deepEqual(loads, [], 'a closed report tab loads when it opens');
+  node('panel-report').active = true;
+  today = { year: 2027, month: 2, day: 1 };
+  listeners['account-timezone']();
+  assert.deepEqual(loads, ['2027-01']);
+
+  node('report-month').value = '2026-06';
+  actions.change['load-saved-report']();
+  listeners['account-timezone'](); panel.enter();
+  assert.equal(node('report-month').value, '2026-06', 'a picked month stays');
+  node('report-title').textContent = '報告內容 — 2026年6月';
+  reset();
+  assert.equal(node('report-month').value, '2027-01');
+  assert.equal(node('report-title').textContent, '報告內容');
 });
 
 test('the report month defaults to the last complete month', () => {

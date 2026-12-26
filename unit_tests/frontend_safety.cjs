@@ -155,6 +155,8 @@ module.exports = async function checkFrontendSafety(browser, baseUrl) {
       Chart = OriginalChart;
 
       setAuth('synthetic-stream', 'stream-user');
+      // SPEC-174: a chat is sent only with a model from the menu.
+      document.getElementById('agent-model').innerHTML = '<option>synthetic/model:free</option>';
       const input = document.getElementById('agent-input');
       input.value = 'first question';
       window.fetch = async () => stream(token('partial answer'));
