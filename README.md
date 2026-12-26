@@ -1020,11 +1020,12 @@ WebKit 離線 shell 與離線工作區由 `frontend-pwa` 與 `frontend-e2e` 共�
 
 `AGENTS.md` 是 Codex 等 Coding Agent 共用的專案規範；`CLAUDE.md` 會把同一份規範匯入
 Claude Code，避免兩份規則日後分歧。Claude Code 的專案 Stop hook 只要發現工作樹有變更，
-就會在完成回覆前執行 Ruff、mypy、架構／secret／文件一致性、Python coverage 與前端回歸測試；版面檔案有變更且
+就會在完成回覆前執行 Ruff、mypy、架構／secret／文件一致性、依賴弱點稽核、Python coverage 與前端回歸測試；版面檔案有變更且
 Playwright／Chromium／WebKit 齊全、且共用總預算（570 秒，低於 600 秒 hook 上限）仍有足夠剩餘時間時，也會依剩餘時間縮短 watchdog 並執行版面測試（剩餘不足時會在 stderr 註明已跳過，避免被外層強制逾時）。
 
 驗證失敗會把指令輸出送回 Claude 繼續修正。同一個 session 的同一份 diff 會重用本機快取，
-避免每次停止都重跑。Hook 不會呼叫其他模型、外部 API，或傳送提示、diff、原始碼與測試輸出。
+避免每次停止都重跑。Hook 不會呼叫其他模型，也不會傳送提示、diff、原始碼與測試輸出；
+但依賴弱點稽核（`pip-audit`、`npm audit`）會把鎖定檔裡的套件名稱與版本送到 PyPI 與 npm registry，因此需要網路，連不上時會視為驗證失敗。
 GitHub Actions 會在 pull request 執行 `verify`，並以單一 `frontend-browser` job 依序執行完整版面矩陣、真實 CRUD E2E、PWA 升級／離線與 diagnostics 往返測試（各瀏覽器套件各自保留重跑與診斷；純後端改動只跑 E2E，純文件／Python 測試跳過）；push 到 main 時再依序快照、部署、檢查並發版（見「日常開發流程、自動部署與發版」）；Dependabot 每月以單一 PR 合併 GitHub Actions 更新；Python 只接收安全性更新 PR，例行升級依下方 `uv pip compile --universal` 步驟手動重編鎖定檔（Dependabot 產生的鎖定檔會遺失 Windows 條件）。
 
 本次驗證基線為 Python **1172 passed**、前端回歸測試 **375 passed**；測試數量會隨功能與修正持續增加，實際結果以 `python3 scripts/task.py verify` 與 CI 當次輸出為準。
