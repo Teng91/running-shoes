@@ -12,7 +12,7 @@ function draftContext() {
     apiPost: () => new Promise(resolve => finish = resolve),
   });
   vm.runInContext(extract('addRun'), context);
-  return { context, nodes, finish: () => finish() };
+  return { context, nodes, finish: result => finish(result) };
 }
 
 test('SPEC-020 successful run creation preserves newly typed distance, date and shoe drafts', async () => {
@@ -34,6 +34,20 @@ test('SPEC-020 successful run creation clears unchanged input but preserves a ne
   fixture.finish(); await saving;
   assert.equal(fixture.nodes['run-km'].value, '');
   assert.equal(fixture.nodes['run-month'].value, '2026-02');
+});
+
+test('SPEC-174 a run queued offline leaves the shown month; a saved one moves to its month', async () => {
+  for (const [queued, month, loads] of [[true, '2026-02', 0], [false, '2026-01', 1]]) {
+    let loaded = 0;
+    const fixture = draftContext();
+    fixture.nodes['run-month'].value = '2026-02';
+    fixture.context.loadData = async () => { loaded += 1; };
+    const saving = fixture.context.addRun();
+    fixture.finish(queued ? { queued: true } : { id: 9, version: 0 }); await saving;
+    assert.equal(fixture.nodes['run-month'].value, month);
+    assert.equal(fixture.nodes['run-km'].value, '', 'the form is ready for the next run either way');
+    assert.equal(loaded, loads);
+  }
 });
 
 test('SPEC-020 native run controllers isolate state, editor snapshots and reset pending operations', async () => {

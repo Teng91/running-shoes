@@ -406,7 +406,7 @@ ARIA 與 `agent-mode` 狀態，不以 inline style 決定 shell 幾何，因此�
 | `backend/clock.py` | 帳號時區規則的唯一來源（SPEC-147）：預設 `Asia/Taipei`、`zone()`／`zone_for(user)`、`local_now(zone)`、`local_today(zone)`、`user_today(user)`、`latest_today()`（UTC+14 的今天，給不知道帳號的 request schema）與可選的 IANA 名稱 | Python stdlib（`zoneinfo` 與 `tzdata`） | routers、database、FastAPI |
 | `backend/dependencies.py`、`routers/errors.py` | app settings／request session（`get_db`）dependency 與 domain error 的 HTTP mapping | FastAPI、settings、service errors | 業務 transaction |
 | `backend/seeding.py` | 可選 seed | settings、models | `backend.main` |
-| `backend/middleware.py`、`observability.py` | 純 ASGI transport guard：安全標頭（SPEC-054）、記憶體內每位址 API 請求上限（SPEC-073）、Strava／備份上傳大小限制、request ID 與不含內容的結構化 log | ASGI、settings | routers、database、業務邏輯 |
+| `backend/middleware.py`、`observability.py` | 純 ASGI transport guard：安全標頭（SPEC-054）、記憶體內每位址 API 請求上限（SPEC-073）、Strava／備份上傳各自的大小限制與其他 `/api/` 寫入的內容上限（`max_api_body_bytes`，SPEC-142）、request ID 與不含內容的結構化 log | ASGI、settings | routers、database、業務邏輯 |
 | `backend/rate_limits.py` | auth／AI／備份預覽／Strava 上傳的 SQLite 固定視窗限額，於 app engine 的獨立交易消耗；來源位址沿用 `middleware.client_address` | settings、SQLAlchemy engine、middleware | 請求 session、routers、`backend.main` |
 | `backend/routers/` | HTTP 參數、認證 dependency、response；`race_goal.py` 與 `race_results.py` 是目標賽事與比賽紀錄的 adapter；`workspace.py` 是回執、歷史與帳號還原的 adapter；`errors.py`、`password_notices.py` 是不定義 router 的共用 helper | auth、domain/service、read models、共用 helper | `backend.main`、資料庫 query、其他 route module |
 | `backend/services/` | 配額、版本、里程與 application transaction owner；`race_results.py` 記錄完賽時間並在目標換成別場或刪除時保留已結束的比賽（SPEC-155）；`accounts.py` 註冊／改密碼、`fingerprints.py` 回執與備份的 payload 指紋、`retention.py` 每帳號保留上限 | models、schemas、read models、persistence | FastAPI、routers、`backend.main` |
@@ -435,7 +435,7 @@ app 共用同一份模型目錄（刻意的取捨，模型目錄是外部的全�
 `architecture-check` 會阻止 router 反向 import `backend.main`、service 穿透 HTTP layer，並檢查
 API method/path 重複、OpenAPI path contract、`main.py` route 數與最小 entry-point imports。
 SPEC-100 加上只准變少的基準 `scripts/architecture_ratchet.json`：前端 classic script 之間共用的頂層名稱數、
-互相使用的 script 對，以及後端暫時以 `# noqa: C901` 豁免複雜度（ruff 上限 9，SPEC-154 由 10 調降）的函式數；增加會失敗，減少後必須同步降低基準。
+互相使用的 script 對、超過 80 行的前端函式（`long_functions`），以及 `backend/`、`scripts/` 與 `unit_tests/` 以 `# noqa: C901` 豁免複雜度（ruff 上限 9，SPEC-154 由 10 調降）的行數；增加會失敗，減少後必須同步降低基準。
 SPEC-017 同時追蹤 transitive/relative imports，禁止 service/read model 間接穿透 HTTP 或 tool adapters，
 檢查 native runtime 不直接存取 DOM／fetch 與 lifecycle ownership 不重複；run controller 的 transport 由 adapter 注入；來源生成漂移由 verify／docs-check 阻擋。
 
@@ -703,6 +703,7 @@ flowchart LR
 - **限流**：`rate_limits.consume()` 把同一請求的所有視窗放在一個交易，滿了就整筆回滾；限額來自 `app.state.settings`，不再保留記憶體桶。SPEC-071 再加上 AI 的每帳號與全站 24 小時視窗，限流桶保留 24 小時。
 - **稽核 trigger**：每次啟動依目前欄位重建，避免舊欄位清單使快照不完整或使寫入失敗。
 - **Strava**：`strava_import.parse_activity_dates()` 把 UTC 時間戳轉為帳號時區的日期（SPEC-147，路由以 `clock.zone_for(current_user)` 傳入）。`date_corrections()` 只修正仍停在舊 UTC 日期的既有活動（只對 `Asia/Taipei` 帳號），`services/strava_imports.py` 在匯入交易中移動日期與月跑量。
+- **v5.7.18**：未寫完的 AI 內容（SPEC-174）。`llm.incomplete_answer()` 是「模型有沒有寫完」的唯一判斷，月報 adapter 與 agent 都用它；`app_factory` 只讓 GET／HEAD 退回首頁，靜態檔經 Starlette 的 `StaticFiles.file_response()` 支援 304（`service-worker.js` 除外）；月報的預設月份由 `app-reports.js` 自己跟著 `account-timezone`。模組邊界與依賴方向不變。
 - **v5.7.17**：版號檢查的時機與備份暫存檔（SPEC-173、#265、#266）。`verify` job 的版號檢查移出「同一份 tree 已測過」的略過條件；`scripts/database_backup.py` 的快照改為非 WAL 模式並清除過期暫存檔；離線工作區與 PWA 測試共用 `unit_tests/offline_origin.cjs`。模組邊界與依賴方向不變。
 - **v5.7.16**：版號檢查、功能登記的命名空間與穩定的離線測試（SPEC-173）。`app-lifecycle.js` 的登記容器不再外露，外殼、更新、對話框與動作分派只經凍結的 `appFeatures`；功能仍以頂層的 `register*()` 登記。`app-monthly-charts.js` 與 `app-trend-charts.js` 各清自己的圖；`app-api.js` 的 `fetchResponse()` 統一說明連線失敗；備份匯入改用 `read_models/goal_progress.yearly_goal_km()`（`services` → `read_models`，方向不變）。`scripts/check_version.py` 在 CI 比對 App 殼層與 release tag。
 - **v5.7.15**：比賽準備載入失敗、註冊後斷線提示與晚到回應修正。`race_readiness()` 只依日期與距離排序，不比較可能缺少的跑步時間；`settings._positive_int()` 把空值視為未設定，並在錯誤中指出變數名稱；`app-exports.js` 的 `downloadAuthenticatedBlob()` 供兩種下載共用（TENG-68）；`app-account.js` 與 `app-race-results.js` 的晚到回應先核對 session 與請求編號。模組邊界與依賴方向不變。

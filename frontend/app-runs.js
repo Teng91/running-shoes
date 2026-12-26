@@ -282,11 +282,13 @@ async function addRun() {
       document.getElementById('run-duration').value = '';
       updateRunPacePreview('run');
     }
-    if (unchanged && document.getElementById('run-month').value === form.month) {
+    // SPEC-174: a run waiting for the network is in no list yet, so the shown month stays.
+    const queued = Boolean(runController.state.lastCreateResult?.queued);
+    if (!queued && unchanged && document.getElementById('run-month').value === form.month) {
       document.getElementById('run-month').value = date.slice(0, 7);
     }
     persistWorkspaceDrafts();
-    if (!runController.state.lastCreateResult?.queued) await appShell.loadData({ mutation: 'run' });
+    if (!queued) await appShell.loadData({ mutation: 'run' });
   } catch (errorMessage) {
     if (errorMessage.name === 'AbortError' || !runController.isCurrentCreate(operation)) return;
     error.textContent = errorMessage.message || '新增失敗，請稍後再試。';

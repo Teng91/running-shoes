@@ -1,5 +1,6 @@
 """Tests for the streaming agent loop and its tool dispatcher."""
 
+import itertools
 import json
 from unittest.mock import MagicMock
 
@@ -483,6 +484,7 @@ def test_invalid_provider_emits_error_then_done():
 def test_plain_response_streams_tokens_and_uses_default_model(monkeypatch):
     call = MagicMock(return_value=iter(["跑鞋", "建議"]))
     monkeypatch.setattr(llm, "call_llm_stream", call)
+    monkeypatch.setattr(llm, "_get_models", lambda provider: [{"id": "vendor/first:free"}, {"id": "vendor/second:free"}])
 
     events = _events(
         agent.run_agent_stream(
@@ -494,7 +496,7 @@ def test_plain_response_streams_tokens_and_uses_default_model(monkeypatch):
 
     assert _event_types(events) == ["token", "token", "done"]
     assert "".join(event.get("text", "") for event in events) == "跑鞋建議"
-    assert call.call_args.args[1] == ""
+    assert call.call_args.args[1] == "vendor/first:free"
     assert call.call_args.args[2][-1] == {"role": "user", "content": "請推薦"}
 
 
@@ -517,7 +519,7 @@ def test_zero_turn_limit_finishes_without_calling_model(monkeypatch):
     monkeypatch.setattr(agent, "MAX_TURNS", 0)
     model = MagicMock()
     monkeypatch.setattr(llm, "call_llm_stream", model)
-    assert _events(agent.run_agent_stream("請推薦")) == [{"type": "done"}]
+    assert _events(agent.run_agent_stream("請推薦", model="openrouter/free")) == [{"type": "done"}]
     model.assert_not_called()
 
 
@@ -1017,3 +1019,77 @@ def test_blocked_web_search_is_not_counted_as_search_result(monkeypatch):
 
     summary = next(event for event in events if event["type"] == "source_summary")
     assert summary["web"]["queries"] == ["EVO SL"]
+
+
+# ── SPEC-174: answers the model did not finish ──
+
+
+def _ended(content, finish_reason, tool_calls=()):
+    yield from content
+    return {"content": "".join(content), "finish_reason": finish_reason,
+            "tool_calls": list(tool_calls), "model": "routed/model:free"}
+
+
+@pytest.mark.parametrize(("finish_reason", "expected"), [
+    ("length", "長度上限"), ("content_filter", "停止回應"), (None, "中途中斷"),
+])
+def test_a_cut_off_answer_ends_with_an_error(monkeypatch, finish_reason, expected):
+    monkeypatch.setattr(llm, "call_llm_stream", lambda *args, **kwargs: _ended(["建議你先"], finish_reason))
+
+    events = _events(agent.run_agent_stream("你好", model="vendor/free:free"))
+
+    assert _event_types(events) == ["token", "error", "done"]
+    assert expected in events[1]["text"] and "內容不完整" in events[1]["text"]
+
+
+def test_a_tool_call_whose_arguments_were_cut_off_never_runs(monkeypatch):
+    # The adapter reads unfinished JSON arguments as {}; running that would answer another question.
+    call = {"id": "call_1", "name": "running_goal_progress", "arguments": {}, "arguments_json": "{}"}
+    model = MagicMock(side_effect=lambda *args, **kwargs: _ended([], "length", [call]))
+    execute = MagicMock(return_value="{}")
+    monkeypatch.setattr(llm, "call_llm_stream", model)
+    monkeypatch.setattr(agent, "_execute_tool", execute)
+
+    events = _events(agent.run_agent_stream("分析跑鞋", model="vendor/free:free", db="db", user_id=7))
+
+    assert _event_types(events) == ["error", "done"]
+    execute.assert_not_called()
+    model.assert_called_once()
+
+
+@pytest.mark.parametrize(("content", "expected"), [
+    (["先看鞋況。", "<tool>shoe_summary {}</tool>"], "先看鞋況。"),
+    (["<tool>shoe_summary {}</tool>"], "模型沒有回應"),
+])
+def test_the_last_turn_never_shows_a_written_tool_call(monkeypatch, content, expected):
+    monkeypatch.setattr(agent, "MAX_TURNS", 1)
+    monkeypatch.setattr(llm, "call_llm_stream", lambda *args, **kwargs: _ended(content, "stop"))
+
+    events = _events(agent.run_agent_stream("你好", model="vendor/free:free", db="db", user_id=7))
+
+    # The page empties the answer at reasoning_start; what follows is the whole answer.
+    shown = events[_event_types(events).index("reasoning_start") + 1:]
+    assert _event_types(shown) == ["token", "done"]
+    assert expected in shown[0]["text"] and "<tool>" not in shown[0]["text"]
+
+
+def test_the_model_never_receives_two_user_messages_in_a_row(monkeypatch):
+    monkeypatch.setattr(agent, "MAX_TURNS", 3)
+    prompts = []
+
+    def model(_provider, _model, messages, **_kwargs):
+        prompts.append([dict(message) for message in messages])
+        # A text tool call, whose result goes back as a user message, repeated until the last turn.
+        return iter(["<tool>shoe_summary {}</tool>"] if len(prompts) < 3 else ["完成"])
+
+    monkeypatch.setattr(llm, "call_llm_stream", model)
+    monkeypatch.setattr(agent, "_execute_tool", MagicMock(return_value="共 5 雙跑鞋"))
+
+    list(agent.run_agent_stream("完整分析", model="vendor/free:free", db="db", user_id=7))
+
+    assert len(prompts) == 3
+    for messages in prompts:
+        roles = [message["role"] for message in messages]
+        assert all(pair != ("user", "user") for pair in itertools.pairwise(roles)), roles
+    last = prompts[-1][-1]["content"]
+    assert "[工具 shoe_summary 的結果]" in last and "不要**再呼叫" in last and "這是最後一輪" in last

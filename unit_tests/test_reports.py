@@ -443,6 +443,27 @@ def test_generate_report_llm_error_persists_nothing(client, db, user_with_token,
     assert db.query(MonthlyReport).count() == 0
 
 
+@pytest.mark.parametrize("finish_reason", ["length", None])
+def test_a_cut_off_report_never_replaces_the_saved_one(client, db, user_with_token, mock_llm, monkeypatch, finish_reason):
+    """SPEC-174: the text stays on the page with a warning; the finished report stays saved."""
+    _user, token = user_with_token
+    request = {"headers": _auth_header(token), "json": {"year": 2026, "month": 6}}
+    assert _all_events(client.post("/api/reports/generate", **request).text)[-1]["type"] == "done"
+    saved = db.query(MonthlyReport).one().content_md
+
+    def cut_off(*_args, **_kwargs):
+        yield "# 6月報告\n本月"
+        return {"content": "# 6月報告\n本月", "finish_reason": finish_reason, "tool_calls": [], "model": "m"}
+
+    monkeypatch.setattr(llm, "call_llm_stream", cut_off)
+    events = _all_events(client.post("/api/reports/generate", **request).text)
+
+    assert [event["type"] for event in events] == ["token", "error"]
+    assert "內容不完整" in events[-1]["text"]
+    db.expire_all()
+    assert db.query(MonthlyReport).one().content_md == saved
+
+
 def test_generate_report_requires_auth(client):
     assert client.post("/api/reports/generate", json={"year": 2026, "month": 6}).status_code == 401
     assert client.get("/api/reports").status_code == 401

@@ -247,3 +247,23 @@ test('SPEC-172 the Enter that picks an input-method candidate never sends the qu
   assert.equal(press({}), true);
   assert.deepEqual(sent, ['sent'], 'a plain Enter sends once');
 });
+
+test('SPEC-174 without an available model nothing is sent and the typed question stays', async () => {
+  const view = agentContext();
+  view.context.document.getElementById('agent-model').value = '';
+  await view.context.sendAgentMessage();
+  assert.equal(view.requests.length, 0);
+  assert.equal(view.context.document.getElementById('agent-input').value, '幫我分析跑鞋');
+  assert.match(view.bubble().innerHTML, /目前沒有可用的今日免費模型/);
+  assert.equal(nodeVm.runInContext('agentController', view.context), null, 'the next question can be sent');
+});
+
+test('SPEC-174 a cut-off answer keeps its text with a warning and stays out of the history', async () => {
+  const view = agentContext();
+  const finished = view.context.sendAgentMessage();
+  await view.settle();
+  await view.send({ type: 'token', text: '建議你先' }, { type: 'error', text: '內容不完整。' }, { type: 'done' });
+  await finished;
+  assert.equal(view.bubble().innerHTML, '<p>建議你先\n\n⚠️ 內容不完整。</p>');
+  assert.equal(nodeVm.runInContext('agentHistory.length', view.context), 0);
+});

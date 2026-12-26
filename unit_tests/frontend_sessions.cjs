@@ -52,6 +52,8 @@ module.exports = async function checkSessionIsolation(browser, baseUrl) {
           headers: { 'Content-Type': 'text/event-stream' },
         });
       };
+      // SPEC-174: a chat is sent only with a model from the menu.
+      document.getElementById('agent-model').innerHTML = '<option>synthetic/model:free</option>';
       const input = document.getElementById('agent-input');
       input.value = 'private question A';
       const oldChat = sendAgentMessage();
