@@ -15,7 +15,7 @@ function emailContext(elements, globals = {}) {
   const names = ['publicPost', 'cancelResetPassword', 'showResetForm', 'showResetError', 'sendResetCode', 'handleResetPassword', 'renderEmailSection',
     'showBoundEmail', 'sendEmailCode', 'confirmEmailCode', 'removeEmail', 'loadRegistrationMode'];
   vm.runInContext([
-    'let registrationMode = null;', 'let registrationModeRequestId = 0;', 'let mailEnabled = false;',
+    'let registrationMode = null;', 'let registrationModeRequestId = 0;', 'const accountActionLocks = new Set();', 'let mailEnabled = false;',
     'let emailRequestId = 0;', 'let resetPasswordController = null;',
     'let changePasswordOp = 0;', 'let changePasswordActiveOp = 0;',
     ...names.map(extract),

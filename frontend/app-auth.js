@@ -84,13 +84,28 @@ function adoptRenewedToken(token) {
   return typeof token === 'string' && token !== session.token && startAuthSession(token, session.name, { renewal: true });
 }
 
+function reconcileStoredAuth() {
+  const session = captureAuthSession();
+  if (session.persisted === false || (appStorage.canReadStorage && !appStorage.canReadStorage())) return;
+  const stored = appStorage.readStoredValue('token');
+  if ((stored !== session.token && !adoptRenewedToken(stored))
+      || appStorage.readStoredValue('username') !== session.name) {
+    signOutWithNotice('其他分頁已變更登入狀態，請重新登入。', { persist: false });
+  }
+}
+
+// SPEC-176: register synchronously (before app-dates.js and app.js) so bfcache restores
+// invalidate a stale session before calendar/panel refreshes fire requests.
+if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
+  window.addEventListener('pageshow', event => {
+    if (!event.persisted) return;
+    reconcileStoredAuth();
+    if (captureAuthSession().token) void renewSessionIfDue();
+  });
+}
+
 function initializeAuthSync() {
   const invalidate = () => signOutWithNotice('其他分頁已變更登入狀態，請重新登入。', { persist: false });
-  const reconcileStoredAuth = () => {
-    const stored = appStorage.readStoredValue('token');
-    if ((stored !== captureAuthSession().token && !adoptRenewedToken(stored))
-        || appStorage.readStoredValue('username') !== captureAuthSession().name) invalidate();
-  };
   window.addEventListener('storage', event => {
     if (!appStorage.isLocalStorageEvent(event) || ![null, 'token', 'username'].includes(event.key)) return;
     if (event.key === 'token' && adoptRenewedToken(event.newValue)) return;
@@ -98,11 +113,6 @@ function initializeAuthSync() {
   });
   window.addEventListener('visibilitychange', () => {
     if (document.visibilityState === 'visible') void renewSessionIfDue();
-  });
-  window.addEventListener('pageshow', event => {
-    if (!event.persisted) return;
-    reconcileStoredAuth();
-    if (captureAuthSession().token) void renewSessionIfDue();
   });
   reconcileStoredAuth();
 }

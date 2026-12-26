@@ -175,7 +175,7 @@ def _migrate_schema_thirteen(engine: Engine, applied_version: int) -> None:
 
 
 def _migrate_schema_fourteen(engine: Engine) -> None:
-    """Race training plan length (SPEC-119): a nullable column, so existing goals keep their plan."""
+    """Race training plan length (SPEC-120): a nullable column, so existing goals keep their plan."""
     with engine.begin() as connection:
         if "plan_weeks" not in {column["name"] for column in inspect(connection).get_columns("race_goals")}:
             connection.exec_driver_sql("ALTER TABLE race_goals ADD COLUMN plan_weeks INTEGER")
@@ -198,13 +198,20 @@ def _migrate_schema_sixteen(engine: Engine) -> None:
 
 
 def _ensure_lookup_indexes(engine: Engine) -> None:
-    """Indexes that only speed up reads (SPEC-089).
+    """Indexes that only speed up reads (SPEC-089, SPEC-176).
 
     Older code works unchanged with them, so they need no schema version or rollback
     script; `models` declares the same names for databases created from scratch.
     """
     with engine.begin() as connection:
         connection.execute(text("CREATE INDEX IF NOT EXISTS idx_shoes_user_id ON shoes (user_id)"))
+        connection.execute(
+            text("CREATE INDEX IF NOT EXISTS idx_rate_limit_window_started ON rate_limit_buckets (window_started)")
+        )
+        connection.execute(text("CREATE INDEX IF NOT EXISTS idx_runs_user_shoe ON runs (user_id, shoe_id)"))
+        connection.execute(
+            text("CREATE INDEX IF NOT EXISTS idx_audit_user_imported_id ON audit_events (user_id, imported, id)")
+        )
 
 
 READY_TABLES = {"users", "shoes", "runs", "monthly_mileages"}

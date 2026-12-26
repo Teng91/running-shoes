@@ -185,6 +185,7 @@ function chartDoubles(context) {
     chartFont: (size, weight = '') => `${weight} ${size}px sans-serif`.trim(),
     // The shell's cache of drawn panels and the analysis year, as a test gives them.
     markPanelStale: name => contextBinding(context, 'renderedPanels')?.delete(name),
+    withRequestDeadline: (job, _ms, signal) => job(signal),
   };
 }
 

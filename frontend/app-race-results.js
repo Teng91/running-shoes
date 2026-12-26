@@ -237,6 +237,10 @@ function closeRaceHistoryPlan() {
   raceHistoryPlanId = null;
   document.getElementById('race-history-plan').hidden = true;
   document.getElementById('race-history-plan-table').replaceChildren();
+  const title = document.getElementById('race-history-plan-title');
+  const note = document.getElementById('race-history-plan-note');
+  if (title) title.textContent = '';
+  if (note) note.textContent = '';
 }
 
 // A kept race's plan, rebuilt by the backend; the layout is the goal plan's (SPEC-127).

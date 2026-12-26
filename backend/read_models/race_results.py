@@ -41,17 +41,21 @@ def _window(dates: list[date], race_day: date) -> slice:
     return slice(bisect_left(dates, race_day - PLAN_LOOKBACK), bisect_right(dates, race_day + RACE_WEEK_DAYS))
 
 
-def _plan_summary(goal: dict, runs: list, timed: list, as_of: date) -> dict:
+def _plan_summary(
+    goal: dict, runs: list, timed: list, as_of: date, run_days: list[date], timed_days: list[date]
+) -> dict:
     race_day = date.fromisoformat(goal["race_date"])
-    window = _window([day for day, _ in runs], race_day)
-    timed_window = _window([day for day, _, _ in timed], race_day)
+    window = _window(run_days, race_day)
+    timed_window = _window(timed_days, race_day)
     plan = build_plan(goal, runs[window], as_of, timed[timed_window])
     statuses = [week["status"] for week in plan["weeks"]]
     return {"weeks_total": plan["weeks_total"], "weeks_done": statuses.count("done"),
             "weeks_partial": statuses.count("partial"), "weeks_missed": statuses.count("missed")}
 
 
-def _row(row: models.RaceResult, runs: list, timed: list, as_of: date) -> dict:
+def _row(
+    row: models.RaceResult, runs: list, timed: list, as_of: date, run_days: list[date], timed_days: list[date]
+) -> dict:
     goal = _goal(row)
     finish = row.finish_seconds
     predicted = (predict_seconds(row.reference_seconds, row.reference_distance_km, row.distance_km)
@@ -63,7 +67,7 @@ def _row(row: models.RaceResult, runs: list, timed: list, as_of: date) -> dict:
         "target_gap_seconds": None if finish is None else finish - row.target_seconds,
         "predicted_seconds": predicted,
         "predicted_gap_seconds": None if finish is None or predicted is None else finish - predicted,
-        "plan": _plan_summary(goal, runs, timed, as_of),
+        "plan": _plan_summary(goal, runs, timed, as_of, run_days, timed_days),
     }
 
 
@@ -78,7 +82,9 @@ def finished_races(db: Session, user_id: int, as_of: date) -> list[dict]:
     if not rows:
         return []
     runs, timed = training_runs(db, user_id, as_of)
-    return [_row(row, runs, timed, as_of) for row in rows]
+    run_days = [day for day, _ in runs]
+    timed_days = [day for day, _, _ in timed]
+    return [_row(row, runs, timed, as_of, run_days, timed_days) for row in rows]
 
 
 def finished_race(db: Session, user_id: int, result_id: int, as_of: date) -> dict | None:
@@ -86,7 +92,9 @@ def finished_race(db: Session, user_id: int, result_id: int, as_of: date) -> dic
     if row is None:
         return None
     runs, timed = training_runs(db, user_id, as_of)
-    return _row(row, runs, timed, as_of)
+    run_days = [day for day, _ in runs]
+    timed_days = [day for day, _, _ in timed]
+    return _row(row, runs, timed, as_of, run_days, timed_days)
 
 
 def finished_race_plan(db: Session, user_id: int, result_id: int, as_of: date) -> dict | None:

@@ -388,7 +388,7 @@ ARIA 與 `agent-mode` 狀態，不以 inline style 決定 shell 幾何，因此�
 
 [SPEC-015](specs/015-run-log-home.md) 定義跑步日誌為固定首頁：`app.js` 在 init 驗證登入前
 呼叫 Auth 既有 `resetAppLayout()`，忽略舊版 activeTab；`switchTab()` 僅更新本文件，不保存分頁。
-`pageshow.persisted` 以相同 layout reset 與 Core active-panel renderer 處理快取還原，不重新登入或修改資料；
+`pageshow.persisted` 依序執行 `app-auth.js` 的已存憑證比對與續期（封鎖 `localStorage` 時略過比對，SPEC-087／SPEC-176）、`app-dates.js` 的跨日重整與 `app.js` 的 layout reset＋active-panel renderer，不重新登入或修改未變資料；
 一般 visibilitychange 不觸發首頁重設，登入 token 與主題偏好仍維持原本儲存方式。
 
 [SPEC-016](specs/016-frontend-alignment.md) 的呈現契約由 `css/` 來源產生單一 `styles.css`：主控制項 44px、桌面緊湊操作 36px，
@@ -703,6 +703,8 @@ flowchart LR
 - **限流**：`rate_limits.consume()` 把同一請求的所有視窗放在一個交易，滿了就整筆回滾；限額來自 `app.state.settings`，不再保留記憶體桶。SPEC-071 再加上 AI 的每帳號與全站 24 小時視窗，限流桶保留 24 小時。
 - **稽核 trigger**：每次啟動依目前欄位重建，避免舊欄位清單使快照不完整或使寫入失敗。
 - **Strava**：`strava_import.parse_activity_dates()` 把 UTC 時間戳轉為帳號時區的日期（SPEC-147，路由以 `clock.zone_for(current_user)` 傳入）。`date_corrections()` 只修正仍停在舊 UTC 日期的既有活動（只對 `Asia/Taipei` 帳號），`services/strava_imports.py` 在匯入交易中移動日期與月跑量。
+- **v5.7.20**：合併後二次健檢修正（SPEC-176）。`routers/strava.py` 將 `import_runs()` 包入 `service_errors()` 並以 `strava_import.normalize_date_range()` 正規化日期範圍；`backup_contract.py` 拒收空白 `strava_id` 與低於 `0.01` 的目標公里數；`app_factory.py` 重用單一 `StaticFiles` 實例；`read_models/pace.py` 升級為雙指標 O(N) 滑動視窗、`read_models/race_results.py` 預先抽取跑步日期集；`models.py` 與 `migrations._ensure_lookup_indexes()` 補齊三條只讀索引（不升 schema，SPEC-089）；`app-state.js` 匯出 `appStorage.canReadStorage()` 並讓 `writeStoredValue()` 回報寫入成敗，供 `app-session.js` 與 `app-auth.js` 守衛 `pageshow` 比對；`app-workspace.js` 以無參 wrapper 監聽 `pagehide`、`app-dates.js` 跨日重載已載入跑鞋預估，並補齊連點鎖、逾時保護、登出／彈窗清理與無障礙屬性。模組邊界與依賴方向不變。
+- **v5.7.19**：全專案健檢修正、回滾腳本強化與依賴瘦身（SPEC-175）。`services/operations.py` 拒收 `NaN`/`Infinity` 與刪除／復原多餘欄位；`services/transactions.reserve_user_write()` 於帳號併發刪除時拋 `Unauthorized`（401）；`strava_import.py`／`services/strava_imports.py` 修正匿名空欄與布林裝備 ID；`backup_contract.py` 與 `services/account_import*.py` 正規化 UTC 時間戳、精確進位 merge 月跑量、拒收未來比賽紀錄並於跨來源還原比對 `run_tombstones.strava_id`；`read_models/insights.py` 與 `trends.py` 對齊 `as_of` 與起始年前日均跑量；`services/retention.py` 改用單一子查詢保留精確上限；`observability.py` 對用戶端中斷記為 `499`；移除 `pyjwt[crypto]` 與未用 ORM `relationship`；前端補齊工作區鍵擊過濾、佇列序號、匯出逾時與登出 401 隔離、bfcache 續期／跨日與行內編輯取消。模組邊界與依賴方向不變。
 - **v5.7.18**：未寫完的 AI 內容（SPEC-174）。`llm.incomplete_answer()` 是「模型有沒有寫完」的唯一判斷，月報 adapter 與 agent 都用它；`app_factory` 只讓 GET／HEAD 退回首頁，靜態檔經 Starlette 的 `StaticFiles.file_response()` 支援 304（`service-worker.js` 除外）；月報的預設月份由 `app-reports.js` 自己跟著 `account-timezone`。模組邊界與依賴方向不變。
 - **v5.7.17**：版號檢查的時機與備份暫存檔（SPEC-173、#265、#266）。`verify` job 的版號檢查移出「同一份 tree 已測過」的略過條件；`scripts/database_backup.py` 的快照改為非 WAL 模式並清除過期暫存檔；離線工作區與 PWA 測試共用 `unit_tests/offline_origin.cjs`。模組邊界與依賴方向不變。
 - **v5.7.16**：版號檢查、功能登記的命名空間與穩定的離線測試（SPEC-173）。`app-lifecycle.js` 的登記容器不再外露，外殼、更新、對話框與動作分派只經凍結的 `appFeatures`；功能仍以頂層的 `register*()` 登記。`app-monthly-charts.js` 與 `app-trend-charts.js` 各清自己的圖；`app-api.js` 的 `fetchResponse()` 統一說明連線失敗；備份匯入改用 `read_models/goal_progress.yearly_goal_km()`（`services` → `read_models`，方向不變）。`scripts/check_version.py` 在 CI 比對 App 殼層與 release tag。

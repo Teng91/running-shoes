@@ -23,7 +23,7 @@ test('SPEC-019 storage invalidation never deletes the replacement tab credential
     clearAuth: options => cleared.push(options), showLoginView() {}, showAuthError: text => notices.push(text),
     startAuthSession: () => false,
   });
-  vm.runInContext(['readStoredValue', 'isLocalStorageEvent', 'signOutWithNotice', 'adoptRenewedToken', 'initializeAuthSync']
+  vm.runInContext(['canReadStorage', 'readStoredValue', 'isLocalStorageEvent', 'signOutWithNotice', 'adoptRenewedToken', 'reconcileStoredAuth', 'initializeAuthSync']
     .map(extract).join('\n'), context);
   context.initializeAuthSync();
   listeners.storage({ storageArea: storage, key: 'theme' }); assert.equal(cleared.length, 0);
@@ -50,10 +50,10 @@ function sessionContext(token, extra = {}) {
     showAuthError: text => notices.push(text), ...extra,
   });
   installApiNamespace(context);
-  nodeVm.runInContext(['readStoredValue', 'writeStoredValue', 'removeStoredValue', 'isLocalStorageEvent']
+  nodeVm.runInContext(['canReadStorage', 'readStoredValue', 'writeStoredValue', 'removeStoredValue', 'isLocalStorageEvent']
     .map(extract).join('\n'), context);
   nodeVm.runInContext(readText('frontend/app-session.js'), context, { filename: 'app-session.js' });
-  nodeVm.runInContext(['signOutWithNotice', 'adoptRenewedToken', 'initializeAuthSync', 'renewSessionIfDue']
+  nodeVm.runInContext(['signOutWithNotice', 'adoptRenewedToken', 'reconcileStoredAuth', 'initializeAuthSync', 'renewSessionIfDue']
     .map(extract).join('\n') + `
     const SESSION_RENEW_REMAINING_MS = 3.5 * 24 * 60 * 60 * 1000;
     const SESSION_RENEW_INTERVAL_MS = 60 * 60 * 1000;

@@ -6,6 +6,8 @@ let mailEnabled = false;
 // sign-up reads only the invite group's data-required.
 let registrationMode = null;
 let registrationModeRequestId = 0;
+// SPEC-176: per-action in-flight locks prevent duplicate requests from rapid clicks.
+const accountActionLocks = new Set();
 
 async function loadRegistrationMode() {
   const requestId = ++registrationModeRequestId;
@@ -145,10 +147,12 @@ function chooseDeviceTimeZone(button) {
 }
 
 async function saveTimeZone() {
+  if (accountActionLocks.has('save-timezone')) return;
   const status = document.getElementById('timezone-status');
   const timeZone = document.getElementById('timezone-select').value;
   if (!timeZone) return;
   const session = captureAuthSession();
+  accountActionLocks.add('save-timezone');
   status.textContent = '儲存中…';
   try {
     const result = await appApi.apiPut('/auth/timezone', { timezone: timeZone });
@@ -159,6 +163,8 @@ async function saveTimeZone() {
   } catch (error) {
     if (!isCurrentAuthSession(session)) return;
     status.textContent = '儲存失敗：' + translateError(error.message);
+  } finally {
+    accountActionLocks.delete('save-timezone');
   }
 }
 
@@ -228,6 +234,7 @@ async function loadInvites() {
 }
 
 async function createInvite() {
+  if (accountActionLocks.has('create-invite')) return;
   const result = document.getElementById('invite-result');
   const body = {
     code: document.getElementById('invite-code').value.trim(),
@@ -236,6 +243,7 @@ async function createInvite() {
     days: Math.min(90, Math.max(1, Number(document.getElementById('invite-days').value) || 14)),
   };
   const session = captureAuthSession();
+  accountActionLocks.add('create-invite');
   result.textContent = '產生中…';
   try {
     const invite = await appApi.apiPost('/admin/invites', body);
@@ -247,6 +255,8 @@ async function createInvite() {
   } catch (error) {
     if (!isCurrentAuthSession(session)) return;
     result.textContent = '產生失敗：' + translateError(error.message);
+  } finally {
+    accountActionLocks.delete('create-invite');
   }
 }
 
@@ -293,12 +303,14 @@ async function deleteInactiveInvites() {
 }
 
 async function adminResetPassword() {
+  if (accountActionLocks.has('admin-reset-password')) return;
   const input = document.getElementById('reset-username');
   const result = document.getElementById('reset-result');
   const username = input.value.trim();
   if (!username) { result.textContent = '請輸入對方的帳號。'; return; }
   if (!confirm(`替「${username}」產生臨時密碼？他目前的登入都會被登出。`)) return;
   const session = captureAuthSession();
+  accountActionLocks.add('admin-reset-password');
   try {
     const reset = await appApi.apiPost('/admin/reset-password', { username });
     if (!isCurrentAuthSession(session)) return;
@@ -307,6 +319,8 @@ async function adminResetPassword() {
   } catch (error) {
     if (!isCurrentAuthSession(session)) return;
     result.textContent = '重設失敗：' + translateError(error.message);
+  } finally {
+    accountActionLocks.delete('admin-reset-password');
   }
 }
 
@@ -404,7 +418,9 @@ async function showResetForm() {
   sent.textContent = '';
   const login = document.getElementById('login-username').value.trim();
   if (login && !document.getElementById('reset-identifier').value) document.getElementById('reset-identifier').value = login;
+  const modeRequestId = registrationModeRequestId + 1;
   await loadRegistrationMode();
+  if (modeRequestId !== registrationModeRequestId) return;
   if (!document.getElementById('reset-form').hidden && !mailEnabled) {
     sent.textContent = '目前沒有開啟 email 找回密碼，請找管理員產生臨時密碼。';
   }
@@ -417,10 +433,12 @@ function showResetError(message) {
 }
 
 async function sendResetCode() {
+  if (accountActionLocks.has('send-reset-code')) return;
   const identifier = document.getElementById('reset-identifier').value.trim();
   const sent = document.getElementById('reset-sent');
   document.getElementById('reset-error').style.display = 'none';
   if (!identifier) { showResetError('請輸入帳號或 email'); return; }
+  accountActionLocks.add('send-reset-code');
   sent.textContent = '寄送中…';
   try {
     await publicPost('/auth/password-reset/request', { identifier });
@@ -431,6 +449,8 @@ async function sendResetCode() {
     if (error.name === 'AbortError' || document.getElementById('reset-form').hidden) return;
     sent.textContent = '';
     showResetError(error.message);
+  } finally {
+    accountActionLocks.delete('send-reset-code');
   }
 }
 
@@ -472,6 +492,7 @@ registerFeatureReset('account-settings', () => {
   logoutEverywhereActiveOp = 0;
   changePasswordOp++;
   changePasswordActiveOp = 0;
+  accountActionLocks.clear();
   cancelResetPassword();
   for (const id of ['email-address', 'email-code']) document.getElementById(id).value = '';
   for (const id of ['email-status', 'email-current', 'password-status', 'logout-all-status', 'delete-account-status', 'timezone-status']) {
@@ -487,7 +508,7 @@ async function renderEmailSection() {
   const session = captureAuthSession();
   let options = null, me = null;
   try {
-    const response = await fetch(appApi.API_BASE + '/auth/registration');
+    const response = await appApi.authRequest(appApi.API_BASE + '/auth/registration', { method: 'GET' });
     options = response.ok ? await response.json() : null;
     if (requestId !== emailRequestId || !isCurrentAuthSession(session)) return;
     me = await appApi.apiGet('/auth/me');
@@ -509,10 +530,12 @@ function showBoundEmail(email) {
 }
 
 async function sendEmailCode() {
+  if (accountActionLocks.has('send-email-code')) return;
   const status = document.getElementById('email-status');
   const email = document.getElementById('email-address').value.trim();
   if (!email) { status.textContent = '請輸入 email。'; return; }
   const session = captureAuthSession();
+  accountActionLocks.add('send-email-code');
   status.textContent = '寄送中…';
   try {
     await appApi.apiPost('/auth/email/request', { email });
@@ -521,15 +544,19 @@ async function sendEmailCode() {
   } catch (error) {
     if (!isCurrentAuthSession(session)) return;
     status.textContent = '寄送失敗：' + translateError(error.message);
+  } finally {
+    accountActionLocks.delete('send-email-code');
   }
 }
 
 async function confirmEmailCode() {
+  if (accountActionLocks.has('confirm-email-code')) return;
   const status = document.getElementById('email-status');
   const input = document.getElementById('email-code');
   const code = input.value.trim();
   if (!code) { status.textContent = '請輸入驗證碼。'; return; }
   const session = captureAuthSession();
+  accountActionLocks.add('confirm-email-code');
   try {
     const result = await appApi.apiPost('/auth/email/confirm', { code });
     if (!isCurrentAuthSession(session)) return;
@@ -540,13 +567,17 @@ async function confirmEmailCode() {
   } catch (error) {
     if (!isCurrentAuthSession(session)) return;
     status.textContent = '綁定失敗：' + translateError(error.message);
+  } finally {
+    accountActionLocks.delete('confirm-email-code');
   }
 }
 
 async function removeEmail() {
+  if (accountActionLocks.has('remove-email')) return;
   if (!confirm('移除綁定的 email？移除後忘記密碼就只能找管理員重設。')) return;
   const status = document.getElementById('email-status');
   const session = captureAuthSession();
+  accountActionLocks.add('remove-email');
   try {
     await appApi.apiPost('/auth/email/remove', {});
     if (!isCurrentAuthSession(session)) return;
@@ -555,6 +586,8 @@ async function removeEmail() {
   } catch (error) {
     if (!isCurrentAuthSession(session)) return;
     status.textContent = '移除失敗：' + translateError(error.message);
+  } finally {
+    accountActionLocks.delete('remove-email');
   }
 }
 

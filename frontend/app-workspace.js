@@ -63,7 +63,8 @@ async function initializeLocalWorkspace() {
   }
   document.addEventListener('input', persistWorkspaceDrafts);
   document.addEventListener('change', persistWorkspaceDrafts);
-  window.addEventListener('pagehide', persistWorkspaceDrafts);
+  // SPEC-176: pass no event so pagehide always flushes drafts instead of filtering event.target (document).
+  window.addEventListener('pagehide', () => persistWorkspaceDrafts());
   window.addEventListener('online', () => { void syncWorkspace(); });
   window.addEventListener('offline', () => { void renderWorkspaceQueue(); });
   // Leases left by a closed tab are recovered on foreground or the next bounded tick.

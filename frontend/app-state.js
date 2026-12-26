@@ -3,12 +3,16 @@
 // SPEC-087: when the browser blocks site data, every localStorage access throws. Scripts
 // reach localStorage only through these helpers or their own try/catch, so the app still
 // starts and keeps the login in memory for this page.
+function canReadStorage() {
+  try { localStorage.getItem('token'); return true; } catch { return false; }
+}
+
 function readStoredValue(key) {
   try { return localStorage.getItem(key); } catch { return null; }
 }
 
 function writeStoredValue(key, value) {
-  try { localStorage.setItem(key, value); } catch {}
+  try { localStorage.setItem(key, value); return true; } catch { return false; }
 }
 
 function removeStoredValue(key) {
@@ -134,7 +138,7 @@ let coreData = Object.freeze({
 // SPEC-154: other scripts use this file's helpers through frozen namespaces, like appApi
 // (SPEC-149), so a bare name in a feature never hides where it comes from. Members keep
 // their names (appStorage.readStoredValue), and the bindings above stay where tests extract them.
-const appStorage = Object.freeze({ readStoredValue, writeStoredValue, removeStoredValue, isLocalStorageEvent });
+const appStorage = Object.freeze({ canReadStorage, readStoredValue, writeStoredValue, removeStoredValue, isLocalStorageEvent });
 const runRules = Object.freeze({
   RUN_ACTIVITY_TYPES, RUN_TRAINING_ACTIVITY_TYPES, RUN_PACE_ACTIVITY_TYPES, RUN_ACTIVITY_LABELS,
   plausibleRunPace, runPaceRangeText,

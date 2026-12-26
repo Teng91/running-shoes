@@ -1,4 +1,4 @@
--- Schema 14 -> 13 (SPEC-119). Run only after stopping application writes and verifying a schema-14 backup.
+-- Schema 14 -> 13 (SPEC-120). Run only after stopping application writes and verifying a schema-14 backup.
 -- race_goals.plan_weeks is kept: schema-13 code never reads it, its plans use each distance's default
 -- length, and new goals saved by schema-13 code leave it NULL. The next schema-14 upgrade reuses it.
 BEGIN IMMEDIATE;

@@ -1,6 +1,16 @@
 // Shared provider/model menus; no conversation state or Markdown.
 // SPEC-174: a response that is no longer wanted (signed out, or a newer load) changes nothing.
 let agentModelsRequestId = 0;
+let agentModelsRefreshOp = 0;
+let agentModelsRefreshActiveOp = 0;
+
+registerFeatureReset('agent-models', () => {
+  agentModelsRequestId += 1;
+  agentModelsRefreshOp += 1;
+  agentModelsRefreshActiveOp = 0;
+  const btn = document.getElementById('agent-refresh-btn');
+  if (btn) { btn.disabled = false; btn.textContent = '↻ 刷新模型列表'; }
+});
 
 async function loadAgentModels() {
   const session = captureAuthSession();
@@ -39,19 +49,26 @@ async function loadAgentModels() {
 }
 
 async function refreshAgentModels() {
+  if (agentModelsRefreshActiveOp) return;
   const session = captureAuthSession();
+  const op = ++agentModelsRefreshOp;
+  agentModelsRefreshActiveOp = op;
   const btn = document.getElementById('agent-refresh-btn');
   btn.disabled = true;
   btn.textContent = '⏳';
   try {
     await appApi.apiPost('/agent/models/refresh', {});
+    if (!isCurrentAuthSession(session) || agentModelsRefreshActiveOp !== op) return;
     await loadAgentModels();
   } catch (e) {
-    if (e.name === 'AbortError' || !isCurrentAuthSession(session)) return;
+    if (e.name === 'AbortError' || !isCurrentAuthSession(session) || agentModelsRefreshActiveOp !== op) return;
     alert('刷新模型列表失敗：' + e.message);
   } finally {
-    btn.disabled = false;
-    btn.textContent = '↻ 刷新模型列表';
+    if (agentModelsRefreshActiveOp === op) {
+      agentModelsRefreshActiveOp = 0;
+      btn.disabled = false;
+      btn.textContent = '↻ 刷新模型列表';
+    }
   }
 }
 

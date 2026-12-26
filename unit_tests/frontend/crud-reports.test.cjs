@@ -64,8 +64,8 @@ test('the report tab wires its panel and only loads data after login', () => {
 
 test('the report tab talks to the monthly report endpoints', () => {
   assert.match(reportGenerationSource(), /appApi\.authenticatedFetch\(appApi\.API_BASE \+ '\/reports\/generate'/);
-  assert.match(extract('loadReportHistory'), /appApi\.authenticatedFetch\(appApi\.API_BASE \+ '\/reports', \{ headers: appApi\.authHeaders\(\) \}\)/);
-  assert.match(extract('loadSavedReport'), /appApi\.authenticatedFetch\(appApi\.API_BASE \+ '\/reports\/' \+ parts\[0\] \+ '\/' \+ parts\[1\]/);
+  assert.match(extract('loadReportHistory'), /appApi\.withRequestDeadline\(signal =>[\s\S]*appApi\.authenticatedFetch\(appApi\.API_BASE \+ '\/reports', \{ headers: appApi\.authHeaders\(\), signal \}\)/);
+  assert.match(extract('loadSavedReport'), /appApi\.withRequestDeadline\(signal =>[\s\S]*appApi\.authenticatedFetch\(appApi\.API_BASE \+ '\/reports\/' \+ parts\[0\] \+ '\/' \+ parts\[1\]/);
 });
 
 test('monthly reports have their own selector backed by the daily model list', () => {
@@ -134,7 +134,7 @@ test('SPEC-174 model menus ignore answers of an ended session and only the newes
   let session = {}, answers = [];
   const wait = () => new Promise((resolve, reject) => answers.push({ resolve, reject }));
   const context = vm.createContext({ document: { getElementById: id => nodes[id], createElement: () => ({}) },
-    console: { error() {} }, alert: message => alerts.push(message), registerUiActions() {},
+    console: { error() {} }, alert: message => alerts.push(message), registerFeatureReset() {}, registerUiActions() {},
     captureAuthSession: () => session, isCurrentAuthSession: value => value === session, apiGet: wait, apiPost: wait });
   installApiNamespace(context);
   vm.runInContext(fs.readFileSync('frontend/app-models.js', 'utf8'), context);

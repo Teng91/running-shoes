@@ -323,3 +323,82 @@ def test_rollback_schema_thirteen_never_reuses_deleted_monthly_mileage_id(tmp_pa
     next_id = con.execute("SELECT next_id FROM entity_sequences WHERE name = 'monthly_mileages'").fetchone()[0]
     assert next_id == feb_id + 1
     con.close()
+
+
+def test_strava_import_after_concurrent_account_deletion_returns_401(workspace):
+    from fastapi import HTTPException
+
+    from backend.clock import DEFAULT_ZONE
+    from backend.routers.strava import _import_upload
+
+    csv_bytes = (
+        b"Activity ID,Activity Date,Activity Type,Distance,Activity Gear\n"
+        b'act-del-1,"Mar 1, 2026, 1:00:00 AM",Run,5.0,MyShoe\n'
+    )
+    with workspace.sessions() as db:
+        db.query(models.User).filter_by(id=1).delete()
+        db.commit()
+        with pytest.raises(HTTPException) as exc_info:
+            _import_upload(
+                db, 1, DEFAULT_ZONE, csv_bytes, "{}", "2026-01-01", "2026-12-31", workspace.config
+            )
+        assert exc_info.value.status_code == 401
+
+
+def test_backup_contract_rejects_sub_cent_goal_and_blank_strava_id():
+    base = {
+        "format": "running-shoes-account-backup",
+        "version": 7,
+        "source_id": "src-spec176-test-001",
+        "username": "runner",
+        "exported_at": "2026-03-01T00:00:00Z",
+        "shoes": [{"id": 1, "brand": "Nike", "model": "Pegasus", "date": "2026-01-01", "mileage": 5.0}],
+        "runs": [],
+        "monthly_mileages": [],
+        "monthly_reports": [],
+        "strava_imports": [],
+        "history": [],
+    }
+    tiny_goal = {**base, "running_goal": {"start_year": 2026, "monthly_km": 0.0001, "yearly_km": 0.0012}}
+    with pytest.raises(Invalid):
+        parse_backup(json.dumps(tiny_goal).encode("utf-8"))
+
+    blank_strava = {
+        **base,
+        "runs": [{"id": 1, "shoe_id": 1, "date": "2026-02-01", "km": 5.0, "strava_id": ""}],
+    }
+    with pytest.raises(Invalid):
+        parse_backup(json.dumps(blank_strava).encode("utf-8"))
+
+
+def test_strava_import_normalizes_unpadded_dates_for_latest_run_date(workspace):
+    from backend.clock import DEFAULT_ZONE
+    from backend.read_models.runs import recent_strava_imports
+    from backend.routers.strava import _import_upload
+
+    csv_bytes = (
+        b"Activity ID,Activity Date,Activity Type,Distance,Activity Gear\n"
+        b'act-jan,"Jan 3, 2026, 1:00:00 AM",Run,5.0,ShoeA\n'
+    )
+    with workspace.sessions() as db:
+        shoe = models.Shoe(user_id=1, brand="Nike", model="ShoeA", date="2025-01-01")
+        db.add(shoe)
+        db.flush()
+        db.add(models.Run(user_id=1, shoe_id=shoe.id, date="2026-09-30", km=8.0, strava_id="act-sep"))
+        db.commit()
+        _import_upload(
+            db, 1, DEFAULT_ZONE, csv_bytes, json.dumps({"ShoeA": shoe.id}), "2026-1-1", "2026-1-5", workspace.config
+        )
+        imports = recent_strava_imports(db, 1, limit=5)
+        assert imports[0]["start_date"] == "2026-01-01"
+        assert imports[0]["end_date"] == "2026-01-05"
+        assert imports[0]["latest_run_date"] == "2026-01-03"
+
+
+def test_startup_migrations_create_spec176_lookup_indexes(workspace):
+    from sqlalchemy import inspect
+
+    insp = inspect(workspace.engine)
+    assert "idx_rate_limit_window_started" in {idx["name"] for idx in insp.get_indexes("rate_limit_buckets")}
+    assert "idx_runs_user_shoe" in {idx["name"] for idx in insp.get_indexes("runs")}
+    assert "idx_audit_user_imported_id" in {idx["name"] for idx in insp.get_indexes("audit_events")}

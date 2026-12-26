@@ -437,7 +437,7 @@ def test_rollback_schema_thirteen_restores_walk_mileage(tmp_path):
 
 
 def test_schema_fourteen_adds_plan_weeks_and_rolls_back_keeping_goals(tmp_path):
-    """SPEC-119: race_goals.plan_weeks is a nullable column; the rollback keeps every goal."""
+    """SPEC-120: race_goals.plan_weeks is a nullable column; the rollback keeps every goal."""
     from pathlib import Path
 
     from backend.migrations import schema_version

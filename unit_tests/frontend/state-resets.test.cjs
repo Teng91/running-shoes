@@ -16,12 +16,13 @@ function nodes() {
 function runResets(names, helpers = {}, prelude = '') {
   const elements = nodes(), resets = new Map();
   const context = nodeVm.createContext({
-    document: { getElementById: id => elements[id] },
+    document: { getElementById: id => elements[id], querySelectorAll: () => [] },
     registerFeatureReset: (name, reset) => resets.set(name, reset),
     racePrepRequestId: 0, personalBestsRequestId: 0, trendsRequestId: 0, weeklyWindowEnd: 'x', weeklyWindowYear: 1,
     weeklyWindow: {}, yearReviewRequestId: 0, shoeTimelineRequestId: 0, distanceMixRequestId: 0, emailRequestId: 0,
     invitesRequestId: 0, deleteAccountOp: 0, deleteAccountActiveOp: 0, logoutEverywhereOp: 0, logoutEverywhereActiveOp: 0,
-    changePasswordOp: 0, changePasswordActiveOp: 0, cancelResetPassword() {},
+    changePasswordOp: 0, changePasswordActiveOp: 0, accountActionLocks: new Set(), cancelResetPassword() {},
+    runTotalsRequestId: 0, agentModelsRefreshOp: 0, agentModelsRefreshActiveOp: 0,
     exportRequestId: 0, exportPendingSession: null, accountBackupRequestId: 0, accountBackupPendingSession: null,
     workspaceQueueRenderId: 0,
     ...helpers,
@@ -463,4 +464,294 @@ test('SPEC-175 race plan load failure marks monthly panel stale without Referenc
   nodeVm.runInContext(readText('frontend/app-pace-charts.js'), context, { filename: 'app-pace-charts.js' });
   await context.renderPaceAnalysis();
   assert.deepEqual(stale, ['monthly']);
+});
+
+test('SPEC-176 pagehide persists drafts even when PageTransitionEvent target is document', () => {
+  const workspaceSource = readText('frontend/app-workspace.js');
+  assert.match(workspaceSource, /window\.addEventListener\('pagehide',\s*\(\)\s*=>\s*persistWorkspaceDrafts\(\)\)/,
+    'pagehide invokes persistWorkspaceDrafts without forwarding PageTransitionEvent');
+  let saves = 0;
+  const harness = workspaceHarness(getSession => ({
+    get account() { return `https://example.test|aid:${getSession().account}`; },
+    save: async () => { saves++; },
+    detach() {},
+  }));
+  // Invoking with no event (as the pagehide wrapper does) persists drafts even outside tracked inputs.
+  harness.context.persistWorkspaceDrafts();
+  assert.equal(saves, 1);
+  // Invoking with a document-targeted event directly would have been filtered out before SPEC-176.
+  harness.context.persistWorkspaceDrafts({ target: harness.context.document });
+  assert.equal(saves, 1);
+});
+
+test('SPEC-176 pageshow does not sign out when localStorage is blocked or write-protected', () => {
+  // 1. Read-blocked storage (SecurityError on getItem).
+  const listeners = new Map();
+  let signedOut = 0;
+  const context = nodeVm.createContext({
+    window: { addEventListener: (name, fn) => listeners.set(name, fn) },
+    document: { getElementById: () => null, addEventListener() {} },
+    localStorage: { getItem() { throw new Error('SecurityError'); } },
+    captureAuthSession: () => ({ token: 'tok', name: 'alice', account: 'aid-1', persisted: true }),
+    isCurrentAuthSession: () => true,
+    clearAuth() { signedOut++; },
+    showLoginView() {}, showAuthError() {}, adoptRenewedToken() {},
+    registerFeatureReset() {}, registerBusyCheck() {}, registerUiActions() {},
+  });
+  nodeVm.runInContext(readText('frontend/app-state.js'), context, { filename: 'app-state.js' });
+  nodeVm.runInContext(readText('frontend/app-auth.js'), context, { filename: 'app-auth.js' });
+  assert.equal(nodeVm.runInContext('appStorage.canReadStorage()', context), false);
+  assert.ok(listeners.has('pageshow'), 'pageshow auth listener is registered at script load');
+  listeners.get('pageshow')({ persisted: true });
+  assert.equal(signedOut, 0, 'blocked storage never triggers false sign-out on pageshow');
+
+  // 2. Readable but write-blocked storage (QuotaExceededError on setItem).
+  const quotaListeners = new Map();
+  let quotaSignedOut = 0;
+  const quotaCtx = nodeVm.createContext({
+    window: { addEventListener: (name, fn) => quotaListeners.set(name, fn) },
+    document: { getElementById: () => null, addEventListener() {} },
+    localStorage: {
+      getItem: () => null,
+      setItem() { throw new Error('QuotaExceededError'); },
+      removeItem() {},
+    },
+    atob, TextDecoder, Uint8Array, DOMException,
+    showLoginView() {}, showAuthError() {},
+    appFeatures: { resetFeatureLifecycles() {} },
+    registerFeatureReset() {}, registerBusyCheck() {}, registerUiActions() {},
+  });
+  nodeVm.runInContext(readText('frontend/app-state.js'), quotaCtx, { filename: 'app-state.js' });
+  nodeVm.runInContext(readText('frontend/app-session.js'), quotaCtx, { filename: 'app-session.js' });
+  nodeVm.runInContext(readText('frontend/app-auth.js'), quotaCtx, { filename: 'app-auth.js' });
+  quotaCtx.clearAuth = () => { quotaSignedOut++; };
+  quotaCtx.startAuthSession('hdr.eyJzdWIiOiJhbGljZSIsImFpZCI6ImFpZC0xIn0.sig', 'alice');
+  assert.equal(quotaCtx.captureAuthSession().persisted, false, 'failed setItem records memory-only session');
+  quotaListeners.get('pageshow')({ persisted: true });
+  assert.equal(quotaSignedOut, 0, 'memory-only session is not signed out on pageshow');
+});
+
+test('SPEC-176 saveRaceGoal ignores late response after sign-out and loadSpendingData marks shoes stale off-tab', async () => {
+  // 1. saveRaceGoal late response after session change must not write raceGoal.
+  const elements = nodes();
+  elements['race-date'].value = '2026-10-01';
+  elements['race-distance'].value = '21.0975';
+  elements['race-target'].value = '1:55:00';
+  let session = { generation: 1 };
+  const saveGate = deferred();
+  const raceCtx = nodeVm.createContext({
+    document: { getElementById: id => elements[id] },
+    appApi: { apiPut: () => saveGate.promise, apiDelete: async () => ({}) },
+    appCalendar: { localDateISO: () => '2026-06-01' },
+    appShell: { refreshPanels() {} },
+    runFormat: { parseRunDuration: () => 6900, formatRunDuration: () => '1:55:00' },
+    raceFormat: { formatRaceDistance: () => '21.1 km' },
+    captureAuthSession: () => session,
+    isCurrentAuthSession: value => value === session,
+    translateError: text => text,
+    invalidateDataResources() {},
+    onRaceGoalShown() {},
+    registerBusyCheck() {}, registerFeatureReset() {}, registerUiActions() {},
+  });
+  nodeVm.runInContext(readText('frontend/app-race-goal.js'), raceCtx, { filename: 'app-race-goal.js' });
+  const pendingSave = raceCtx.saveRaceGoal();
+  session = { generation: 2 };
+  saveGate.resolve({ race_name: 'Stale Marathon', version: 2 });
+  await pendingSave;
+  assert.equal(nodeVm.runInContext('raceGoal', raceCtx), null, 'stale saveRaceGoal never writes raceGoal');
+
+  // 2. loadSpendingData arriving while on another tab marks shoes panel stale.
+  const spendElements = nodes();
+  const stale = [];
+  const spendCtx = nodeVm.createContext({
+    document: { getElementById: id => spendElements[id], querySelector: () => ({ dataset: { panel: 'runs' } }) },
+    coreData: { spendingSummary: null, monthlySpending: [], shoes: [], retiredShoes: [] },
+    appApi: { apiGet: async () => ({ total_paid: 100, total_original: 200, savings: 100, average_discount_percent: 50, average_monthly_paid: 100, month_span: 1, start_month: '2026-01', highest_month: null, monthly: [] }) },
+    appCharts: { dropCharts() {} },
+    appShell: { markPanelStale: panel => stale.push(panel) },
+    applyCoreResource() {},
+    captureAuthSession: () => ({ generation: 1 }),
+    isCurrentAuthSession: () => true,
+    registerFeatureReset() {}, registerPanel() {}, registerResourceCache() {}, registerUiActions() {},
+    esc: text => String(text),
+  });
+  nodeVm.runInContext(readText('frontend/app-spending.js'), spendCtx, { filename: 'app-spending.js' });
+  await spendCtx.loadSpendingData();
+  assert.deepEqual(stale, ['shoes'], 'off-tab spending arrival marks shoes panel stale');
+});
+
+test('SPEC-176 sign-out resets clear dashboard, history pager, goal overview and agent models', () => {
+  const workspaceHistory = { request: 0, cursor: 'cursor-1' };
+  const { elements, context } = runResets(['dashboard', 'goal-progress', 'workspace-history', 'agent-models'], {
+    goalFormVersion: 1,
+    goalSaveOp: 0,
+    goalSaveActiveOp: 0,
+    goalProgressRequestId: 0,
+    setGoalSettingsOpen() {},
+    setGoalSettingsStatus() {},
+    workspaceHistory,
+    agentModelsRequestId: 0,
+    resourceStore: { invalidate() {} },
+  });
+  for (const id of ['summary-cards', 'shoe-alerts', 'category-summary', 'shoe-table', 'retired-table', 'goal-overview', 'workspace-history']) {
+    assert.deepEqual(elements[id].children, [], `${id} is emptied`);
+  }
+  assert.equal(elements['goal-target-summary'].textContent, '');
+  assert.equal(elements['history-more'].hidden, true);
+  assert.equal(workspaceHistory.request, 1);
+  assert.equal(workspaceHistory.cursor, null);
+  assert.equal(context.runTotalsRequestId, 1);
+  assert.equal(context.agentModelsRefreshOp, 1);
+  assert.equal(context.agentModelsRefreshActiveOp, 0);
+});
+
+test('SPEC-176 calendar rollover reloads shoe forecasts when shoes were loaded and monthly charts work without Chart', async () => {
+  // 1. Calendar rollover triggers shoe reload when shoes are already in resourceStore.
+  const dateElements = Object.fromEntries(['run-date', 'run-month', 'edit-run-date', 'strava-start-date', 'strava-end-date']
+    .map(id => [id, { id, value: '', max: '' }]));
+  const loads = [];
+  const dateCtx = nodeVm.createContext({
+    window: new EventTarget(), console,
+    document: { getElementById: id => dateElements[id] || null, addEventListener() {} },
+    registerFeatureReset() {}, captureAuthSession: () => ({ token: 'tok' }),
+    resourceStore: { invalidate() {}, peek: name => (name === 'shoes' ? [[], []] : undefined) },
+    appShell: { refreshPanels() {}, loadData: options => loads.push(options) },
+  });
+  nodeVm.runInContext('Date = class extends Date { constructor(...args) { super(...(args.length ? args : [Date.UTC(2026, 0, 31, 16, 30)])); } };', dateCtx);
+  for (const file of ['app-state.js', 'app-dates.js']) nodeVm.runInContext(readText('frontend/' + file), dateCtx, { filename: file });
+  dateCtx.refreshDateLimits();
+  dateCtx.window.dispatchEvent(new CustomEvent('account-timezone', { detail: { timeZone: 'Pacific/Honolulu' } }));
+  assert.deepEqual(JSON.parse(JSON.stringify(loads)), [{ mutation: 'shoe' }]);
+
+  // 2. renderMonthlyCharts populates year select and invokes year review even when Chart is undefined.
+  const monthlyElements = nodes();
+  monthlyElements['year-select'].value = '2026';
+  const readResources = [];
+  const monthlyCtx = nodeVm.createContext({
+    document: { getElementById: id => monthlyElements[id], querySelector: () => ({ dataset: { panel: 'monthly' } }) },
+    coreData: { monthlyMileages: [{ year: 2026, month: 3, mileage: 100 }], runningGoal: { start_year: 2026 }, shoes: [], retiredShoes: [] },
+    appCalendar: { appCalendarDate: () => ({ year: 2026, month: 3, day: 15 }) },
+    appCharts: { dropCharts() {} },
+    appShell: { markPanelStale() {} },
+    resourceStore: {
+      read: async (name, opts) => { readResources.push([name, opts.key]); return { status: 'rejected', error: new Error('stop') }; },
+      current: () => false,
+    },
+    console: { error() {} },
+    registerFeatureReset() {}, registerPanel() {}, registerDataHooks() {}, registerUiActions() {},
+  });
+  nodeVm.runInContext(readText('frontend/app-monthly-charts.js'), monthlyCtx, { filename: 'app-monthly-charts.js' });
+  monthlyCtx.renderMonthlyCharts();
+  await new Promise(resolve => setImmediate(resolve));
+  assert.match(monthlyElements['year-select'].innerHTML, />2026</);
+  assert.deepEqual(readResources, [['year-review', '2026']], 'year review runs even when Chart.js failed to load');
+});
+
+test('SPEC-176 account action locks suppress concurrent duplicate saves and release on finish', async () => {
+  const elements = nodes();
+  elements['timezone-select'].value = 'Asia/Tokyo';
+  let calls = 0;
+  const gate = deferred();
+  const context = nodeVm.createContext({
+    document: { getElementById: id => elements[id], querySelectorAll: () => [] },
+    window: new EventTarget(), CustomEvent,
+    appApi: {
+      API_BASE: '/api',
+      apiPut: () => { calls++; return gate.promise; },
+      apiGet: async () => ({}),
+      apiPost: async () => ({}),
+      authRequest: async () => ({ ok: true, json: async () => ({ mode: 'invite', mail_enabled: false }) }),
+    },
+    appStorage: { readStoredValue: () => null, writeStoredValue() {} },
+    appCalendar: { localDateISO: () => '2026-12-26' },
+    captureAuthSession: () => ({ account: 'aid-1', token: 'tok', name: 'alice' }),
+    isCurrentAuthSession: () => true,
+    translateError: value => value,
+    esc: value => String(value),
+    onWorkspaceModalOpen() {}, onAuthView() {}, registerFeatureReset() {}, registerDialog() {}, registerUiActions() {},
+  });
+  nodeVm.runInContext(readText('frontend/app-account.js'), context, { filename: 'app-account.js' });
+  const first = context.saveTimeZone();
+  const second = context.saveTimeZone();
+  assert.equal(calls, 1, 'second click while saving timezone is ignored');
+  gate.resolve({ timezone: 'Asia/Tokyo', today: '2026-12-26' });
+  await Promise.all([first, second]);
+  const thirdGate = deferred();
+  context.appApi.apiPut = () => { calls++; return thirdGate.promise; };
+  const third = context.saveTimeZone();
+  assert.equal(calls, 2, 'lock releases after first request completes');
+  thirdGate.resolve({ timezone: 'Asia/Tokyo', today: '2026-12-26' });
+  await third;
+});
+
+test('SPEC-176 Strava inputs unlock when reopening after successful import or mid-import close', async () => {
+  const { createStravaController } = await import('../../frontend/runtime/strava-controller.mjs');
+  const elements = new Proxy({}, { get: (target, id) => target[id] ||= {
+    id, value: '', textContent: '', innerHTML: '', hidden: false, disabled: false, checked: false,
+    style: {}, files: [],
+    classList: {
+      names: new Set(),
+      add(name) { this.names.add(name); },
+      remove(name) { this.names.delete(name); },
+      contains(name) { return this.names.has(name); },
+    },
+    replaceChildren() { this.innerHTML = ''; },
+    querySelectorAll: () => [],
+  } });
+  const uploadGates = [];
+  const session = { generation: 1, token: 'tok', name: 'alice', account: 'aid-1' };
+  const controller = createStravaController({
+    transport: { upload: () => { const g = deferred(); uploadGates.push(g); return g.promise; } },
+    session: { capture: () => session, current: value => value === session },
+  });
+  const context = nodeVm.createContext({
+    document: { getElementById: id => elements[id], querySelectorAll: () => [] },
+    FormData: class { append() {} },
+    alert() {}, console,
+    coreData: { stravaImports: [] },
+    appApi: { apiGet: async () => [], apiUpload: () => {} },
+    appCalendar: { localDateISO: () => '2026-12-26', appCalendarDate: () => ({ year: 2026, month: 12, day: 26 }) },
+    appStorage: { readStoredValue: () => null, writeStoredValue() {} },
+    appShell: { loadData: async () => {}, refreshPanels() {} },
+    resourceStore: { invalidate() {} },
+    refreshDateLimits() {},
+    formatLocalTimestamp: value => String(value),
+    esc: value => String(value),
+    captureAuthSession: () => session,
+    isCurrentAuthSession: value => value === session,
+    registerFeatureReset() {}, registerDataHooks() {}, registerBusyCheck() {}, registerDialog() {}, registerUiActions() {},
+  });
+  nodeVm.runInContext(readText('frontend/app-strava.js'), context, { filename: 'app-strava.js' });
+  nodeVm.runInContext('stravaController = _c;', Object.assign(context, { _c: controller }));
+
+  const inputIds = ['strava-file', 'strava-start-date', 'strava-end-date', 'strava-include-walks'];
+  const file = { name: 'activities.csv', size: 10, lastModified: 1 };
+
+  // 1. Successful import closes modal; reopening must leave all 4 controls unlocked.
+  context.openStravaModal();
+  elements['strava-file'].files = [file];
+  elements['strava-start-date'].value = '2026-12-01';
+  elements['strava-end-date'].value = '2026-12-26';
+  controller.state.preview = { gear_groups: [], manual_conflicts: [], duration_backfill_count: 1 };
+  controller.state.key = context.stravaInputKey(file, '2026-12-01', '2026-12-26', false);
+  const firstImport = context.importStrava();
+  assert.ok(inputIds.every(id => elements[id].disabled === true), 'controls lock during import');
+  uploadGates[0].resolve({ imported: 1, synced_mileage: 5 });
+  await firstImport;
+  context.openStravaModal();
+  for (const id of inputIds) assert.equal(elements[id].disabled, false, `${id} unlocked after successful import`);
+
+  // 2. Closing modal mid-import and reopening must also leave all 4 controls unlocked.
+  elements['strava-file'].files = [file];
+  elements['strava-start-date'].value = '2026-12-01';
+  elements['strava-end-date'].value = '2026-12-26';
+  controller.state.preview = { gear_groups: [], manual_conflicts: [], duration_backfill_count: 1 };
+  controller.state.key = context.stravaInputKey(file, '2026-12-01', '2026-12-26', false);
+  const secondImport = context.importStrava();
+  assert.ok(inputIds.every(id => elements[id].disabled === true));
+  context.closeStravaModal();
+  context.openStravaModal();
+  for (const id of inputIds) assert.equal(elements[id].disabled, false, `${id} unlocked after mid-import close`);
+  uploadGates[1].reject(Object.assign(new Error('aborted'), { name: 'AbortError' }));
+  await secondImport;
 });

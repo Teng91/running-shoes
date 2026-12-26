@@ -14,6 +14,12 @@ async function initializeStravaFeature() {
 registerFeatureReset('strava-import', () => {
   stravaController?.reset();
   document.getElementById('strava-modal').classList.remove('active');
+  setStravaMappingDisabled(false);
+  const fileInput = document.getElementById('strava-file');
+  if (fileInput) fileInput.value = '';
+  for (const id of ['strava-history', 'strava-summary', 'strava-mapping', 'strava-conflicts']) {
+    document.getElementById(id)?.replaceChildren();
+  }
 });
 async function loadStravaHistory() {
   const result = await resourceStore.read('strava-history', { loader: () => appApi.apiGet('/runs/import/strava/history') });
@@ -37,6 +43,7 @@ async function loadStravaHistory() {
 function openStravaModal() {
   refreshDateLimits();
   stravaController.open();
+  setStravaMappingDisabled(false);
   document.getElementById('strava-file').value = '';
   document.getElementById('strava-summary').innerHTML = '';
   document.getElementById('strava-mapping').innerHTML = '';
@@ -79,13 +86,14 @@ function renderStravaImportHistory() {
   const target = document.getElementById('strava-history');
   const last = coreData.stravaImports[0];
   if (!last) { target.textContent = '目前沒有 Strava 匯入紀錄。'; return; }
-  const when = new Date(last.imported_at).toLocaleString('zh-TW');
+  const when = formatLocalTimestamp(last.imported_at);
   const range = last.start_date || last.end_date ? `${last.start_date || '不限'} ～ ${last.end_date || '不限'}` : '未限制日期';
   target.innerHTML = `<strong>上次成功匯入</strong><br>${esc(when)} · ${esc(range)}<br>新增 ${last.imported_count} 筆／${Number(last.imported_km).toFixed(2)} km · 重複 ${last.duplicate_count} 筆 · 未配對 ${last.unmapped_count} 筆 · 格式略過 ${last.invalid_count} 筆`;
 }
 
 function closeStravaModal() {
   stravaController.close();
+  setStravaMappingDisabled(false);
   document.getElementById('strava-modal').classList.remove('active');
 }
 
@@ -159,7 +167,7 @@ async function previewStravaFile() {
     mapping.innerHTML = stravaController.state.preview.gear_groups.map((group, index) => `
       <div class="strava-group"><div><strong>${esc(group.gear || '未指定鞋款')}</strong><small>${group.count} 次 · ${Number(group.km).toFixed(2)} km${group.conflict_count ? ` · 另有 ${group.conflict_count} 筆待選擇的重複活動` : ''}</small>
         <small class="strava-date-warning" id="strava-warn-${index}" role="status" hidden></small></div>
-        <select id="strava-map-${index}" data-change="strava-date-warning" data-index="${index}"><option value="">不匯入此鞋款</option>${shoeOptions}</select></div>`).join('');
+        <select id="strava-map-${index}" aria-label="選擇 ${esc(group.gear || '未指定鞋款')} 對應的跑鞋" data-change="strava-date-warning" data-index="${index}"><option value="">不匯入此鞋款</option>${shoeOptions}</select></div>`).join('');
     stravaController.state.preview.gear_groups.forEach((group, index) => {
       if (group.suggested_shoe_id) document.getElementById(`strava-map-${index}`).value = String(group.suggested_shoe_id);
       updateStravaDateWarning(index);
@@ -343,6 +351,10 @@ async function importStrava() {
 
 function setStravaMappingDisabled(disabled) {
   document.querySelectorAll('#strava-mapping select, #strava-conflicts select').forEach(select => { select.disabled = disabled; });
+  for (const id of ['strava-file', 'strava-start-date', 'strava-end-date', 'strava-include-walks']) {
+    const input = document.getElementById(id);
+    if (input) input.disabled = disabled;
+  }
 }
 
 // SPEC-101: a dashboard load that refreshes history reloads the Strava import list.
