@@ -78,7 +78,7 @@ jobs:
           # SPEC-165: deploy only for what the image or the deploy pipeline is built from (an
           # allowlist): the image's own files, the version, the API contract release-check reads,
           # release-check itself and this workflow's deploy path.
-          deploy_re='^(backend/.+|frontend/.+|Dockerfile|fly\.toml|requirements\.txt|package(-lock)?\.json|scripts/(database_backup\.py|[^/]+\.sql|release_check\.py|release_browser\.cjs)|unit_tests/api_contract\.json|\.github/workflows/verify\.yml|\.github/actions/.+)$'
+          deploy_re='^(backend/.+|frontend/.+|Dockerfile|\.dockerignore|fly\.toml|requirements\.txt|package(-lock)?\.json|scripts/(database_backup\.py|[^/]+\.sql|release_check\.py|release_browser\.cjs)|unit_tests/api_contract\.json|\.github/workflows/verify\.yml|\.github/actions/.+)$'
           # An allowlist must fail closed: no list, or a truncated one, runs and deploys everything.
           if [ -z "$files" ] || printf '%s\n' "$files" | grep -qx '(too many files)'; then
             browser_scope=all
@@ -338,6 +338,11 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      # SPEC-173: a PR can pass version-check before an earlier main run tags that version,
+      # then merge with the same tree SHA and skip verify's steps. Run the stdlib check again
+      # under main's production concurrency before touching Fly.
+      - name: Require a new version for a changed app shell
+        run: python3 scripts/check_version.py
       - uses: superfly/flyctl-actions/setup-flyctl@ed8efb33836e8b2096c7fd3ba1c8afe303ebbff1 # 1.6
       - name: Require the deploy token
         env:

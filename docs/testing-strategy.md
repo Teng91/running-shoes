@@ -121,7 +121,7 @@ runner 會自行尋找 Windows 或 Unix 的專案虛擬環境。
 | 架構邊界 | `python3 scripts/task.py architecture-check` |
 | Secret／credential 風險 | `python3 scripts/task.py security-check` |
 | 文件／harness | `python3 scripts/task.py docs-check` |
-| 前端殼層要發佈 | `python3 scripts/task.py version-check`（CI 在每個 PR 執行） |
+| 前端殼層要發佈 | `python3 scripts/task.py version-check`（CI 在 PR 的 `verify` 與 `main` 的 `deploy` 前執行） |
 | 跨模組或 release | `python3 scripts/task.py verify`；大改動使用 `verify-all` |
 
 SPEC-020 的明確 traceability 見 `docs/specs/020-transactional-features-and-document-contracts.md`。
@@ -321,7 +321,7 @@ SPEC-032：合成資料驗證歷史筆數上限（v4.7.3 起 10,000／10,001）�
 
 ## SPEC-173 版號檢查、功能登記與離線測試
 
-[規格與具名案例](specs/173-version-guard-registry-and-offline-suite.md) 以暫存 Git repo 驗證 `version-check`：殼層改變而版號已發佈時失敗並列出檔案，只改後端或版號未發佈時通過，淺層 checkout 結果相同，連不上 `origin` 時失敗。Node 測試確認連線失敗的中文說明、`appFeatures` 是登記表的唯一出口，以及每個圖表 script 只清自己的圖。離線工作區與 PWA 兩個瀏覽器測試都經 `offline_origin.cjs` 關閉測試用的伺服器來模擬斷網；接受連線後再切斷會讓 WebKit 偶爾留下不送請求的連線，`test_browser_harness.py` 會擋下改回去的寫法。
+[規格與具名案例](specs/173-version-guard-registry-and-offline-suite.md) 以暫存 Git repo 驗證 `version-check`：殼層改變而版號已發佈時失敗並列出檔案，只改後端或版號未發佈時通過，同一份 tree 在打 tag 前通過、打 tag 後失敗，淺層 checkout 結果相同，連不上 `origin` 時失敗；workflow 測試確認 `verify` 與 `deploy`（即使 `tree_verified=true`）都在測試或快照／部署前執行檢查。Node 測試確認連線失敗的中文說明、`appFeatures` 是登記表的唯一出口，以及每個圖表 script 只清自己的圖。離線工作區與 PWA 兩個瀏覽器測試都經 `offline_origin.cjs` 關閉測試用的伺服器來模擬斷網；接受連線後再切斷會讓 WebKit 偶爾留下不送請求的連線，`test_browser_harness.py` 會擋下改回去的寫法。
 
 ## SPEC-172 輸入法誤送、比賽表單版本與匯出
 

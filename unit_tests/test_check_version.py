@@ -67,3 +67,25 @@ def test_an_unreachable_origin_fails_instead_of_passing(clone, tmp_path, capsys)
     git(clone, "remote", "set-url", "origin", (tmp_path / "missing").as_uri())
     assert check_version.main(clone) == 1
     assert "Version check could not run" in capsys.readouterr().err
+
+
+def test_same_tree_passes_before_release_tag_and_fails_after(clone, tmp_path, capsys):
+    """A PR can pass before another release tags the same version; the exact same tree must fail after."""
+    write_app(clone, "1.0.1", script="branch-b")
+    git(clone, "add", "-A")
+    git(clone, "commit", "-qm", "branch b app shell change")
+    tree_before = git(clone, "rev-parse", "HEAD^{tree}").strip()
+
+    assert check_version.main(clone) == 0
+    assert "v1.0.1 is not released yet" in capsys.readouterr().out
+
+    source = tmp_path / "source"
+    write_app(source, "1.0.1", script="branch-a")
+    git(source, "add", "-A")
+    git(source, "commit", "-qm", "release v1.0.1 from branch a")
+    git(source, "tag", "-a", "v1.0.1", "-m", "v1.0.1")
+
+    assert git(clone, "rev-parse", "HEAD^{tree}").strip() == tree_before
+    assert check_version.main(clone) == 1
+    error = capsys.readouterr().err
+    assert error.startswith("These files changed, but v1.0.1 is already released: frontend/app.js.")

@@ -131,6 +131,7 @@ def test_drafts_run_nothing_and_change_classification_scopes_browser_and_deploy(
         ([".github/workflows/verify.yml"], "all", "true"),
         (["package.json", "CHANGELOG.md"], "all", "true"),
         (["requirements.txt"], "e2e_only", "true"),
+        ([".dockerignore"], "all", "true"),
         (["docs/moved.js", "frontend/moved.js"], "all", "true"),
         ([], "all", "true"),
         (["(too many files)"], "all", "true"),
@@ -339,13 +340,27 @@ def test_a_failed_release_check_rolls_back_only_when_the_schema_did_not_move():
 
 
 def test_verify_requires_a_new_version_for_a_changed_app_shell():
-    """SPEC-173: the check runs wherever the tests do, before the long harness, and only in CI."""
-    verify_job = jobs()["verify"]
-    step = verify_job.split("      - name: Require a new version for a changed app shell\n", 1)[1]
-    assert step.startswith("        if: steps.tree_check.outputs.verified != 'true'\n"
-                           "        run: python scripts/task.py version-check\n")
+    """SPEC-173: the check runs before verify's harness and unconditionally before deploy touches Fly."""
+    workflow_jobs = jobs()
+    verify_job, deploy = workflow_jobs["verify"], workflow_jobs["deploy"]
+    verify_step = verify_job.split("      - name: Require a new version for a changed app shell\n", 1)[1]
+    assert verify_step.startswith("        if: steps.tree_check.outputs.verified != 'true'\n"
+                                  "        run: python scripts/task.py version-check\n")
     assert verify_job.index("version-check") < verify_job.index("scripts/task.py verify\n")
     assert "continue-on-error" not in verify_job
+
+    # A tree_verified=true push to main skips verify's steps; deploy still checks against live tags.
+    deploy_step = deploy.split("      - name: Require a new version for a changed app shell\n", 1)[1]
+    assert deploy_step.startswith("        run: python3 scripts/check_version.py\n")
+    assert deploy.index("actions/checkout@") < deploy.index("python3 scripts/check_version.py")
+    assert deploy.index("python3 scripts/check_version.py") < deploy.index(
+        "Wake production, record running release and check version tag"
+    )
+    assert deploy.index("python3 scripts/check_version.py") < deploy.index(
+        "Snapshot the production database on its volume"
+    )
+    assert deploy.index("python3 scripts/check_version.py") < deploy.index("flyctl deploy --remote-only")
+    assert "continue-on-error" not in deploy
 
 
 def test_main_ruleset_requires_a_green_pull_request_without_bypass():

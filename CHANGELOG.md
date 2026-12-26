@@ -3,6 +3,7 @@
 ## [Unreleased]
 
 ### Fixed
+- **CI 部署前無條件重檢版號，並將 `.dockerignore` 納入部署判定**（TENG-70、#265）：`verify.yml` 的 `deploy` job 在 checkout 之後、喚醒 Fly 與快照／部署之前無條件以標準函式庫執行 `python3 scripts/check_version.py`，修補 PR 在前一版打 tag 前通過檢查後合併進 `main` 時因 `tree_verified=true` 跳過版號檢查的時間差；同時將 `\.dockerignore` 加入 `deploy_re` 允許清單，讓單獨修改映像排除規則也能觸發部署。
 - **備份 WAL 資料庫不再留下 `.tmp-shoes-*.db-shm`／`-wal` 殘留檔**（TENG-71、#266）：`scripts/database_backup.py` 的 `_sqlite_snapshot()` 在複製完成後將快照切換為 `PRAGMA journal_mode=DELETE`，讓 `verify` 與 `drill` 不再於備份目錄產生附屬檔；失敗清理與到期保留一併刪除同名的 `-wal`／`-shm`／`-journal`，建立備份後並自動清除超過一天的舊 `.tmp-shoes-*` 殘留檔而不影響進行中的並行備份。
 
 ### Changed
