@@ -2,6 +2,9 @@
 
 ## [Unreleased]
 
+### Fixed
+- **備份 WAL 資料庫不再留下 `.tmp-shoes-*.db-shm`／`-wal` 殘留檔**（TENG-71、#266）：`scripts/database_backup.py` 的 `_sqlite_snapshot()` 在複製完成後將快照切換為 `PRAGMA journal_mode=DELETE`，讓 `verify` 與 `drill` 不再於備份目錄產生附屬檔；失敗清理與到期保留一併刪除同名的 `-wal`／`-shm`／`-journal`，建立備份後並自動清除超過一天的舊 `.tmp-shoes-*` 殘留檔而不影響進行中的並行備份。
+
 ### Changed
 - **PWA 測試也以拒絕連線模擬斷網**（SPEC-173）：與離線工作區測試共用 `unit_tests/offline_origin.cjs`，移除為 WebKit 準備的假回應；只影響測試，App 不變。
 
