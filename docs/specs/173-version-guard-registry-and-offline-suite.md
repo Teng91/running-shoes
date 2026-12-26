@@ -30,7 +30,7 @@
 ## Proposed design
 
 - **版號檢查**（`scripts/check_version.py`、`version-check`）：讀 `origin` 上 `v<版號>` 的 tag，以 `git diff` 比對 `shell_asset_paths()` 的檔案。版號還沒發佈就通過；內容不同就失敗。讀不到 `origin` 也失敗，不當成通過。淺層 checkout 才用 `--depth=1`，不會把完整的本機 repo 變淺，也不建立 tag。CI 在 `verify` job 的測試前執行；它需要網路，也不該在開發途中一直擋住 Stop hook，所以不放進 `verify` 任務。
-- **離線測試**：斷網時關閉測試用的轉送伺服器，恢復時在同一個 port 重新監聽，請求立刻得到「拒絕連線」。恢復連線後等 App 自己的同步結果，不再另外觸發一次；選擇還原檔前等欄位可用；月份只觸發一次 `change`。
+- **離線測試**（`unit_tests/offline_origin.cjs`，離線工作區與 PWA 測試共用）：斷網時關閉測試用的伺服器，恢復時在同一個 port 重新監聽，請求立刻得到「拒絕連線」。恢復連線後等 App 自己的同步結果，不再另外觸發一次；選擇還原檔前等欄位可用；月份只觸發一次 `change`。PWA 測試不再需要為 WebKit 準備 503 與截斷內容兩種假回應；更新檢查卡住時仍只恢復一次，而且有候選版本還沒安裝完時不恢復。
 - **連線錯誤**（`frontend/app-api.js`）：`fetchResponse()` 把 `fetch` 的 `TypeError` 換成中文訊息，仍是 `TypeError` 並以 `cause` 保留原因，因此 GET 重試一次與串流的判斷不變；取消與逾時原樣傳出。
 - **功能登記**（`frontend/app-lifecycle.js`）：外殼、更新、對話框與動作分派只經凍結的 `appFeatures` 使用登記表。跨 script 的共用名稱由 77 降到 70。
 - **圖表**：`app-monthly-charts.js` 只清自己的四張；`app-trend-charts.js` 在分頁重畫時先清自己的四張再載入，畫面行為不變。字型由 `appCharts.chartFont()` 提供。
@@ -69,4 +69,4 @@
 | AC-6 | `unit_tests/frontend/registries.test.cjs::SPEC-173 each chart script drops only the charts it draws, and trends clear before they load` |
 | AC-7 | `unit_tests/test_account_restore.py::test_imported_goals_store_the_shared_annual_target` |
 
-離線測試的穩定性以 `python3 scripts/task.py frontend-e2e` 與重複執行確認；它沒有對應的單一 AC。
+離線測試的做法由 `unit_tests/test_browser_harness.py::test_offline_suites_refuse_connections_instead_of_dropping_them` 固定；穩定性以 `python3 scripts/task.py frontend-e2e`、`python3 scripts/task.py frontend-pwa` 與重複執行確認。

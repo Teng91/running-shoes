@@ -6,6 +6,7 @@ const http = require('node:http');
 const path = require('node:path');
 const { startArtifacts, saveFailure, closeBrowser, withDeadline } = require('../scripts/browser_artifacts.cjs');
 const { waitForAsync } = require('./browser_waits.cjs');
+const { startOrigin } = require('./offline_origin.cjs');
 
 const frontend = path.resolve(__dirname, '../frontend');
 const htmlSource = fs.readFileSync(path.join(frontend, 'index.html'), 'utf8');
@@ -56,7 +57,7 @@ async function assertShell(page, release) {
 async function run() {
   let release = 'fixture-a', failure = null, failedAssets = 0, networkDown = false, legacy = true;
   let candidateGate = null, candidateStarted = null;
-  let moduleOriginRequests = 0, offlineApiFailures = 0, offlineWorkerFailures = 0, stage = 'startup';
+  let moduleOriginRequests = 0, offlineApiFailures = 0, stage = 'startup';
   const requests = [];
   // A redundant candidate's sibling precache fetches can outlive install failure. WebKit retries
   // those requests if the transport drops mid-flight, holding the scope job queue, so the
@@ -76,27 +77,10 @@ async function run() {
   const rejectedRevisions = new Map([['fixture-b', 'http'], ['fixture-c', 'mime'], ['fixture-e', 'disconnect'], ['fixture-f', 'html-version'], ['fixture-g', 'module-mime']]);
   const server = http.createServer(async (request, response) => {
     const url = new URL(request.url, 'http://127.0.0.1');
-    requests.push({ path: url.pathname, version: url.searchParams.get('v'), release, failure, networkDown });
+    requests.push({ path: url.pathname, version: url.searchParams.get('v'), release, failure });
     inFlight++; lastRequestAt = Date.now();
     response.once('close', () => { inFlight--; lastRequestAt = Date.now(); });
     if (requests.length > 100) requests.shift();
-    if (networkDown) {
-      if (url.pathname === '/service-worker.js') {
-        // WebKit retries TCP drops for background register/update jobs. A failed
-        // HTTP update ends that job, allowing the next online update to start.
-        offlineWorkerFailures++;
-        response.writeHead(503, { 'Content-Type': 'text/javascript', 'Cache-Control': 'no-store' });
-        response.end('// worker update unavailable offline');
-      } else if (url.pathname === '/api/test') {
-        // WebKit may keep retrying a connection closed before HTTP headers.
-        // Deliver headers first, then end an incomplete body: consuming JSON
-        // must fail, while a worker-cached valid response would still succeed.
-        offlineApiFailures++;
-        response.writeHead(200, { 'Content-Type': 'application/json', 'Content-Length': '1000', 'Connection': 'close' });
-        response.end('{"interrupted":');
-      } else request.socket.destroy();
-      return;
-    }
     if (candidateGate && url.pathname === '/release-marker.js') { candidateStarted(); await candidateGate; }
     if (process.env.PWA_DEBUG) console.log('PWA fixture request', url.pathname, url.search);
     response.setHeader('Cache-Control', 'no-store');
@@ -157,13 +141,13 @@ async function run() {
     response.setHeader('Content-Type', mime[path.extname(local)] || 'application/octet-stream');
     response.end(fs.readFileSync(local));
   });
-  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
-  const origin = 'http://127.0.0.1:' + server.address().port;
+  const transport = await startOrigin(server), origin = transport.url;
   debug('PWA local fixture:', origin);
   try {
     for (const engine of [chromium, webkit]) {
+      await transport.setOffline(false); // the previous engine ends offline
       release = 'fixture-a'; failure = null; failedAssets = 0; networkDown = false; legacy = true;
-      moduleOriginRequests = 0; offlineApiFailures = 0; offlineWorkerFailures = 0;
+      moduleOriginRequests = 0; offlineApiFailures = 0;
       failedKinds.clear(); requests.length = 0; phase(engine.name() + ': launch');
       let browser, context, page, webkitQueueStalls = 0;
       const errors = [];
@@ -174,6 +158,7 @@ async function run() {
         page = await context.newPage();
         page.setDefaultTimeout(15000);
         page.setDefaultNavigationTimeout(15000);
+        page.on('requestfailed', request => { if (networkDown && request.url() === origin + '/api/test') offlineApiFailures++; });
         page.on('pageerror', error => errors.push(error.message));
         page.on('console', message => { if (process.env.PWA_DEBUG && message.type() === 'error') console.error('PWA fixture console:', message.text()); });
       };
@@ -181,18 +166,22 @@ async function run() {
         await withDeadline(async () => {
           await openBrowser();
           const setOffline = async offline => {
-            // WebKit's network-emulation switch also prevents cached SW navigations.
-            // A dropped fixture transport tests actual network failure without disabling SW itself.
             if (offline) await waitForFixtureQuiet();
             networkDown = offline;
+            await transport.setOffline(offline);
             if (engine === chromium) await context.setOffline(offline);
+          };
+          const noCandidate = async () => {
+            const registration = await navigator.serviceWorker.ready;
+            return !registration.installing && !registration.waiting;
           };
           const recoverFromWebKitQueueStall = async () => {
             // Fresh browser with the installed safe release, back in the offline state the
             // interrupted check expected (sentinel cache included).
             await closeBrowser(context, browser);
             await openBrowser();
-            legacy = false; release = 'fixture-a-safe'; failure = null; networkDown = false;
+            legacy = false; release = 'fixture-a-safe'; failure = null;
+            await setOffline(false);
             await page.goto(origin, { waitUntil: 'networkidle' });
             await waitForAsync(page, async () => (await navigator.serviceWorker.getRegistration())?.active?.state === 'activated', null, { timeout: 15000 });
             await page.waitForFunction(() => navigator.serviceWorker.controller !== null);
@@ -204,7 +193,6 @@ async function run() {
           };
           const assertOfflineUpdate = async () => {
             phase(`PWA ${engine.name()}: offline worker update rejects`);
-            const dispatchedBefore = offlineWorkerFailures;
             const evaluation = page.evaluate(async () => {
               // WebKit can briefly resolve getRegistration() to undefined right after an offline
               // reload of a controlled page; ready waits for the active registration instead.
@@ -216,19 +204,19 @@ async function run() {
             try {
               failed = await withDeadline(() => evaluation, 10000, engine.name() + ' offline worker update');
             } catch (error) {
-              // In roughly 1 of 70 CI updates WebKit's registration job queue stalls permanently
-              // without ever requesting the worker script, so no application code runs. Only that
-              // exact signature is recovered, once per engine; a dispatched-but-unsettled update
-              // (an application bug) still fails.
-              const neverDispatched = offlineWorkerFailures === dispatchedBefore;
-              if (engine !== webkit || error.name !== 'BrowserDeadlineError' || !neverDispatched || webkitQueueStalls > 0) throw error;
+              // In roughly 1 of 70 CI updates WebKit's registration job queue stalled permanently
+              // without requesting the worker script. An origin that refuses connections delivers no
+              // script, so no application code runs in this job; the only application bug that could
+              // hold it is an earlier candidate that never settles, and that still fails. The stall
+              // is recovered once per engine.
+              if (engine !== webkit || error.name !== 'BrowserDeadlineError' || webkitQueueStalls > 0) throw error;
+              if (!await withDeadline(() => page.evaluate(noCandidate), 5000, 'candidate check after a stalled update')) throw error;
               webkitQueueStalls++;
-              console.warn(`PWA ${stage}: WebKit never dispatched the update job; retrying once in a fresh browser`);
+              console.warn(`PWA ${stage}: WebKit never settled the offline update job; retrying once in a fresh browser`);
               await recoverFromWebKitQueueStall();
               return assertOfflineUpdate();
             }
             assert.equal(failed, true, 'offline update must settle as a failure, not hold the scope job queue');
-            if (engine === webkit) assert.ok(offlineWorkerFailures > 0, 'WebKit update reached the HTTP failure fixture');
           };
           const settleBackgroundUpdates = async () => {
             // A navigation schedules a background update check. While a broken deployment is
@@ -237,10 +225,6 @@ async function run() {
             // fixture back to the installed release (byte-identical worker, so no new install can
             // start) and wait until no candidate is installing and fixture traffic has drained.
             release = 'fixture-a-safe'; failure = null;
-            const noCandidate = async () => {
-              const registration = await navigator.serviceWorker.ready;
-              return !registration.installing && !registration.waiting;
-            };
             // Require two consecutive idle checks around a quiet window, so a candidate whose
             // worker script was fetched just before the rollback is also observed and settled.
             for (let settled = 0; settled < 2;) {
@@ -291,7 +275,7 @@ async function run() {
             10000, engine.name() + ' offline API network probe',
           );
           assert.equal(apiFailed, true, 'offline API must fail instead of using cache');
-          if (engine === webkit) assert.ok(offlineApiFailures > 0, 'API request reached the disconnected transport rather than a worker cache');
+          assert.ok(offlineApiFailures > 0, 'the API request went to the network rather than to a worker cache');
           await assertOfflineUpdate();
           await setOffline(false);
 
@@ -357,7 +341,7 @@ async function run() {
         throw error;
       } finally { await closeBrowser(context, browser); }
     }
-  } finally { server.closeAllConnections(); await new Promise(resolve => server.close(resolve)); }
+  } finally { await transport.setOffline(true); }
 }
 
 run().catch(error => { console.error(error); process.exitCode = 1; });

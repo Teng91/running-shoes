@@ -2,6 +2,9 @@
 
 ## [Unreleased]
 
+### Changed
+- **PWA 測試也以拒絕連線模擬斷網**（SPEC-173）：與離線工作區測試共用 `unit_tests/offline_origin.cjs`，移除為 WebKit 準備的假回應；只影響測試，App 不變。
+
 ## [5.7.16] - 2026-12-26
 
 ### Added
