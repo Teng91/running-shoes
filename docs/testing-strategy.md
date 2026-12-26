@@ -318,6 +318,14 @@ SPEC-032：合成資料驗證歷史筆數上限（v4.7.3 起 10,000／10,001）�
 
 [規格與具名案例](specs/161-frontend-state-resets.md) 以 `vm` 執行各功能實際的 `registerFeatureReset` 敘述：登出後個人最佳、比賽卡片、課表、熱力圖、年度回顧與各圖說明清空，進行中的載入作廢；帳號設定的 email、驗證碼與六個狀態文字清空，「移除 email」隱藏；匯出對話框關閉、錯誤清除。跨午夜後先點擊或打開表單，下一次 focus 仍作廢依今天計算的資源並重畫一次。
 
+## SPEC-178 合併後稽核回歸修正、備份防呆、查詢效能與無障礙強化
+
+[規格與具名案例](specs/178-post-audit-regressions-and-hardening.md) 以 pytest 驗證併發刪帳號後 Strava 匯入回 401、未補零日期正規化、備份拒收低於 0.01 目標與空白 `strava_id`，以及三條只讀索引冪等建立且 schema 維持 16；Node 回歸測試覆蓋 `pagehide` 草稿儲存、封鎖／滿載 `localStorage` 時 `pageshow` 不誤登出、`saveRaceGoal`／`loadSpendingData` 競態、登出清理、跨日重載跑鞋預估、無 Chart.js 時年份選單與年度回顧、帳號設定連點鎖，以及 Strava 匯入後重開解鎖。
+
+## SPEC-177 檢查工具盲點修補
+
+[規格與具名案例](specs/177-check-tool-blind-spots.md) 以 `unit_tests/test_architecture_boundaries.py` 與 `unit_tests/test_docs_harness.py` 驗證 `scripts/task.py` 的 `mypy` 涵蓋 `scripts/`、架構檢查攔截載入期間對後方 script 命名空間的呼叫與超過 80 行的 class 方法／箭頭函式，以及文件清單要求同名模組連同資料夾名稱出現在架構文件中。
+
 ## SPEC-176 部署判斷和正式站目前的 commit 比對
 
 [規格與具名案例](specs/176-deploy-since-live-commit.md) 以替身 `gh` 執行 `verify.yml` 的分類腳本，過濾器由真正的 `jq` 對假的 API 回應執行；替身和 `gh` 一樣，失敗前仍會印出已取得的內容或錯誤 JSON。涵蓋前一次執行沒有紀錄、排隊時被取消、測試失敗、部署失敗、回滾（含回滾後重跑檢查）與第二次才成功，以及查不到正式站的 commit、API 失敗、清單只取到一部分、重跑舊的執行。其中 9 個案例在修正前失敗。

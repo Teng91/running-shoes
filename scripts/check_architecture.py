@@ -405,11 +405,43 @@ def _closes_on_declaration_line(line: str, paren_offset: int) -> bool:
     return False
 
 
+_CLASS_START = re.compile(r"^(?:export\s+)?class\s+([A-Za-z_$][\w$]*)")
+_METHOD_START = re.compile(r"^  (?:(?:static|async|get|set)\s+)*\*?\s*(#?[A-Za-z_$][\w$]*)\s*\(.*\{$")
+_ARROW_START = re.compile(
+    r"^(?:export\s+)?(?:const|let|var)\s+([A-Za-z_$][\w$]*)\s*=\s*(?:async\s*)?(?:\(.*\)|[A-Za-z_$][\w$]*)\s*=>\s*\{$")
+
+
+def _method_and_arrow_lengths(lines: list[str]) -> dict[str, int]:
+    """{name: lines} for each multi-line class method (``Class.method``) and top-level arrow function."""
+    lengths = {}
+    owner, name, closing, start = "", "", "", 0
+    for number, line in enumerate(lines):
+        if closing:
+            if line.startswith(closing):
+                lengths[name] = number - start + 1
+                closing = ""
+            continue
+        if line.startswith("}"):
+            owner = ""
+        opened = _CLASS_START.match(line)
+        if opened:
+            owner = opened.group(1)
+        method = _METHOD_START.match(line) if owner else None
+        arrow = _ARROW_START.match(line)
+        if method:
+            name, closing, start = f"{owner}.{method.group(1)}", "  }", number
+        elif arrow:
+            name, closing, start = arrow.group(1), "}", number
+    return lengths
+
+
 def frontend_function_lengths(frontend: Path, files: list[str]) -> dict[str, int]:
-    """{"file:function": lines} for each top-level function, declaration to its closing brace."""
+    """{"file:function": lines} for each top-level function, class method and top-level arrow
+    function, declaration to its closing brace."""
     lengths = {}
     for filename in files:
         lines = (frontend / filename).read_text(encoding="utf-8").splitlines()
+        lengths.update({f"{filename}:{name}": size for name, size in _method_and_arrow_lengths(lines).items()})
         start, name = None, ""
         for number, line in enumerate(lines):
             match = _FUNCTION_START.match(line)
@@ -440,12 +472,13 @@ def function_length_violations(lengths: dict[str, int], recorded: dict[str, int]
     return problems
 
 
-_TOP_LEVEL_CALL = re.compile(r"^(?:void\s+)?([A-Za-z_$][\w$]*)\(", re.M)
+_TOP_LEVEL_CALL = re.compile(r"^(?:void\s+)?(([A-Za-z_$][\w$]*)(?:\.[\w$]+)*)\(", re.M)
 
 
 def load_order_violations(frontend: Path, scripts: list[str]) -> list[str]:
     """SPEC-106: a statement that runs while a script loads may only call functions of scripts
-    loaded before it (or itself); a later script's function does not exist yet."""
+    loaded before it (or itself), bare or through a namespace (SPEC-177); a later script's
+    function or namespace does not exist yet."""
     code = {filename: _script_code(frontend / filename) for filename in scripts}
     owners: dict[str, int] = {}
     for index, filename in enumerate(scripts):
@@ -454,7 +487,7 @@ def load_order_violations(frontend: Path, scripts: list[str]) -> list[str]:
     problems = []
     for index, filename in enumerate(scripts):
         for match in _TOP_LEVEL_CALL.finditer(code[filename]):
-            owner = owners.get(match.group(1))
+            owner = owners.get(match.group(2))
             if owner is not None and owner > index:
                 problems.append(f"{filename} calls {match.group(1)}() while loading, but {scripts[owner]} loads later")
     return problems

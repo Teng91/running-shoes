@@ -132,7 +132,7 @@ def verification_commands() -> tuple[Command, ...]:
     return (
         Command("Generated frontend assets", (python, "scripts/build_frontend.py", "--check")),
         Command("Ruff", (python, "-m", "ruff", "check", "backend", "scripts", "unit_tests")),
-        Command("mypy", (python, "-m", "mypy", "backend")),
+        Command("mypy", (python, "-m", "mypy", "backend", "scripts")),
         Command(
             "Architecture constraints",
             (python, "scripts/check_architecture.py"),
