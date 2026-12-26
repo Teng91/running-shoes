@@ -349,7 +349,7 @@ def test_backup_contract_rejects_sub_cent_goal_and_blank_strava_id():
     base = {
         "format": "running-shoes-account-backup",
         "version": 7,
-        "source_id": "src-spec176-test-001",
+        "source_id": "src-spec178-test-001",
         "username": "runner",
         "exported_at": "2026-03-01T00:00:00Z",
         "shoes": [{"id": 1, "brand": "Nike", "model": "Pegasus", "date": "2026-01-01", "mileage": 5.0}],
@@ -395,7 +395,7 @@ def test_strava_import_normalizes_unpadded_dates_for_latest_run_date(workspace):
         assert imports[0]["latest_run_date"] == "2026-01-03"
 
 
-def test_startup_migrations_create_spec176_lookup_indexes(workspace):
+def test_startup_migrations_create_spec178_lookup_indexes(workspace):
     from sqlalchemy import inspect
 
     insp = inspect(workspace.engine)

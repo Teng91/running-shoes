@@ -1,4 +1,4 @@
-# SPEC-176：合併後稽核回歸修正、備份防呆、查詢效能與無障礙強化
+# SPEC-178：合併後稽核回歸修正、備份防呆、查詢效能與無障礙強化
 
 - 狀態：Implemented
 - Owner：Running Shoes maintainers
@@ -52,7 +52,7 @@
 
 ## Acceptance criteria
 
-- [x] AC-1：Given 帳號已併發刪除或上傳未補零的 Strava 日期區間，When 呼叫 `POST /api/strava/import`，Then 併發刪帳號回 401 而非 500，且儲存的起訖日期正規化為 `YYYY-MM-DD`。
+- [x] AC-1：Given 帳號已併發刪除或上傳未補零的 Strava 日期區間，When 呼叫 `POST /api/runs/import/strava`，Then 併發刪帳號回 401 而非 500，且儲存的起訖日期正規化為 `YYYY-MM-DD`。
 - [x] AC-2：Given 備份含低於 `0.01` 的目標公里數或空白字串 `strava_id`，When 解析備份契約，Then 兩者均被驗證拒絕；啟動 migration 時三條新只讀索引均冪等建立且 schema 維持 16。
 - [x] AC-3：Given `pagehide` 觸發（`event.target === document`）或瀏覽器封鎖／滿載 `localStorage` 時觸發 `pageshow`，When 前端處理事件，Then `pagehide` 正常儲存草稿且 `pageshow` 不會誤登出。
 - [x] AC-4：Given `saveRaceGoal` 在登出後才收到回應、或 `loadSpendingData` 在切離跑鞋分頁後才抵達，When 處理回應，Then 舊回應不覆寫 `raceGoal`，且離頁抵達的支出資料會標記 `shoes` 分頁過期。
@@ -63,7 +63,7 @@
 | Acceptance criterion | Named test / command |
 | --- | --- |
 | AC-1 | `unit_tests/test_audit_regressions.py::test_strava_import_after_concurrent_account_deletion_returns_401`、`unit_tests/test_audit_regressions.py::test_strava_import_normalizes_unpadded_dates_for_latest_run_date` |
-| AC-2 | `unit_tests/test_audit_regressions.py::test_backup_contract_rejects_sub_cent_goal_and_blank_strava_id`、`unit_tests/test_audit_regressions.py::test_startup_migrations_create_spec176_lookup_indexes` |
-| AC-3 | `unit_tests/frontend/state-resets.test.cjs::SPEC-176 pagehide persists drafts even when PageTransitionEvent target is document`、`unit_tests/frontend/state-resets.test.cjs::SPEC-176 pageshow does not sign out when localStorage is blocked or write-protected` |
-| AC-4 | `unit_tests/frontend/state-resets.test.cjs::SPEC-176 saveRaceGoal ignores late response after sign-out and loadSpendingData marks shoes stale off-tab` |
-| AC-5 | `unit_tests/frontend/state-resets.test.cjs::SPEC-176 sign-out resets clear dashboard, history pager, goal overview and agent models`、`unit_tests/frontend/state-resets.test.cjs::SPEC-176 calendar rollover reloads shoe forecasts when shoes were loaded and monthly charts work without Chart`、`unit_tests/frontend/state-resets.test.cjs::SPEC-176 account action locks suppress concurrent duplicate saves and release on finish`、`unit_tests/frontend/state-resets.test.cjs::SPEC-176 Strava inputs unlock when reopening after successful import or mid-import close` |
+| AC-2 | `unit_tests/test_audit_regressions.py::test_backup_contract_rejects_sub_cent_goal_and_blank_strava_id`、`unit_tests/test_audit_regressions.py::test_startup_migrations_create_spec178_lookup_indexes` |
+| AC-3 | `unit_tests/frontend/state-resets.test.cjs::SPEC-178 pagehide persists drafts even when PageTransitionEvent target is document`、`unit_tests/frontend/state-resets.test.cjs::SPEC-178 pageshow does not sign out when localStorage is blocked or write-protected` |
+| AC-4 | `unit_tests/frontend/state-resets.test.cjs::SPEC-178 saveRaceGoal ignores late response after sign-out and loadSpendingData marks shoes stale off-tab` |
+| AC-5 | `unit_tests/frontend/state-resets.test.cjs::SPEC-178 sign-out resets clear dashboard, history pager, goal overview and agent models`、`unit_tests/frontend/state-resets.test.cjs::SPEC-178 calendar rollover reloads shoe forecasts when shoes were loaded and monthly charts work without Chart`、`unit_tests/frontend/state-resets.test.cjs::SPEC-178 account action locks suppress concurrent duplicate saves and release on finish`、`unit_tests/frontend/state-resets.test.cjs::SPEC-178 Strava inputs unlock when reopening after successful import or mid-import close` |

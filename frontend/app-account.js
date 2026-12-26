@@ -6,7 +6,7 @@ let mailEnabled = false;
 // sign-up reads only the invite group's data-required.
 let registrationMode = null;
 let registrationModeRequestId = 0;
-// SPEC-176: per-action in-flight locks prevent duplicate requests from rapid clicks.
+// SPEC-178: per-action in-flight locks prevent duplicate requests from rapid clicks.
 const accountActionLocks = new Set();
 
 async function loadRegistrationMode() {

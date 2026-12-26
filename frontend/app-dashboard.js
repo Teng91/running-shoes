@@ -149,7 +149,7 @@ function renderRetiredTable() {
   document.getElementById('retired-table').innerHTML = coreData.retiredShoes.map((s, i) => shoeTableRow(s, i, 'retired-table')).join('');
 }
 
-// SPEC-176: signing out clears rendered shoe cards, alerts, categories and tables.
+// SPEC-178: signing out clears rendered shoe cards, alerts, categories and tables.
 registerFeatureReset('dashboard', () => {
   runTotalsRequestId++;
   for (const id of ['summary-cards', 'shoe-alerts', 'category-summary', 'shoe-table', 'retired-table']) {

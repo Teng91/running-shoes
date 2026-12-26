@@ -198,7 +198,7 @@ def _migrate_schema_sixteen(engine: Engine) -> None:
 
 
 def _ensure_lookup_indexes(engine: Engine) -> None:
-    """Indexes that only speed up reads (SPEC-089, SPEC-176).
+    """Indexes that only speed up reads (SPEC-089, SPEC-178).
 
     Older code works unchanged with them, so they need no schema version or rollback
     script; `models` declares the same names for databases created from scratch.

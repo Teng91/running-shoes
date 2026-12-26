@@ -94,7 +94,7 @@ function reconcileStoredAuth() {
   }
 }
 
-// SPEC-176: register synchronously (before app-dates.js and app.js) so bfcache restores
+// SPEC-178: register synchronously (before app-dates.js and app.js) so bfcache restores
 // invalidate a stale session before calendar/panel refreshes fire requests.
 if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
   window.addEventListener('pageshow', event => {

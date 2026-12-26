@@ -63,7 +63,7 @@ async function initializeLocalWorkspace() {
   }
   document.addEventListener('input', persistWorkspaceDrafts);
   document.addEventListener('change', persistWorkspaceDrafts);
-  // SPEC-176: pass no event so pagehide always flushes drafts instead of filtering event.target (document).
+  // SPEC-178: pass no event so pagehide always flushes drafts instead of filtering event.target (document).
   window.addEventListener('pagehide', () => persistWorkspaceDrafts());
   window.addEventListener('online', () => { void syncWorkspace(); });
   window.addEventListener('offline', () => { void renderWorkspaceQueue(); });

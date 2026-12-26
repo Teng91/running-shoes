@@ -466,7 +466,7 @@ test('SPEC-175 race plan load failure marks monthly panel stale without Referenc
   assert.deepEqual(stale, ['monthly']);
 });
 
-test('SPEC-176 pagehide persists drafts even when PageTransitionEvent target is document', () => {
+test('SPEC-178 pagehide persists drafts even when PageTransitionEvent target is document', () => {
   const workspaceSource = readText('frontend/app-workspace.js');
   assert.match(workspaceSource, /window\.addEventListener\('pagehide',\s*\(\)\s*=>\s*persistWorkspaceDrafts\(\)\)/,
     'pagehide invokes persistWorkspaceDrafts without forwarding PageTransitionEvent');
@@ -479,12 +479,12 @@ test('SPEC-176 pagehide persists drafts even when PageTransitionEvent target is 
   // Invoking with no event (as the pagehide wrapper does) persists drafts even outside tracked inputs.
   harness.context.persistWorkspaceDrafts();
   assert.equal(saves, 1);
-  // Invoking with a document-targeted event directly would have been filtered out before SPEC-176.
+  // Invoking with a document-targeted event directly would have been filtered out before SPEC-178.
   harness.context.persistWorkspaceDrafts({ target: harness.context.document });
   assert.equal(saves, 1);
 });
 
-test('SPEC-176 pageshow does not sign out when localStorage is blocked or write-protected', () => {
+test('SPEC-178 pageshow does not sign out when localStorage is blocked or write-protected', () => {
   // 1. Read-blocked storage (SecurityError on getItem).
   const listeners = new Map();
   let signedOut = 0;
@@ -531,7 +531,7 @@ test('SPEC-176 pageshow does not sign out when localStorage is blocked or write-
   assert.equal(quotaSignedOut, 0, 'memory-only session is not signed out on pageshow');
 });
 
-test('SPEC-176 saveRaceGoal ignores late response after sign-out and loadSpendingData marks shoes stale off-tab', async () => {
+test('SPEC-178 saveRaceGoal ignores late response after sign-out and loadSpendingData marks shoes stale off-tab', async () => {
   // 1. saveRaceGoal late response after session change must not write raceGoal.
   const elements = nodes();
   elements['race-date'].value = '2026-10-01';
@@ -580,7 +580,7 @@ test('SPEC-176 saveRaceGoal ignores late response after sign-out and loadSpendin
   assert.deepEqual(stale, ['shoes'], 'off-tab spending arrival marks shoes panel stale');
 });
 
-test('SPEC-176 sign-out resets clear dashboard, history pager, goal overview and agent models', () => {
+test('SPEC-178 sign-out resets clear dashboard, history pager, goal overview and agent models', () => {
   const workspaceHistory = { request: 0, cursor: 'cursor-1' };
   const { elements, context } = runResets(['dashboard', 'goal-progress', 'workspace-history', 'agent-models'], {
     goalFormVersion: 1,
@@ -605,7 +605,7 @@ test('SPEC-176 sign-out resets clear dashboard, history pager, goal overview and
   assert.equal(context.agentModelsRefreshActiveOp, 0);
 });
 
-test('SPEC-176 calendar rollover reloads shoe forecasts when shoes were loaded and monthly charts work without Chart', async () => {
+test('SPEC-178 calendar rollover reloads shoe forecasts when shoes were loaded and monthly charts work without Chart', async () => {
   // 1. Calendar rollover triggers shoe reload when shoes are already in resourceStore.
   const dateElements = Object.fromEntries(['run-date', 'run-month', 'edit-run-date', 'strava-start-date', 'strava-end-date']
     .map(id => [id, { id, value: '', max: '' }]));
@@ -647,7 +647,7 @@ test('SPEC-176 calendar rollover reloads shoe forecasts when shoes were loaded a
   assert.deepEqual(readResources, [['year-review', '2026']], 'year review runs even when Chart.js failed to load');
 });
 
-test('SPEC-176 account action locks suppress concurrent duplicate saves and release on finish', async () => {
+test('SPEC-178 account action locks suppress concurrent duplicate saves and release on finish', async () => {
   const elements = nodes();
   elements['timezone-select'].value = 'Asia/Tokyo';
   let calls = 0;
@@ -684,7 +684,7 @@ test('SPEC-176 account action locks suppress concurrent duplicate saves and rele
   await third;
 });
 
-test('SPEC-176 Strava inputs unlock when reopening after successful import or mid-import close', async () => {
+test('SPEC-178 Strava inputs unlock when reopening after successful import or mid-import close', async () => {
   const { createStravaController } = await import('../../frontend/runtime/strava-controller.mjs');
   const elements = new Proxy({}, { get: (target, id) => target[id] ||= {
     id, value: '', textContent: '', innerHTML: '', hidden: false, disabled: false, checked: false,
