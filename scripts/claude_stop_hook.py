@@ -140,6 +140,11 @@ def _run_process(
     timeout: float,
     env: dict[str, str] | None = None,
 ) -> tuple[int, str, str]:
+    isolation: dict[str, object] = (
+        {"start_new_session": True}
+        if os.name != "nt"
+        else {"creationflags": getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0)}
+    )
     process = subprocess.Popen(
         command,
         cwd=ROOT,
@@ -149,6 +154,7 @@ def _run_process(
         text=True,
         encoding="utf-8",
         errors="replace",
+        **isolation,  # type: ignore[call-overload]
     )
     try:
         stdout, stderr = process.communicate(timeout=timeout)

@@ -5,6 +5,7 @@ const inlineTableRows = new Map();
 registerBusyCheck(() => inlineEditors.size > 0);
 
 function beginInlineEdit(table, cancel, draft = null) {
+  inlineEditors.get(table)?.cancel();
   const editor = { table, cancel, draft };
   inlineEditors.set(table, editor);
   return editor;

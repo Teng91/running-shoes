@@ -1,5 +1,6 @@
 """Apply a validated account import plan inside its caller-owned transaction."""
 
+from datetime import UTC, datetime
 from typing import Any
 
 from sqlalchemy.orm import Session
@@ -15,6 +16,15 @@ from backend.services.identifiers import allocate_id, first_race_goal_version
 from backend.services.mileage import RunDelta, apply_run_mileage_deltas
 from backend.services.race_results import keep_finished_goal
 from backend.settings import Settings
+
+
+def _naive_utc(value: datetime) -> datetime:
+    """SQLite DateTime columns store naive UTC; convert aware instants before writing."""
+    return value.astimezone(UTC).replace(tzinfo=None) if value.tzinfo is not None else value
+
+
+def _utc_epoch(value: datetime) -> float:
+    return (value.replace(tzinfo=UTC) if value.tzinfo is None else value.astimezone(UTC)).timestamp()
 
 
 def _update_fields(row: Any, values: dict) -> None:
@@ -138,7 +148,7 @@ def _import_months(db: Session, uid: int, backup: AccountBackup, plan: ImportPla
                                                   month=month_item.month, km=0, adjustment_km=0)
                 db.add(month_row)
                 db.flush()
-            month_row.km += float(month_item.adjustment_km or 0)
+            month_row.km = round(month_row.km + float(month_item.adjustment_km or 0), 2)
             month_row.adjustment_km = float(month_item.adjustment_km or 0)
         assert month_row is not None
         _remember(db, plan, "month", key, month_row.id)
@@ -192,6 +202,9 @@ def _import_reports(db: Session, uid: int, backup: AccountBackup, plan: ImportPl
         report_row = db.query(models.MonthlyReport).filter_by(user_id=uid, year=report_item.year, month=report_item.month).first()
         if report_row is None:
             data = report_item.model_dump(exclude_none=True)
+            for field_name in ("created_at", "updated_at"):
+                if isinstance(data.get(field_name), datetime):
+                    data[field_name] = _naive_utc(data[field_name])
             db.add(models.MonthlyReport(user_id=uid, **data))
         elif update_existing:
             _update_fields(report_row, plan.changes.reports.get((report_item.year, report_item.month), {}))
@@ -202,7 +215,7 @@ def _import_reports(db: Session, uid: int, backup: AccountBackup, plan: ImportPl
 def _import_strava_history(db: Session, uid: int, backup: AccountBackup, config: Settings, plan: ImportPlan) -> None:
     """Newest Strava import records first, up to the account's remaining history quota."""
     import_slots = max(0, config.max_strava_import_history_per_user - db.query(models.StravaImport).filter_by(user_id=uid).count())
-    for import_item in sorted(backup.strava_imports, key=lambda row: row.imported_at.timestamp(), reverse=True):
+    for import_item in sorted(backup.strava_imports, key=lambda row: _utc_epoch(row.imported_at), reverse=True):
         key = payload_hash(import_item.model_dump(mode="json"))
         if plan.existing("import", key) is not None:
             continue
@@ -210,7 +223,9 @@ def _import_strava_history(db: Session, uid: int, backup: AccountBackup, config:
             _remember(db, plan, "import", key, 0)  # Explicitly skipped metadata, not a business-row reference.
             continue
         import_slots -= 1
-        import_row = models.StravaImport(user_id=uid, **import_item.model_dump())
+        data = import_item.model_dump()
+        data["imported_at"] = _naive_utc(import_item.imported_at)
+        import_row = models.StravaImport(user_id=uid, **data)
         db.add(import_row)
         db.flush()
         _remember(db, plan, "import", key, import_row.id)

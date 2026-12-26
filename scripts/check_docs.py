@@ -5,13 +5,14 @@ import re
 import subprocess
 import sys
 from pathlib import Path
+from typing import NoReturn
 
 ROOT = Path(__file__).resolve().parents[1]
 README = (ROOT / "README.md").read_text(encoding="utf-8")
 sys.path.insert(0, str(ROOT))
 
 
-def fail(message: str) -> None:
+def fail(message: str) -> NoReturn:
     print(f"README consistency error: {message}", file=sys.stderr)
     raise SystemExit(1)
 
@@ -184,6 +185,8 @@ def require_harness_paths() -> None:
         "verify-all",
         "release-check",
         "version-check",
+        "diagnostics-generate",
+        "diagnostics-verify",
     )
     for task in required_tasks:
         command = f"python3 scripts/task.py {task}"

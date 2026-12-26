@@ -480,6 +480,7 @@ test('SPEC-029 workspace download reports results and ignores a replaced session
     window: { URL: { createObjectURL: () => 'blob:synthetic', revokeObjectURL() { revoked.push('now'); } } },
     setTimeout: (callback, delay) => { delayed.push(delay); },
     API_BASE: '/api', authHeaders: () => ({}), localDateISO: () => '2026-10-24',
+    withRequestDeadline: job => job(),
     captureAuthSession: () => session, isCurrentAuthSession: value => value === session,
     registerFeatureReset: (_, reset) => { resets = reset; },
     authenticatedFetch: async () => ({ ok: true, headers: { get: () => null } }), readAuthenticatedBody: async () => ({}),
@@ -510,6 +511,7 @@ test('SPEC-132 a shoe export that arrives after sign-out is never downloaded', a
     window: { URL: { createObjectURL: () => 'blob:synthetic', revokeObjectURL() { revoked.push('now'); } } },
     setTimeout: (callback, delay) => { delayed.push(delay); },
     API_BASE: '/api', authHeaders: () => ({}), localDateISO: () => '2026-11-26', console, URLSearchParams,
+    withRequestDeadline: job => job(),
     captureAuthSession: () => session, isCurrentAuthSession: value => value === session, registerFeatureReset() {},
     authenticatedFetch: () => gate.promise, readAuthenticatedBody: async () => ({}), closeExportModal() {} });
   vm.runInContext(fs.readFileSync('frontend/app-exports.js', 'utf8'), context);
@@ -684,6 +686,7 @@ test('SPEC-032 downloads explicitly omit history and show capacity errors', asyn
     window: { URL: { createObjectURL: () => 'blob:synthetic', revokeObjectURL() { revoked.push('now'); } } },
     setTimeout: (callback, delay) => { delayed.push(delay); },
     API_BASE: '/api', authHeaders: () => ({}), localDateISO: () => '2026-10-24',
+    withRequestDeadline: job => job(),
     captureAuthSession: () => ({}), isCurrentAuthSession: () => true, registerFeatureReset() {},
     authenticatedFetch: async path => { url = path; return { ok, status: 400, headers: { get: () => 'attachment; filename="synthetic_without_history.json"' } }; },
     readAuthenticatedBody: async () => ({}), readAuthenticatedError: async () => ({ detail: '異動歷史超過 50,000 筆，請取消包含異動歷史後再下載。' }),

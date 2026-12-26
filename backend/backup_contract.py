@@ -8,6 +8,7 @@ from typing import Annotated, Any, Literal
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_validator
 
 from backend import models, schemas
+from backend.clock import latest_today
 from backend.run_metrics import DEFAULT_ACTIVITY_TYPE, counts_toward_training, is_plausible_duration
 from backend.services.errors import Invalid
 from backend.services.fingerprints import payload_hash
@@ -80,6 +81,8 @@ class BackupRaceResult(BackupRaceGoal):
 
     @model_validator(mode="after")
     def validate_finish(self) -> "BackupRaceResult":
+        if self.race_date > latest_today().isoformat():
+            raise ValueError("race_date must not be in the future")
         if self.finish_seconds is not None and not is_plausible_duration(self.finish_seconds, self.distance_km):
             raise ValueError("finish_seconds must give a pace between 1:00 and 60:00 per km")
         return self

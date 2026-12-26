@@ -9,8 +9,10 @@ CREATE TEMP TABLE schema_thirteen_rollback_guard (version TEXT NOT NULL CHECK (v
 INSERT INTO schema_thirteen_rollback_guard VALUES ((SELECT value FROM schema_metadata WHERE key = 'schema_version'));
 INSERT INTO monthly_mileages (id, user_id, version, year, month, km, adjustment_km)
 SELECT
-    (SELECT coalesce(max(id), 0) FROM monthly_mileages)
-        + row_number() OVER (ORDER BY hikes.user_id, hikes.year, hikes.month),
+    max(
+        coalesce((SELECT max(id) FROM monthly_mileages), 0),
+        coalesce((SELECT next_id - 1 FROM entity_sequences WHERE name = 'monthly_mileages'), 0)
+    ) + row_number() OVER (ORDER BY hikes.user_id, hikes.year, hikes.month),
     hikes.user_id, 0, hikes.year, hikes.month, 0, 0
 FROM (
     SELECT DISTINCT user_id,

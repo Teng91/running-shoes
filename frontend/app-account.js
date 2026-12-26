@@ -5,18 +5,23 @@ let mailEnabled = false;
 // SPEC-075: 'invite', 'open' or 'closed'; null until the server answers. SPEC-134: owned here;
 // sign-up reads only the invite group's data-required.
 let registrationMode = null;
+let registrationModeRequestId = 0;
 
 async function loadRegistrationMode() {
+  const requestId = ++registrationModeRequestId;
   const group = document.getElementById('reg-invite-group');
   const note = document.getElementById('reg-mode-note');
   const submit = document.querySelector('#register-form button[type="submit"]');
   try {
-    const response = await fetch(appApi.API_BASE + '/auth/registration');
+    const response = await appApi.authRequest(appApi.API_BASE + '/auth/registration', { method: 'GET' });
+    if (requestId !== registrationModeRequestId) return;
     if (!response.ok) throw new Error('registration mode unavailable');
     const options = await response.json();
+    if (requestId !== registrationModeRequestId) return;
     registrationMode = options.mode;
     mailEnabled = options.mail_enabled === true;
   } catch {
+    if (requestId !== registrationModeRequestId) return;
     // Unknown (offline): keep the invite field so a code can still be entered.
     registrationMode = null;
     mailEnabled = false;
@@ -194,12 +199,15 @@ function formatInviteExpiry(value) {
   return Number.isNaN(instant.getTime()) ? String(value).slice(0, 10) : appCalendar.localDateISO(instant);
 }
 
+let invitesRequestId = 0;
+
 async function loadInvites() {
   const target = document.getElementById('invite-list');
   const session = captureAuthSession();
+  const requestId = ++invitesRequestId;
   try {
     const invites = await appApi.apiGet('/admin/invites');
-    if (!isCurrentAuthSession(session)) return;
+    if (!isCurrentAuthSession(session) || requestId !== invitesRequestId) return;
     const inactiveCount = invites.filter(invite => !invite.active).length;
     const cleanup = inactiveCount
       ? `<div class="invite-list-actions"><button class="btn btn-sm btn-delete" data-click="delete-inactive-invites">清除失效邀請碼（${inactiveCount}）</button></div>`
@@ -214,7 +222,7 @@ async function loadInvites() {
         <td class="invite-actions">${invite.active ? `<button class="btn btn-sm btn-edit" data-click="revoke-invite" data-invite-id="${Number(invite.id)}">停用</button>` : ''}<button class="btn btn-sm btn-delete" data-click="delete-invite" data-invite-id="${Number(invite.id)}" data-invite-active="${invite.active ? 'true' : 'false'}">刪除</button></td>
       </tr>`).join('')}</tbody></table></div>` : '<p class="workspace-help">還沒有邀請碼。</p>';
   } catch (error) {
-    if (!isCurrentAuthSession(session)) return;
+    if (!isCurrentAuthSession(session) || requestId !== invitesRequestId) return;
     target.textContent = '邀請碼載入失敗：' + translateError(error.message);
   }
 }
@@ -302,19 +310,27 @@ async function adminResetPassword() {
   }
 }
 
+let deleteAccountOp = 0;
+let deleteAccountActiveOp = 0;
+
 async function deleteAccount() {
+  if (deleteAccountActiveOp) return;
   const input = document.getElementById('delete-account-password');
   const status = document.getElementById('delete-account-status');
   if (!input.value) { status.textContent = '請輸入密碼。'; return; }
   const session = captureAuthSession();
   if (!confirm(`確定要永久刪除帳號「${session.name}」和所有資料嗎？這個動作無法復原。`)) return;
+  const op = ++deleteAccountOp;
+  deleteAccountActiveOp = op;
   status.textContent = '刪除中…';
   try {
     await appApi.apiPost('/auth/delete-account', { password: input.value });
   } catch (error) {
-    if (!isCurrentAuthSession(session)) return;
+    if (error.name === 'AbortError' || !isCurrentAuthSession(session) || deleteAccountActiveOp !== op) return;
     status.textContent = '刪除失敗：' + translateError(error.message);
     return;
+  } finally {
+    if (deleteAccountActiveOp === op) deleteAccountActiveOp = 0;
   }
   if (!isCurrentAuthSession(session)) return;
   input.value = '';
@@ -329,24 +345,26 @@ async function deleteAccount() {
 }
 
 // SPEC-088: end every session of the account without changing the password.
-let logoutEverywhereRunning = false;
+let logoutEverywhereOp = 0;
+let logoutEverywhereActiveOp = 0;
 
 async function logoutEverywhere() {
   // SPEC-092: a second click while the first request runs would fail with the revoked token.
-  if (logoutEverywhereRunning) return;
+  if (logoutEverywhereActiveOp) return;
   const status = document.getElementById('logout-all-status');
   if (!confirm('確定要登出所有裝置嗎？這一台也會被登出。')) return;
   const session = captureAuthSession();
-  logoutEverywhereRunning = true;
+  const op = ++logoutEverywhereOp;
+  logoutEverywhereActiveOp = op;
   status.textContent = '登出中…';
   try {
     await appApi.apiPost('/auth/logout-all', {});
   } catch (error) {
-    if (!isCurrentAuthSession(session)) return;
+    if (error.name === 'AbortError' || !isCurrentAuthSession(session) || logoutEverywhereActiveOp !== op) return;
     status.textContent = '登出失敗：' + translateError(error.message);
     return;
   } finally {
-    logoutEverywhereRunning = false;
+    if (logoutEverywhereActiveOp === op) logoutEverywhereActiveOp = 0;
   }
   if (!isCurrentAuthSession(session)) return;
   status.textContent = '';
@@ -356,9 +374,9 @@ async function logoutEverywhere() {
 
 // ===== SPEC-079: email binding and forgot password =====
 
-async function publicPost(path, body) {
-  const response = await fetch(appApi.API_BASE + path, {
-    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
+async function publicPost(path, body, { signal } = {}) {
+  const response = await appApi.authRequest(appApi.API_BASE + path, {
+    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body), signal,
   });
   let data = {};
   try { data = await response.json(); } catch {}
@@ -368,9 +386,17 @@ async function publicPost(path, body) {
   return data;
 }
 
+let resetPasswordController = null;
+function cancelResetPassword() {
+  const previous = resetPasswordController;
+  resetPasswordController = null;
+  previous?.abort();
+}
+
 // The login page makes no request at startup (PWA/offline); the mail check runs when the form opens.
 async function showResetForm() {
   cancelAuthOperation();
+  cancelResetPassword();
   for (const id of ['login-form', 'register-form']) document.getElementById(id).hidden = true;
   document.getElementById('reset-form').hidden = false;
   document.getElementById('reset-error').style.display = 'none';
@@ -379,7 +405,9 @@ async function showResetForm() {
   const login = document.getElementById('login-username').value.trim();
   if (login && !document.getElementById('reset-identifier').value) document.getElementById('reset-identifier').value = login;
   await loadRegistrationMode();
-  if (!mailEnabled) sent.textContent = '目前沒有開啟 email 找回密碼，請找管理員產生臨時密碼。';
+  if (!document.getElementById('reset-form').hidden && !mailEnabled) {
+    sent.textContent = '目前沒有開啟 email 找回密碼，請找管理員產生臨時密碼。';
+  }
 }
 
 function showResetError(message) {
@@ -396,15 +424,18 @@ async function sendResetCode() {
   sent.textContent = '寄送中…';
   try {
     await publicPost('/auth/password-reset/request', { identifier });
+    if (document.getElementById('reset-form').hidden) return;
     // The server answers the same way for unknown accounts, so this text must too.
     sent.textContent = '如果這個帳號有綁定 email，驗證碼已經寄出，10 分鐘內有效。沒收到請檢查垃圾郵件匣。';
   } catch (error) {
+    if (error.name === 'AbortError' || document.getElementById('reset-form').hidden) return;
     sent.textContent = '';
     showResetError(error.message);
   }
 }
 
 async function handleResetPassword() {
+  if (resetPasswordController) return;
   const identifier = document.getElementById('reset-identifier').value.trim();
   const code = document.getElementById('reset-code').value.trim();
   const password = document.getElementById('reset-new-password').value;
@@ -413,12 +444,18 @@ async function handleResetPassword() {
   if (!identifier || !code) { showResetError('請輸入帳號或 email 與驗證碼'); return; }
   if (password.length < 8) { showResetError('密碼至少 8 個字元'); return; }
   if (password !== password2) { showResetError('兩次密碼不一致'); return; }
+  const controller = new AbortController();
+  resetPasswordController = controller;
   try {
-    await publicPost('/auth/password-reset/confirm', { identifier, code, new_password: password });
+    await publicPost('/auth/password-reset/confirm', { identifier, code, new_password: password }, { signal: controller.signal });
   } catch (error) {
+    if (error.name === 'AbortError' || resetPasswordController !== controller || document.getElementById('reset-form').hidden) return;
     showResetError(error.message);
     return;
+  } finally {
+    if (resetPasswordController === controller) resetPasswordController = null;
   }
+  if (document.getElementById('reset-form').hidden || captureAuthSession().token) return;
   for (const id of ['reset-code', 'reset-new-password', 'reset-new-password2']) document.getElementById(id).value = '';
   showLoginNotice('密碼已重設，請用新密碼登入');
 }
@@ -428,6 +465,14 @@ let emailRequestId = 0;
 // account; the next account's settings start empty and ask the server for its own email.
 registerFeatureReset('account-settings', () => {
   emailRequestId++;
+  invitesRequestId++;
+  deleteAccountOp++;
+  deleteAccountActiveOp = 0;
+  logoutEverywhereOp++;
+  logoutEverywhereActiveOp = 0;
+  changePasswordOp++;
+  changePasswordActiveOp = 0;
+  cancelResetPassword();
   for (const id of ['email-address', 'email-code']) document.getElementById(id).value = '';
   for (const id of ['email-status', 'email-current', 'password-status', 'logout-all-status', 'delete-account-status', 'timezone-status']) {
     document.getElementById(id).textContent = '';
@@ -514,7 +559,11 @@ async function removeEmail() {
 }
 
 // SPEC-080: changing a known password lives in the signed-in app, not on the login page.
+let changePasswordOp = 0;
+let changePasswordActiveOp = 0;
+
 async function changePassword() {
+  if (changePasswordActiveOp) return;
   const status = document.getElementById('password-status');
   const ids = ['account-old-password', 'account-new-password', 'account-new-password2'];
   const [oldPassword, password, password2] = ids.map(id => document.getElementById(id).value);
@@ -523,12 +572,16 @@ async function changePassword() {
   if (password !== password2) { status.textContent = '兩次新密碼不一致。'; return; }
   // Public request: a mistyped current password (401) must not look like an expired session.
   const session = captureAuthSession();
+  const op = ++changePasswordOp;
+  changePasswordActiveOp = op;
   try {
     await publicPost('/auth/change-password', { username: session.name, old_password: oldPassword, new_password: password });
   } catch (error) {
-    if (!isCurrentAuthSession(session)) return;
+    if (error.name === 'AbortError' || !isCurrentAuthSession(session) || changePasswordActiveOp !== op) return;
     status.textContent = '更改失敗：' + (error.message === 'Incorrect username or old password' ? '目前密碼不正確' : error.message);
     return;
+  } finally {
+    if (changePasswordActiveOp === op) changePasswordActiveOp = 0;
   }
   if (!isCurrentAuthSession(session)) return;
   for (const id of ids) document.getElementById(id).value = '';

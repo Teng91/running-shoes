@@ -453,12 +453,9 @@ class RaceGoalUpdate(BaseModel):
     @classmethod
     def validate_race_date(cls, value: str) -> str:
         try:
-            parsed = calendar_date.fromisoformat(value)
+            return _validate_iso_date(value)
         except ValueError as exc:
             raise ValueError("race_date must be YYYY-MM-DD") from exc
-        if not 1900 <= parsed.year <= 2100 or parsed.isoformat() != value:
-            raise ValueError("race_date must be YYYY-MM-DD")
-        return value
 
     @field_validator("distance_km", "reference_distance_km")
     @classmethod
@@ -595,26 +592,15 @@ class RunUpdate(BaseModel):
 
     @field_validator("date")
     @classmethod
-    def validate_date(cls, value: str | None) -> str:
-        if value is None:
-            raise ValueError("date must not be null")
+    def validate_date(cls, value: str) -> str:
         return validate_completed_run_date(value)
 
     @field_validator("km")
     @classmethod
-    def validate_km(cls, value: float | None) -> float:
-        if value is None:
-            raise ValueError("km must not be null")
+    def validate_km(cls, value: float) -> float:
         value = _round_two_decimals(value)
         if value < 0.01:
             raise ValueError("km must be at least 0.01")
-        return value
-
-    @field_validator("shoe_id")
-    @classmethod
-    def validate_shoe_id(cls, value: int | None) -> int:
-        if value is None:
-            raise ValueError("shoe_id must not be null")
         return value
 
     @model_validator(mode="before")

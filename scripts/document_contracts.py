@@ -290,6 +290,7 @@ def document_errors(root: Path) -> list[str]:
             "AGENTS.md",
             "CLAUDE.md",
             "CHANGELOG.md",
+            "SECURITY.md",
             ".github/pull_request_template.md",
         )
     ]

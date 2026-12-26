@@ -221,9 +221,11 @@ def _activity_row(
             raise ValueError("invalid activity")
     except (TypeError, ValueError):
         return None
-    duration = parse_duration_seconds(row.get(fields["moving_time"] or ""), km, activity_type)
+    moving_raw = row.get(fields["moving_time"]) if fields["moving_time"] else None
+    elapsed_raw = row.get(fields["elapsed_time"]) if fields["elapsed_time"] else None
+    duration = parse_duration_seconds(moving_raw, km, activity_type)
     if duration is None:
-        duration = parse_duration_seconds(row.get(fields["elapsed_time"] or ""), km, activity_type)
+        duration = parse_duration_seconds(elapsed_raw, km, activity_type)
     return {
         "strava_id": activity_id[:100],
         "duration_seconds": duration,
@@ -233,7 +235,7 @@ def _activity_row(
         # dated in its own zone, so only there does a re-import correct them (SPEC-147).
         "utc_date": utc_date if zone.key == DEFAULT_TIMEZONE else date_value,
         "km": km,
-        "gear": (row.get(fields["gear"] or "") or "").strip(),
+        "gear": (row.get(fields["gear"]) or "").strip() if fields["gear"] else "",
         "activity_type": activity_type,
     }
 

@@ -227,6 +227,8 @@ def _normalize_mapping(db: Session, user_id: int, mapping: dict[str, Any]) -> di
     }
     normalized: dict[str, int | None] = {}
     for gear, shoe_id in mapping.items():
+        if isinstance(shoe_id, bool):
+            raise InvalidShoeMappingError("format")
         if shoe_id in (None, "", 0, "0"):
             normalized[str(gear)] = None
             continue

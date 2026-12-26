@@ -14,7 +14,7 @@ from sqlalchemy import (
     UniqueConstraint,
     text,
 )
-from sqlalchemy.orm import Mapped, mapped_column, relationship
+from sqlalchemy.orm import Mapped, mapped_column
 
 from backend.clock import DEFAULT_TIMEZONE, MAX_TIMEZONE_LENGTH
 from backend.database import Base
@@ -39,12 +39,6 @@ class User(Base):
     timezone: Mapped[str] = mapped_column(
         String(MAX_TIMEZONE_LENGTH), default=DEFAULT_TIMEZONE, server_default=DEFAULT_TIMEZONE, nullable=False
     )
-
-    shoes: Mapped[list["Shoe"]] = relationship(back_populates="owner")
-    monthly_mileages: Mapped[list["MonthlyMileage"]] = relationship(back_populates="owner")
-    running_goal: Mapped["RunningGoal | None"] = relationship(back_populates="owner")
-    runs: Mapped[list["Run"]] = relationship(back_populates="owner")
-    strava_imports: Mapped[list["StravaImport"]] = relationship(back_populates="owner")
 
 
 class RateLimitBucket(Base):
@@ -87,8 +81,6 @@ class Shoe(Base):
     is_deleted: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
     categories: Mapped[list[str]] = mapped_column(JSON, default=lambda: ["Daily"], nullable=False)
 
-    owner: Mapped["User"] = relationship(back_populates="shoes")
-
 
 class MonthlyMileage(Base):
     __tablename__ = "monthly_mileages"
@@ -103,8 +95,6 @@ class MonthlyMileage(Base):
     # Historical/manual contribution.  ``km`` remains the materialized total
     # for backwards compatibility: adjustment_km + the matching run log sum.
     adjustment_km: Mapped[float] = mapped_column(Float, default=0, nullable=False)
-
-    owner: Mapped["User"] = relationship(back_populates="monthly_mileages")
 
 
 class MonthlyReport(Base):
@@ -152,8 +142,6 @@ class RunningGoal(Base):
     start_year: Mapped[int] = mapped_column(Integer, default=2026, nullable=False)
     monthly_km: Mapped[float] = mapped_column(Float, default=125, nullable=False)
     yearly_km: Mapped[float] = mapped_column(Float, default=1500, nullable=False)
-
-    owner: Mapped["User"] = relationship(back_populates="running_goal")
 
 
 class EmailCode(Base):
@@ -271,9 +259,6 @@ class Run(Base):
         String, nullable=False, default="road", server_default="road"
     )
 
-    owner: Mapped["User"] = relationship(back_populates="runs")
-    shoe: Mapped["Shoe"] = relationship()
-
 
 class StravaImport(Base):
     __tablename__ = "strava_imports"
@@ -291,8 +276,6 @@ class StravaImport(Base):
     duplicate_count: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
     unmapped_count: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
     invalid_count: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
-
-    owner: Mapped["User"] = relationship(back_populates="strava_imports")
 
 
 class MutationReceipt(Base):

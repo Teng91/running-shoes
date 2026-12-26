@@ -47,7 +47,14 @@ def build_import_plan(db: Session, uid: int, backup: AccountBackup, mode: Restor
     mappings = {(row.entity, row.source_key): row.target_id for row in db.query(models.RestoreMapping).filter_by(user_id=uid, source_id=source).all()}
     if source == db.query(models.User.backup_id).filter_by(id=uid).scalar():
         _map_own_archive(db, uid, mappings, shoes, runs, imports)
-    targets = _run_targets(backup, mappings, runs, mode)
+    tombstone_strava = {
+        strava_id: run_id
+        for strava_id, run_id in db.query(models.RunTombstone.strava_id, models.RunTombstone.run_id)
+        .filter(models.RunTombstone.user_id == uid, models.RunTombstone.strava_id.isnot(None))
+        .all()
+        if strava_id is not None
+    }
+    targets = _run_targets(backup, mappings, runs, mode, tombstone_strava)
     plan = ImportPlan(uid, source, mappings, shoes, runs,
                       {(row.year, row.month): row for row in db.query(models.MonthlyMileage).filter_by(user_id=uid).all()},
                       {(row.year, row.month): row for row in db.query(models.MonthlyReport).filter_by(user_id=uid).all()},
@@ -72,9 +79,16 @@ def _map_own_archive(db: Session, uid: int, mappings: dict, shoes: dict, runs: d
         mappings.setdefault(("import", payload_hash(import_item.model_dump(mode="json"))), row.id)
 
 
-def _run_targets(backup: AccountBackup, mappings: dict, runs: dict, mode: RestoreMode) -> dict[int, int | None]:
+def _run_targets(
+    backup: AccountBackup,
+    mappings: dict,
+    runs: dict,
+    mode: RestoreMode,
+    tombstone_strava: dict[str, int] | None = None,
+) -> dict[int, int | None]:
     """The stored run each source run (or one of its aliases, or its Strava activity) maps to."""
     strava = {row.strava_id: row.id for row in runs.values() if row.strava_id}
+    deleted_strava = tombstone_strava or {}
     targets = {}
     claimed: set[int] = set()
     for item in backup.runs:
@@ -85,6 +99,8 @@ def _run_targets(backup: AccountBackup, mappings: dict, runs: dict, mode: Restor
         target = next(iter(candidates), None)
         if target is None and item.strava_id:
             target = strava.get(item.strava_id)
+            if target is None:
+                target = deleted_strava.get(item.strava_id)
         if mode == "update" and target is not None and target in runs:
             _claim_update_target(item, target, strava, claimed)
         targets[item.id] = target

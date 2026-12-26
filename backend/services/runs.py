@@ -72,7 +72,7 @@ def update_run(db: Session, user_id: int, run_id: int, payload: schemas.RunUpdat
             raise NotFound("Run not found")
         update_data = payload.model_dump(exclude_unset=True)
         expected_version = update_data.pop("expected_version", getattr(run, "version", 0))
-        if "shoe_id" in update_data:
+        if "shoe_id" in update_data and update_data["shoe_id"] != run.shoe_id:
             _user_shoe_or_404(db, user_id, update_data["shoe_id"])
         if "date" in update_data:
             reject_future_run_date(db, user_id, update_data["date"])

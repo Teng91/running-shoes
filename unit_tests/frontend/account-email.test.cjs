@@ -8,12 +8,18 @@ function nodes() {
 function emailContext(elements, globals = {}) {
   const context = runContext({
     document: { getElementById: id => elements[id], querySelector: () => ({ disabled: false }) },
-    API_BASE: '/api', translateError: value => value, confirm: () => true, ...globals,
+    API_BASE: '/api', translateError: value => value, confirm: () => true, AbortController,
+    authRequest: (url, options) => context.fetch(url, options),
+    ...globals,
   });
-  const names = ['publicPost', 'showResetForm', 'showResetError', 'sendResetCode', 'handleResetPassword', 'renderEmailSection',
+  const names = ['publicPost', 'cancelResetPassword', 'showResetForm', 'showResetError', 'sendResetCode', 'handleResetPassword', 'renderEmailSection',
     'showBoundEmail', 'sendEmailCode', 'confirmEmailCode', 'removeEmail', 'loadRegistrationMode'];
-  vm.runInContext(['let registrationMode = null;', 'let mailEnabled = false;', 'let emailRequestId = 0;',
-    ...names.map(extract)].join('\n'), context);
+  vm.runInContext([
+    'let registrationMode = null;', 'let registrationModeRequestId = 0;', 'let mailEnabled = false;',
+    'let emailRequestId = 0;', 'let resetPasswordController = null;',
+    'let changePasswordOp = 0;', 'let changePasswordActiveOp = 0;',
+    ...names.map(extract),
+  ].join('\n'), context);
   return context;
 }
 
@@ -36,7 +42,7 @@ test('SPEC-079 password reset sends the code request, answers neutrally and need
   const calls = [];
   const context = emailContext(elements, {
     fetch: async (url, options) => {
-      if (!options) return { ok: true, json: async () => ({ mode: 'invite', mail_enabled: true }) };
+      if (!options?.body) return { ok: true, json: async () => ({ mode: 'invite', mail_enabled: true }) };
       const body = JSON.parse(options.body);
       calls.push([url, body]);
       return url.endsWith('/confirm') && body.code === '000000'

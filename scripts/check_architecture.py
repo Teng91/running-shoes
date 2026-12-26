@@ -271,7 +271,7 @@ def _code_lines(path: Path) -> list[tuple[int, str, str]]:
 def core_data_violations(frontend: Path, scripts: list[str]) -> list[str]:
     """Writes to core data, or reads of the removed globals, outside their owners (SPEC-095)."""
     names = "|".join(CORE_DATA_FIELDS)
-    writes = (
+    writes: tuple[tuple[re.Pattern[str], set[str]], ...] = (
         # Replacing the view itself.
         (re.compile(r"(?<![\w.$])coreData\s*=(?![=>])"), {CORE_DATA_WRITER, CORE_DATA_DECLARATIONS}),
         # Writing a field or an element: coreData.shoes = x, coreData.runningGoal.version = 2
@@ -566,7 +566,11 @@ def _check_frontend_ownership(frontend: Path, manifest: dict[str, Any]) -> None:
             owners[name] = filename
     for filename in manifest["modules"]:
         source = (frontend / filename).read_text(encoding="utf-8")
-        if re.search(r"\b(?:document|window|localStorage|fetch)\b", source):
+        if re.search(
+            r"\b(?:document|window|localStorage|sessionStorage|indexedDB|navigator|location|"
+            r"BroadcastChannel|XMLHttpRequest|WebSocket|fetch)\b",
+            source,
+        ):
             fail(f"native runtime module must remain DOM/transport independent: {filename}")
 
 

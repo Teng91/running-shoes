@@ -42,6 +42,22 @@ def _keep_newest(
     )
 
 
+def _keep_newest_receipts(db: Session, user_id: int, keep: int) -> int:
+    """Keep the newest ``keep`` receipts even when many share the same timestamp."""
+    receipt = models.MutationReceipt
+    keep_ids = (
+        db.query(receipt.operation_id)
+        .filter(receipt.user_id == user_id)
+        .order_by(receipt.recorded_at.desc(), receipt.operation_id.desc())
+        .limit(keep)
+    )
+    return int(
+        db.query(receipt)
+        .filter(receipt.user_id == user_id, receipt.operation_id.notin_(keep_ids))
+        .delete(synchronize_session=False)
+    )
+
+
 def prune_account_history(
     db: Session,
     user_id: int,
@@ -59,5 +75,5 @@ def prune_account_history(
     event = models.AuditEvent
     _keep_newest(db, event, event.id, user_id, audit_events, event.imported.is_(False))
     _keep_newest(db, event, event.id, user_id, imported_audit_events, event.imported.is_(True))
-    _keep_newest(db, models.MutationReceipt, models.MutationReceipt.recorded_at, user_id, receipts)
+    _keep_newest_receipts(db, user_id, receipts)
     _keep_newest(db, models.RunTombstone, models.RunTombstone.run_id, user_id, tombstones)

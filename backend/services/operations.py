@@ -18,7 +18,10 @@ from backend.shoe_metrics import shoe_metrics
 
 
 def execute_operation(db: Session, user_id: int, command: schemas.MutationCommand, config: Settings) -> dict:
-    fingerprint = payload_hash(command.model_dump(exclude={"operation_id"}))
+    try:
+        fingerprint = payload_hash(command.model_dump(exclude={"operation_id"}))
+    except ValueError as exc:
+        raise Invalid("操作內容包含不合法的數值") from exc
     with write_transaction(db, user_id, reason=command.kind, operation_id=command.operation_id):
         receipt = db.query(models.MutationReceipt).filter_by(
             user_id=user_id, operation_id=command.operation_id
@@ -69,6 +72,8 @@ def _reject_unknown_fields(payload: dict, schema: type[BaseModel]) -> None:
 def _dispatch(db: Session, user_id: int, command: schemas.MutationCommand, config: Settings) -> dict:
     kind, payload, entity_id = command.kind, command.payload, command.entity_id
     if kind == "history.restore":
+        if payload:
+            raise Invalid("操作包含不支援的欄位")
         return history.restore_deleted(db, user_id, int(entity_id or 0), config)
     entity, action = kind.split(".")
     if entity == "goal":
@@ -87,11 +92,10 @@ def _dispatch(db: Session, user_id: int, command: schemas.MutationCommand, confi
         row = handlers.update(db, user_id, entity_id, handlers.update_schema.model_validate(
             {**payload, "expected_version": command.expected_version}
         ))
-    elif action == "delete":
-        _reject_unknown_fields(payload, handlers.update_schema)
-        return handlers.delete(db, user_id, int(entity_id or 0), command.expected_version)
     else:
-        raise Invalid("未知操作")
+        if payload:
+            raise Invalid("操作包含不支援的欄位")
+        return handlers.delete(db, user_id, int(entity_id or 0), command.expected_version)
     db.flush()
     db.refresh(row)
     response = handlers.output.model_validate(row).model_dump(mode="json")

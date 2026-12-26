@@ -159,7 +159,7 @@ def run_browser_command(arguments: list[str], *, timeout_seconds: float, label: 
     if timeout_seconds <= 0:
         raise ValueError('browser timeout must be positive')
     options: dict[str, object] = {'start_new_session': True} if os.name != 'nt' else {
-        'creationflags': subprocess.CREATE_NEW_PROCESS_GROUP,
+        'creationflags': getattr(subprocess, 'CREATE_NEW_PROCESS_GROUP', 0),
     }
     process: subprocess.Popen | None = None
     with _termination_handlers():

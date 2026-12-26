@@ -117,6 +117,21 @@ module.exports = async function checkFrontendSafety(browser, baseUrl) {
         if (String(url).includes('/analytics/pace')) return json({ as_of: '2026-01-31', timed_run_count: 0, runs: [], rolling: [] });
         if (String(url).includes('/analytics/personal-bests')) return json({ as_of: '2026-01-31', distances: [] });
         if (String(url).includes('/race-results')) return json({ current: null, races: [] });
+        if (String(url).includes('/running-goal/year?')) {
+          return json({
+            year: 2026, active: true, start_year: 2026, monthly_km: 125, yearly_km: 1500,
+            ytd_km: 0, year_achievement_percent: 0, year_remaining_km: 1500, year_state: 'current',
+            year_expected_km_to_date: 125, year_pace_delta_km: -125, required_weekly_km: 30,
+            months_closed: 0, months_met: 0, focus_month: 1, month_km: 0, month_achievement_percent: 0,
+            months: [],
+          });
+        }
+        if (String(url).includes('/spending/summary')) {
+          return json({
+            total_paid: 0, total_original: 0, savings: 0, average_discount_percent: null,
+            average_monthly_paid: 0, month_span: 0, start_month: null, highest_month: null, monthly: [],
+          });
+        }
         return json({});
       };
       applyCoreResource('shoes', [[{ id: 1, brand: 'Test', model: 'Safety', date: '2026-01-01', size: 'US 9',
