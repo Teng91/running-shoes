@@ -11,7 +11,8 @@ name: Verify and deploy
 #   checks in a prior pull_request run of this workflow. When it did, duplicate test steps
 #   are skipped and main deploys directly, after the app shell version check that always runs
 #   (SPEC-173); any direct push, untested merge or stale branch still runs the full harness
-#   before deploying. Non-image changes do not deploy.
+#   before deploying. It deploys when anything the image is built from changed since the last
+#   commit that is live, not only in this push (SPEC-176).
 # - workflow_dispatch: runs the full harness on the chosen ref; on main it then deploys.
 # Deploying is: database snapshot -> fly deploy -> anonymous release check -> tag and
 # GitHub Release only when package.json carries a new version. A commit message containing
@@ -28,7 +29,8 @@ permissions:
 
 # Production runs go one at a time, so a deploy, its release check and its tag never
 # interleave with the next push; a running deploy is never cancelled (GitHub keeps
-# only the newest waiting run). On any other ref a newer push cancels the older run.
+# only the newest waiting run; the next run deploys what a replaced one did not, SPEC-176).
+# On any other ref a newer push cancels the older run.
 concurrency:
   group: ${{ github.event_name != 'pull_request' && github.ref == 'refs/heads/main' && 'production' || format('ci-{0}-{1}', github.event_name, github.ref) }}
   cancel-in-progress: ${{ !(github.event_name != 'pull_request' && github.ref == 'refs/heads/main') }}
@@ -50,6 +52,8 @@ jobs:
       # SPEC-159: classify changed files inside verify (no separate 1-minute job).
       # Any error, empty list or >= 300-file diff fails closed to browser_scope=all and
       # deploy_needed=true so tests and deploys are never silently skipped.
+      # SPEC-176: on main, deploy_needed compares with the last commit that is live: an earlier
+      # run may have been replaced while waiting, failed, been rolled back or skipped by [skip ci].
       - name: Classify changed files
         id: classify
         env:
@@ -63,14 +67,41 @@ jobs:
             echo "Classification: browser_scope=all, deploy_needed=true (manual dispatch)"
             exit 0
           fi
-          if [ "$GITHUB_EVENT_NAME" = pull_request ]; then
-            files=$(gh api --paginate "repos/$GITHUB_REPOSITORY/pulls/$PR_NUMBER/files" \
-              --jq '.[] | .filename, (.previous_filename // empty)' 2>/dev/null || true)
-          else
+          # `gh api` prints the pages it got, or the error body, before it fails: a failed call's
+          # output is always dropped, never read as a list of files.
+          unknown='(too many files)'
+          changed_since() {
+            local list
             # A comparison lists at most 300 files; a longer one never skips checks or deploy.
-            files=$(gh api "repos/$GITHUB_REPOSITORY/compare/$BEFORE...$GITHUB_SHA" \
-              --jq 'if (.files | length) < 300 then .files[] | .filename, (.previous_filename // empty) else "(too many files)" end' 2>/dev/null || true)
-          fi
+            list=$(gh api "repos/$GITHUB_REPOSITORY/compare/$1...$GITHUB_SHA" --jq '
+              if .status == "identical" or .status == "behind" then "(nothing newer)"
+              elif .status == "ahead" and (.files | length) < 300 then .files[] | .filename, (.previous_filename // empty)
+              else "(too many files)" end' 2>/dev/null) || list=$unknown
+            printf '%s\n' "${list:-$unknown}"
+          }
+          # The commit production runs: that of the newest run on main whose deploy job started,
+          # if it also passed release-check and was not rolled back; otherwise nothing. The
+          # production environment's deployments cannot tell: offsite-backup uses it too. Ordered
+          # by the latest attempt, because re-running an old run deploys its old commit again.
+          live_commit() {
+            local runs run_id sha state
+            runs=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/verify.yml/runs?branch=main&status=completed&per_page=50" --jq '
+              [.workflow_runs[] | select(.event == "push" or .event == "workflow_dispatch")]
+              | sort_by(.run_started_at) | reverse | .[] | "\(.id) \(.head_sha)"' 2>/dev/null) || return 0
+            while read -r run_id sha; do
+              if [ -z "$run_id" ] || [ "$run_id" = "$GITHUB_RUN_ID" ]; then continue; fi
+              state=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$run_id/jobs?filter=all&per_page=100" --jq '
+                def started(n): [.jobs[] | select(.name == n and .conclusion != "skipped")] | sort_by(.run_attempt);
+                if (started("deploy") | length) == 0 then "not deployed"
+                elif (started("deploy") | last | .conclusion) == "success"
+                  and (started("release-check") | last | .conclusion) == "success"
+                  and (started("rollback") | length) == 0 then "live"
+                else "unknown" end' 2>/dev/null) || state=unknown
+              if [ "$state" = "not deployed" ]; then continue; fi
+              if [ "$state" = live ]; then echo "$sha"; fi
+              return 0
+            done <<< "$runs"
+          }
           # Dev-only inputs (requirements-dev.*, pyproject.toml tool settings) and the scripts that
           # only verify runs (repository checks, backups, rollback SQL; SPEC-165) never reach a browser.
           verify_only='scripts/(architecture_ratchet\.json|check_architecture\.py|check_docs\.py|check_secrets\.py|check_version\.py|claude_stop_hook\.py|claude_stop_hook_launcher\.cjs|document_contracts\.py|offsite_backup\.py|database_backup\.py|[^/]+\.sql)'
@@ -80,21 +111,46 @@ jobs:
           # allowlist): the image's own files, the version, the API contract release-check reads,
           # release-check itself and this workflow's deploy path.
           deploy_re='^(backend/.+|frontend/.+|Dockerfile|\.dockerignore|fly\.toml|requirements\.txt|package(-lock)?\.json|scripts/(database_backup\.py|[^/]+\.sql|release_check\.py|release_browser\.cjs)|unit_tests/api_contract\.json|\.github/workflows/verify\.yml|\.github/actions/.+)$'
-          # An allowlist must fail closed: no list, or a truncated one, runs and deploys everything.
-          if [ -z "$files" ] || printf '%s\n' "$files" | grep -qx '(too many files)'; then
-            browser_scope=all
-            deploy_needed=true
-          else
-            if ! printf '%s\n' "$files" | grep -Evq "$non_browser_re"; then
+          # Sets browser_scope and deploy_needed for a list of files. An allowlist must fail
+          # closed: no list, or a truncated one, runs and deploys everything.
+          classify() {
+            if [ -z "$1" ] || printf '%s\n' "$1" | grep -qxE '\((too many files|nothing newer)\)'; then
+              browser_scope=all
+              deploy_needed=true
+              return 0
+            fi
+            if ! printf '%s\n' "$1" | grep -Evq "$non_browser_re"; then
               browser_scope=none
-            elif ! printf '%s\n' "$files" | grep -Evq "$backend_only_re"; then
+            elif ! printf '%s\n' "$1" | grep -Evq "$backend_only_re"; then
               browser_scope=e2e_only
             else
               browser_scope=all
             fi
-            if printf '%s\n' "$files" | grep -Eq "$deploy_re"; then
+            if printf '%s\n' "$1" | grep -Eq "$deploy_re"; then
               deploy_needed=true
             else
+              deploy_needed=false
+            fi
+          }
+          if [ "$GITHUB_EVENT_NAME" = pull_request ]; then
+            files=$(gh api --paginate "repos/$GITHUB_REPOSITORY/pulls/$PR_NUMBER/files" \
+              --jq '.[] | .filename, (.previous_filename // empty)' 2>/dev/null) || files=$unknown
+            classify "$files"
+          else
+            files=$(changed_since "$BEFORE")
+            live=$(live_commit)
+            undeployed=$unknown
+            if [ -n "$live" ]; then undeployed=$(changed_since "$live"); fi
+            echo "Live commit: ${live:-unknown}"
+            # Production already has this commit or a newer one (an old run started again).
+            if [ "$undeployed" = "(nothing newer)" ]; then undeployed=$files; fi
+            classify "$undeployed"
+            # What ships is tested as a whole; a push that ships nothing is tested for itself.
+            if [ "$deploy_needed" = true ]; then
+              classify "$files"$'\n'"$undeployed"
+              deploy_needed=true
+            else
+              classify "$files"
               deploy_needed=false
             fi
           fi
