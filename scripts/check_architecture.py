@@ -238,12 +238,16 @@ CORE_DATA_DECLARATIONS = "app-state.js"
 # SPEC-109: the signed-in identity is written only by app-session.js (startAuthSession/endAuthSession).
 SESSION_FIELDS = ("authToken", "currentUser", "authGeneration")
 SESSION_OWNER = "app-session.js"
+# Every JavaScript operator that writes its left side (=, +=, ||=, ??=, >>>=, ...), never ===, => or <=.
+_ASSIGNMENT = r"(?:\*\*|&&|\|\||\?\?|<<|>>>?|[-+*/%&|^])?=(?![=>])"
+_WRITE_AFTER = rf"\s*(?:{_ASSIGNMENT}|\+\+|--)"
+_WRITE_BEFORE = r"(?:\+\+|--)\s*"
 
 
 def session_write_violations(frontend: Path, scripts: list[str]) -> list[str]:
     """Assignments to the session identity outside its owner; a local of the same name is not it."""
     names = "|".join(SESSION_FIELDS)
-    write = re.compile(rf"(?<![\w.$])({names})\s*(?:[-+*/]?=(?![=>])|\+\+|--)")
+    write = re.compile(rf"(?<![\w.$])({names}){_WRITE_AFTER}|{_WRITE_BEFORE}({names})\b")
     offenders = []
     for filename in scripts:
         if filename == SESSION_OWNER:
@@ -252,7 +256,7 @@ def session_write_violations(frontend: Path, scripts: list[str]) -> list[str]:
         source = "\n".join(code for _number, code, _line in lines)
         local = {name for name in SESSION_FIELDS if re.search(rf"\b(?:let|const|var)\s+{name}\b", source)}
         for number, code, line in lines:
-            if any(match.group(1) not in local for match in write.finditer(code)):
+            if any((match.group(1) or match.group(2)) not in local for match in write.finditer(code)):
                 offenders.append(f"{filename}:{number}: {line.strip()}")
     return offenders
 _MUTATING_METHODS = "push|pop|shift|unshift|splice|sort|reverse|fill|copyWithin"
@@ -273,9 +277,11 @@ def core_data_violations(frontend: Path, scripts: list[str]) -> list[str]:
     names = "|".join(CORE_DATA_FIELDS)
     writes: tuple[tuple[re.Pattern[str], set[str]], ...] = (
         # Replacing the view itself.
-        (re.compile(r"(?<![\w.$])coreData\s*=(?![=>])"), {CORE_DATA_WRITER, CORE_DATA_DECLARATIONS}),
-        # Writing a field or an element: coreData.shoes = x, coreData.runningGoal.version = 2
-        (re.compile(r"(?<![\w.$])coreData(?:\.\w+|\[[^\]\n]+\])+\s*(?:[-+*/]?=)(?![=>])"), set()),
+        (re.compile(rf"(?<![\w.$])coreData\s*{_ASSIGNMENT}"), {CORE_DATA_WRITER, CORE_DATA_DECLARATIONS}),
+        # Writing a field or an element: coreData.shoes ||= x, coreData.runningGoal.version++
+        (re.compile(rf"(?<![\w.$])coreData(?:\.\w+|\[[^\]\n]+\])+{_WRITE_AFTER}"), set()),
+        # ++coreData.runningGoal.version, delete coreData.shoes
+        (re.compile(rf"(?:{_WRITE_BEFORE}|(?<![\w.$])delete\s+)coreData\b"), set()),
         # In-place array mutation: coreData.shoes.sort(...)
         (re.compile(rf"(?<![\w.$])coreData\.\w+\.(?:{_MUTATING_METHODS})\("), set()),
         # Re-creating a global of the old name.
@@ -304,10 +310,12 @@ def core_data_violations(frontend: Path, scripts: list[str]) -> list[str]:
 # script pairs use each other; both may shrink, neither may grow.
 RATCHET_BASELINE = ROOT / "scripts" / "architecture_ratchet.json"
 COMPLEXITY_SCAN_DIRS = ("backend", "scripts", "unit_tests")
-# Any comment directive that silences ruff's C901: explicit C901, bare noqa, or file-level noqa.
+# Any comment directive that silences ruff's C901: explicit C901, bare noqa, file-level noqa, or
+# ruff's own disable[...], ignore[...] and file-ignore[...] naming C901.
 COMPLEXITY_EXEMPTION = re.compile(
     r"#\s*(?:(?:ruff|flake8)\s*:\s*)?noqa"
-    r"(?:\s*:\s*(?:[A-Za-z]+\d+[\s,]+)*C901\b|(?!\s*:)(?:\s|$))",
+    r"(?:\s*:\s*(?:[A-Za-z]+\d+[\s,]+)*C901\b|(?!\s*:)(?:\s|$))"
+    r"|#\s*ruff\s*:\s*(?:disable|ignore|file-ignore)\s*\[[^\]]*\bC901\b",
     re.IGNORECASE,
 )
 _TOP_LEVEL_DECLARATION = re.compile(
@@ -520,7 +528,7 @@ def complexity_exemptions(roots: Path | Sequence[Path] | None = None) -> list[st
 
 
 def complexity_exemption_violations(exemptions: list[str], budget: int) -> list[str]:
-    """New C901-silencing noqa comments fail; removing one lowers the recorded budget."""
+    """New C901-silencing comments fail; removing one lowers the recorded budget."""
     if len(exemptions) > budget:
         return [f"{len(exemptions)} Python lines silence C901 (budget {budget}): split the new one "
                 f"instead of silencing C901 ({', '.join(exemptions)})."]

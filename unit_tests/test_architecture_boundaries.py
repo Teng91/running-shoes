@@ -3,6 +3,10 @@
 from scripts import check_architecture
 from scripts.build_frontend import frontend_outputs
 
+_ASSIGNMENT_OPERATORS = (
+    "=", "+=", "-=", "*=", "/=", "%=", "**=", "&&=", "||=", "??=", "&=", "|=", "^=", "<<=", ">>=", ">>>=",
+)
+
 
 def test_transitive_service_dependency_is_detected(tmp_path, monkeypatch):
     monkeypatch.setattr(check_architecture, "ROOT", tmp_path)
@@ -91,6 +95,34 @@ def test_core_data_is_read_through_the_view_and_written_only_by_the_bridge(tmp_p
     (tmp_path / "app-reader.js").write_text("function count() { return shoes.length; }\n", encoding="utf-8")
     assert check_architecture.core_data_violations(tmp_path, ["app-reader.js"]) == [
         "app-reader.js:1: reads a removed global: function count() { return shoes.length; }"]
+
+
+def test_every_write_operator_on_core_data_is_rejected(tmp_path):
+    """TENG-76: logical assignment, ++/-- and delete write core data as much as `=` does."""
+    writes = [
+        *(f"coreData.shoes {operator} value;" for operator in _ASSIGNMENT_OPERATORS),
+        "coreData ||= {};",
+        "coreData.runningGoal.version++;",
+        "coreData.shoes[0].count --;",
+        "++coreData.runningGoal.version;",
+        "if (ready) --coreData.runningGoal.version;",
+        "delete coreData.shoes;",
+        "delete coreData.runningGoal?.version;",
+    ]
+    (tmp_path / "app-writes.js").write_text("\n".join(writes) + "\n", encoding="utf-8")
+    assert check_architecture.core_data_violations(tmp_path, ["app-writes.js"]) == [
+        f"app-writes.js:{number}: {line}" for number, line in enumerate(writes, 1)]
+
+    (tmp_path / "app-reads.js").write_text(
+        "if (coreData.shoes === other || coreData.shoes == null || coreData.shoes !== other) go();\n"
+        "if (coreData.runningGoal.version <= 2 || coreData.runningGoal.version >= 1) go();\n"
+        "const list = coreData.shoes || []; const goal = coreData.runningGoal ?? null;\n"
+        "const both = coreData.shoes && (count = 1);\n"
+        "const sum = total + +coreData.runningGoal.version - -coreData.runningGoal.version;\n"
+        "delete cache[coreData.runningGoal.version]; index++; view.coreData.shoes ||= [];\n"
+        "// coreData.runningGoal.version++ in a comment is fine\n",
+        encoding="utf-8")
+    assert check_architecture.core_data_violations(tmp_path, ["app-reads.js"]) == []
 
 
 def test_frontend_coupling_matches_the_recorded_ratchet():
@@ -202,6 +234,30 @@ def test_complexity_exemptions_cover_scripts_unit_tests_and_broad_noqa(tmp_path,
     assert len(violations) == 1 and "scripts/tool.py:1" in violations[0] and "unit_tests/test_sample.py:2" in violations[0]
 
 
+def test_complexity_exemptions_cover_ruff_suppression_comments(tmp_path):
+    """TENG-76: ruff's disable/ignore/file-ignore comments silence C901 just like noqa."""
+    backend = tmp_path / "backend"
+    backend.mkdir()
+    (backend / "big.py").write_text(
+        "# ruff: file-ignore[C901]\n"
+        "# ruff: disable[E501, C901] generated table\n"
+        "def big():\n    pass\n"
+        "# ruff: enable[E501, C901]\n"
+        "def other():  # ruff:ignore[ C901 ]\n    pass\n"
+        "def third():  # note # ruff: ignore[C901, E501]\n    pass\n",
+        encoding="utf-8")
+    (backend / "ok.py").write_text(
+        "# ruff: file-ignore[E501]\n"
+        "# ruff: disable[BLE001] not about C901\n"
+        "def ok():  # ruff: ignore[E501, BLE001]\n    pass\n"
+        "# ruff: enable[C901]\n"
+        "# the ruff ignore[C901] comment in prose\n"
+        'LITERAL = "# ruff: ignore[C901]"\n',
+        encoding="utf-8")
+    assert check_architecture.complexity_exemptions(backend) == [
+        "backend/big.py:1", "backend/big.py:2", "backend/big.py:6", "backend/big.py:8"]
+
+
 def test_scripts_call_only_earlier_scripts_while_loading(tmp_path):
     """SPEC-106: a top-level call to a function of a later script fails in the browser."""
     import json
@@ -240,6 +296,30 @@ def test_only_the_session_module_writes_the_signed_in_identity(tmp_path):
     (tmp_path / "app-local.js").write_text("function f() { let currentUser = 1; currentUser = 2; }\n", encoding="utf-8")
     assert check_architecture.session_write_violations(tmp_path, ["app-session.js", "app-auth.js", "app-local.js"]) == [
         "app-auth.js:1: function signIn(t) { authToken = t; }", "app-auth.js:2: authGeneration += 1;"]
+
+
+def test_every_write_operator_on_the_session_identity_is_rejected(tmp_path):
+    """TENG-76: `authToken ||= null` names the SPEC-109 rule instead of only moving the coupling count."""
+    writes = [
+        *(f"authToken {operator} value;" for operator in _ASSIGNMENT_OPERATORS),
+        "authGeneration++;",
+        "authGeneration --;",
+        "++authGeneration;",
+        "if (ready) --authGeneration;",
+    ]
+    (tmp_path / "app-writes.js").write_text("\n".join(writes) + "\n", encoding="utf-8")
+    assert check_architecture.session_write_violations(tmp_path, ["app-writes.js"]) == [
+        f"app-writes.js:{number}: {line}" for number, line in enumerate(writes, 1)]
+
+    (tmp_path / "app-reads.js").write_text(
+        "if (authToken === null || authToken == null || authToken !== other) go();\n"
+        "if (authGeneration <= 2 || authGeneration >= 1) go(authToken => authToken);\n"
+        "const token = authToken || null; const name = currentUser ?? '';\n"
+        "session.authToken ||= null; ++session.authGeneration;\n",
+        encoding="utf-8")
+    (tmp_path / "app-local.js").write_text(
+        "function f() { let currentUser; currentUser ??= 1; ++currentUser; }\n", encoding="utf-8")
+    assert check_architecture.session_write_violations(tmp_path, ["app-reads.js", "app-local.js"]) == []
 
 
 def test_frontend_functions_stay_short_or_only_shrink(tmp_path):
