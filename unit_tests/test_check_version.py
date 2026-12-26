@@ -55,6 +55,20 @@ def test_only_a_changed_shell_under_a_released_version_fails(clone, capsys):
     assert git(clone, "tag").strip() == "", "no local tag is created"
 
 
+def test_the_same_tree_passes_before_the_version_is_released_and_fails_after(clone, tmp_path, capsys):
+    """#265: a pull request's earlier result cannot be reused once another change took the version."""
+    write_app(clone, "1.0.1", script="second change")
+    assert check_version.main(clone) == 0
+
+    source = tmp_path / "source"
+    write_app(source, "1.0.1", script="first change")
+    git(source, "commit", "-qam", "another pull request releases the version first")
+    git(source, "tag", "-a", "v1.0.1", "-m", "v1.0.1")
+    capsys.readouterr()
+    assert check_version.main(clone) == 1
+    assert "frontend/app.js" in capsys.readouterr().err
+
+
 def test_a_shallow_checkout_without_tags_is_compared_like_in_ci(clone, tmp_path, capsys):
     git(tmp_path, "clone", "-q", "--no-tags", "--depth=1", (tmp_path / "source").as_uri(), "shallow")
     assert check_version.main(tmp_path / "shallow") == 0

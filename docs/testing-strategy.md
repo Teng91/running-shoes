@@ -321,7 +321,7 @@ SPEC-032：合成資料驗證歷史筆數上限（v4.7.3 起 10,000／10,001）�
 
 ## SPEC-173 版號檢查、功能登記與離線測試
 
-[規格與具名案例](specs/173-version-guard-registry-and-offline-suite.md) 以暫存 Git repo 驗證 `version-check`：殼層改變而版號已發佈時失敗並列出檔案，只改後端或版號未發佈時通過，淺層 checkout 結果相同，連不上 `origin` 時失敗。Node 測試確認連線失敗的中文說明、`appFeatures` 是登記表的唯一出口，以及每個圖表 script 只清自己的圖。離線工作區與 PWA 兩個瀏覽器測試都經 `offline_origin.cjs` 關閉測試用的伺服器來模擬斷網；接受連線後再切斷會讓 WebKit 偶爾留下不送請求的連線，`test_browser_harness.py` 會擋下改回去的寫法。
+[規格與具名案例](specs/173-version-guard-registry-and-offline-suite.md) 以暫存 Git repo 驗證 `version-check`：殼層改變而版號已發佈時失敗並列出檔案，只改後端或版號未發佈時通過，淺層 checkout 結果相同，連不上 `origin` 時失敗，同一份內容在版號發佈後改為失敗；workflow 測試確認這項檢查沒有任何跳過條件。Node 測試確認連線失敗的中文說明、`appFeatures` 是登記表的唯一出口，以及每個圖表 script 只清自己的圖。離線工作區與 PWA 兩個瀏覽器測試都經 `offline_origin.cjs` 關閉測試用的伺服器來模擬斷網；接受連線後再切斷會讓 WebKit 偶爾留下不送請求的連線，`test_browser_harness.py` 會擋下改回去的寫法。
 
 ## SPEC-172 輸入法誤送、比賽表單版本與匯出
 
@@ -349,7 +349,7 @@ SPEC-032：合成資料驗證歷史筆數上限（v4.7.3 起 10,000／10,001）�
 
 ## SPEC-165 CI 部署允許清單
 
-[規格與具名案例](specs/165-ci-scope-allowlist.md) 以替身 `gh` 執行 `verify.yml` 的分類腳本：檢查腳本、備份腳本、回滾 SQL、建置腳本、release-check、其他 workflow、版號、`requirements.txt` 與截斷的檔案清單各得到預期的 `browser_scope` 與 `deploy_needed`；Node 測試執行目標賽事表單、管理員面板與本機工作區的重設。
+[規格與具名案例](specs/165-ci-scope-allowlist.md) 以替身 `gh` 執行 `verify.yml` 的分類腳本：檢查腳本、備份腳本、回滾 SQL、建置腳本、release-check、其他 workflow、版號、`requirements.txt`、`Dockerfile`、`.dockerignore` 與截斷的檔案清單各得到預期的 `browser_scope` 與 `deploy_needed`；Node 測試執行目標賽事表單、管理員面板與本機工作區的重設。
 
 ## SPEC-160 全面稽核的修正與清理
 

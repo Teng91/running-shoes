@@ -29,7 +29,7 @@
 
 ## Proposed design
 
-- **版號檢查**（`scripts/check_version.py`、`version-check`）：讀 `origin` 上 `v<版號>` 的 tag，以 `git diff` 比對 `shell_asset_paths()` 的檔案。版號還沒發佈就通過；內容不同就失敗。讀不到 `origin` 也失敗，不當成通過。淺層 checkout 才用 `--depth=1`，不會把完整的本機 repo 變淺，也不建立 tag。CI 在 `verify` job 的測試前執行；它需要網路，也不該在開發途中一直擋住 Stop hook，所以不放進 `verify` 任務。
+- **版號檢查**（`scripts/check_version.py`、`version-check`）：讀 `origin` 上 `v<版號>` 的 tag，以 `git diff` 比對 `shell_asset_paths()` 的檔案。版號還沒發佈就通過；內容不同就失敗。讀不到 `origin` 也失敗，不當成通過。淺層 checkout 才用 `--depth=1`，不會把完整的本機 repo 變淺，也不建立 tag。CI 在 `verify` job 的測試前執行，而且不受「同一份 tree 已測過」影響：結果還取決於 tag，同一份內容在 PR 執行時可能尚未發佈，合併時卻已發佈（#265）；`main` 的執行一次只跑一個，此時前一版的 tag 已經確定，失敗就不會有快照與部署。它需要網路，也不該在開發途中一直擋住 Stop hook，所以不放進 `verify` 任務。
 - **離線測試**（`unit_tests/offline_origin.cjs`，離線工作區與 PWA 測試共用）：斷網時關閉測試用的伺服器，恢復時在同一個 port 重新監聽，請求立刻得到「拒絕連線」。恢復連線後等 App 自己的同步結果，不再另外觸發一次；選擇還原檔前等欄位可用；月份只觸發一次 `change`。PWA 測試不再需要為 WebKit 準備 503 與截斷內容兩種假回應；更新檢查卡住時仍只恢復一次，而且有候選版本還沒安裝完時不恢復。
 - **連線錯誤**（`frontend/app-api.js`）：`fetchResponse()` 把 `fetch` 的 `TypeError` 換成中文訊息，仍是 `TypeError` 並以 `cause` 保留原因，因此 GET 重試一次與串流的判斷不變；取消與逾時原樣傳出。
 - **功能登記**（`frontend/app-lifecycle.js`）：外殼、更新、對話框與動作分派只經凍結的 `appFeatures` 使用登記表。跨 script 的共用名稱由 77 降到 70。
@@ -49,9 +49,9 @@
 
 ## Acceptance criteria
 
-- [x] AC-1：Given 殼層檔案和已發佈的同版號不同，When 執行 `version-check`，Then 失敗並列出檔案；內容相同、只改後端或版號尚未發佈時通過。
+- [x] AC-1：Given 殼層檔案和已發佈的同版號不同，When 執行 `version-check`，Then 失敗並列出檔案；內容相同、只改後端或版號尚未發佈時通過；同一份內容在版號發佈後改為失敗。
 - [x] AC-2：Given 沒有 tag 的淺層 checkout，When 執行檢查，Then 結果相同；連不上 `origin` 時失敗。
-- [x] AC-3：Given 需要跑測試的 CI，When `verify` job 執行，Then 在完整測試前檢查版號，且不得忽略失敗。
+- [x] AC-3：Given 任何 PR 或 `main` 的執行，When `verify` job 執行，Then 即使同一份 tree 已測過也先檢查版號，不得忽略失敗，部署必須等它成功。
 - [x] AC-4：Given 連不上伺服器，When 登入或送出其他請求，Then 顯示中文說明；GET 仍重試一次，取消原樣傳出。
 - [x] AC-5：Given 功能已登記，When 外殼繪製、載入或通知，Then 只經 `appFeatures`，其他 script 不使用登記表的容器。
 - [x] AC-6：Given 訓練分析分頁重畫，When 清除舊圖，Then 每個 script 只清自己畫的圖，趨勢圖在載入前清空。
@@ -61,7 +61,7 @@
 
 | Acceptance criterion | Named test / command |
 | --- | --- |
-| AC-1 | `unit_tests/test_check_version.py::test_only_a_changed_shell_under_a_released_version_fails` |
+| AC-1 | `unit_tests/test_check_version.py::test_only_a_changed_shell_under_a_released_version_fails`、`unit_tests/test_check_version.py::test_the_same_tree_passes_before_the_version_is_released_and_fails_after` |
 | AC-2 | `unit_tests/test_check_version.py::test_a_shallow_checkout_without_tags_is_compared_like_in_ci`、`unit_tests/test_check_version.py::test_an_unreachable_origin_fails_instead_of_passing` |
 | AC-3 | `unit_tests/test_deploy_workflow.py::test_verify_requires_a_new_version_for_a_changed_app_shell` |
 | AC-4 | `unit_tests/frontend/reliability.test.cjs::SPEC-173 a connection that fails is explained in Chinese on sign-in and on every other request` |

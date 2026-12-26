@@ -505,6 +505,7 @@ flowchart LR
 `scripts/offsite_backup.py` 是 operator-only adapter，以參數陣列使用既有 Fly CLI 認證，不新增 SDK、token 設定或 HTTP endpoint。
 下載失敗不發布；演練只能還原至工具建立的隨機 OS 暫存目錄，沒有 production destination 參數。
 `database_backup.logical_summary` 比較所有資料表的 ordered row digest、schema objects、筆數與 schema version，
+快照一律改為非 WAL 模式，讀取或演練時不會留下 `-wal`／`-shm`；`create` 也會清掉超過一天的暫存檔（#266）。
 manifest 只保存摘要，不包含資料列／密碼 hash。完成的 DB 副本仍含完整帳號資料，必須存於 Git 外 private directory。
 不自動刪除本地備份、不自動還原正式 DB。每天的排程由 `.github/workflows/offsite-backup.yml` 執行（SPEC-078、SPEC-148）：
 在 GitHub runner 上跑同一支工具，再以 age 公鑰加密成保留 30 天的 artifact；手動執行則下載到操作者 Git 以外的私人目錄。
