@@ -84,18 +84,77 @@ def _verify_step_script(step_name: str) -> str:
     return textwrap.dedent(body)
 
 
-def _run_classify(files: list[str], event: str) -> str:
-    script = _verify_step_script("Classify changed files")
-    listing = shlex.quote("".join(f"{name}\n" for name in files))
+RUNS_BASH_AND_JQ = pytest.mark.skipif(
+    os.name != "posix" or shutil.which("bash") is None or shutil.which("jq") is None,
+    reason="runs the workflow's bash steps, with jq standing in for gh --jq")
+LIVE, BEFORE, HEAD = "1" * 40, "a" * 40, "b" * 40
+RUN_LIST = "repos/o/r/actions/workflows/verify.yml/runs?branch=main&status=completed&per_page=50"
+# Answers `gh api PATH --jq FILTER` from files, running the workflow's own filter. Like gh, a failed
+# call still prints what it has: the error body, or the pages before the one that failed.
+FAKE_GH = """
+gh() {
+  local path="" filter=. name
+  while [ $# -gt 0 ]; do
+    case "$1" in
+      api|--paginate) shift ;;
+      --jq) filter=$2; shift 2 ;;
+      *) path=$1; shift ;;
+    esac
+  done
+  name="$RESPONSES/${path//[^A-Za-z0-9]/_}"
+  if [ ! -f "$name" ]; then echo '{"message":"Not Found","status":"404"}'; return 1; fi
+  jq -r "$filter" "$name" || return 1
+  [ ! -f "$name.fails" ]
+}
+"""
+
+
+def _comparison(*files: str, status: str = "ahead") -> dict:
+    return {"status": status, "files": [{"filename": name} for name in files]}
+
+
+def _job(name: str, conclusion: str, attempt: int = 1) -> dict:
+    return {"name": name, "conclusion": conclusion, "run_attempt": attempt}
+
+
+DEPLOYED = [_job("deploy", "success"), _job("release-check", "success"), _job("rollback", "skipped")]
+NOT_DEPLOYED = [_job("deploy", "skipped"), _job("release-check", "skipped"), _job("rollback", "skipped")]
+
+
+def _run_classify(tmp_path: Path, event: str, *, push: dict | None = None, pull: list[str] | None = None,
+                  since_live: dict | None = None, runs: list[tuple[str, list[dict]]] | None = None,
+                  failing: tuple[str, ...] = ()) -> str:
+    """The step's classification. ``runs`` are the earlier runs on main (commit, jobs), newest first;
+    by default BEFORE is live. A response left out answers 404; ``failing`` ones print, then fail."""
+    runs = [(BEFORE, DEPLOYED)] if runs is None else runs
+    responses: dict[str, object] = {RUN_LIST: {"workflow_runs": [
+        {"id": 100 + index, "event": "push", "head_sha": sha, "run_started_at": f"2026-12-26T{20 - index:02}:00:00Z"}
+        for index, (sha, _jobs) in enumerate(runs)]}}
+    for index, (_sha, run_jobs) in enumerate(runs):
+        responses[f"repos/o/r/actions/runs/{100 + index}/jobs?filter=all&per_page=100"] = {"jobs": run_jobs}
+    if push is not None:
+        responses[f"repos/o/r/compare/{BEFORE}...{HEAD}"] = push
+    if since_live is not None:
+        responses[f"repos/o/r/compare/{LIVE}...{HEAD}"] = since_live
+    if pull is not None:
+        responses["repos/o/r/pulls/1/files"] = [{"filename": name} for name in pull]
+    shutil.rmtree(tmp_path / "responses", ignore_errors=True)
+    (tmp_path / "responses").mkdir()
+    for path, payload in responses.items():
+        file = tmp_path / "responses" / re.sub(r"[^A-Za-z0-9]", "_", path)
+        file.write_text(json.dumps(payload), encoding="utf-8")
+        if path in failing:
+            file.with_name(f"{file.name}.fails").touch()
     result = subprocess.run(
-        ["bash", "-c", f"gh() {{ printf '%s' {listing}; }}\n{script}"],
-        env={**os.environ, "GITHUB_OUTPUT": os.devnull, "GITHUB_REPOSITORY": "o/r", "PR_NUMBER": "1",
-             "GITHUB_EVENT_NAME": event, "BEFORE": "a" * 40, "GITHUB_SHA": "b" * 40},
+        ["bash", "-e", "-c", f"{FAKE_GH}\n{_verify_step_script('Classify changed files')}"],
+        env={**os.environ, "RESPONSES": str(tmp_path / "responses"), "GITHUB_OUTPUT": os.devnull,
+             "GITHUB_REPOSITORY": "o/r", "PR_NUMBER": "1", "GITHUB_EVENT_NAME": event, "BEFORE": BEFORE,
+             "GITHUB_SHA": HEAD, "GITHUB_RUN_ID": "999"},
         capture_output=True, text=True, check=True)
-    return result.stdout.strip()
+    return result.stdout.strip().splitlines()[-1].removeprefix("Classification: ")
 
 
-def test_drafts_run_nothing_and_change_classification_scopes_browser_and_deploy():
+def test_drafts_run_nothing_and_change_classification_scopes_browser_and_deploy(tmp_path):
     """SPEC-159: classification lives inside verify (no extra job), scopes browser runs
     (none/e2e_only/all) and skips deploys for non-production changes, failing closed."""
     workflow_jobs = jobs()
@@ -104,12 +163,10 @@ def test_drafts_run_nothing_and_change_classification_scopes_browser_and_deploy(
     assert re.search(
         r"^    permissions:\n      contents: read\n      pull-requests: read\n      actions: read$",
         verify_job, re.M)
-    assert 'gh api "repos/$GITHUB_REPOSITORY/compare/$BEFORE...$GITHUB_SHA"' in verify_job
-    assert "if (.files | length) < 300 then" in verify_job, "a truncated comparison never skips"
     assert needs(browser) == {"verify"}
     assert "needs.verify.outputs.browser_scope != 'none'" in browser
     assert "needs.verify.outputs.tree_verified != 'true'" in browser
-    if os.name != "posix" or shutil.which("bash") is None:
+    if os.name != "posix" or shutil.which("bash") is None or shutil.which("jq") is None:
         return
     cases = (
         (["README.md", "docs/specs/159-x.md", "CHANGELOG.md"], "none", "false"),
@@ -135,13 +192,88 @@ def test_drafts_run_nothing_and_change_classification_scopes_browser_and_deploy(
         ([".dockerignore"], "all", "true"),
         (["docs/moved.js", "frontend/moved.js"], "all", "true"),
         ([], "all", "true"),
-        (["(too many files)"], "all", "true"),
     )
     for files, scope, deploy_needed in cases:
-        for event in ("pull_request", "push"):
-            expected = f"Classification: browser_scope={scope}, deploy_needed={deploy_needed}"
-            assert _run_classify(files, event) == expected, (event, files)
-    assert "browser_scope=all, deploy_needed=true" in _run_classify(["README.md"], "workflow_dispatch")
+        expected = f"browser_scope={scope}, deploy_needed={deploy_needed}"
+        assert _run_classify(tmp_path, "pull_request", pull=files) == expected, files
+        assert _run_classify(tmp_path, "push", push=_comparison(*files)) == expected, files
+    truncated = _comparison(*(f"docs/{number}.md" for number in range(300)))
+    assert _run_classify(tmp_path, "push", push=truncated) == "browser_scope=all, deploy_needed=true"
+    assert _run_classify(tmp_path, "workflow_dispatch").startswith("browser_scope=all, deploy_needed=true")
+
+
+@RUNS_BASH_AND_JQ
+@pytest.mark.parametrize(("earlier", "since_live", "expected"), [
+    # Replaced while waiting, or [skip ci]: there is no run, or one without jobs.
+    pytest.param([], ["backend/agent.py", "README.md"], "e2e_only, true", id="no_run"),
+    pytest.param([(BEFORE, [])], ["frontend/app.js", "README.md"], "all, true", id="cancelled_while_waiting"),
+    pytest.param([(BEFORE, NOT_DEPLOYED)], ["backend/agent.py", "README.md"], "e2e_only, true", id="tests_failed"),
+    pytest.param([(BEFORE, NOT_DEPLOYED)], ["docs/a.md", "README.md"], "none, false", id="only_docs_since"),
+    # A frontend test that ships nothing does not make every later docs-only push run the browsers.
+    pytest.param([(BEFORE, NOT_DEPLOYED)], ["unit_tests/frontend_layout.cjs", "README.md"], "none, false",
+                 id="only_tests_since"),
+])
+def test_docs_only_push_deploys_what_an_earlier_run_left_undeployed(tmp_path, earlier, since_live, expected):
+    """SPEC-176: main compares with the live commit, not only with this push, and tests what it ships."""
+    scope, deploy_needed = expected.split(", ")
+    result = _run_classify(tmp_path, "push", push=_comparison("README.md"), since_live=_comparison(*since_live),
+                           runs=[*earlier, (LIVE, DEPLOYED)])
+    assert result == f"browser_scope={scope}, deploy_needed={deploy_needed}"
+
+
+@RUNS_BASH_AND_JQ
+@pytest.mark.parametrize(("previous", "deploy_needed"), [
+    pytest.param(DEPLOYED, "false", id="deployed"),
+    pytest.param([_job("deploy", "failure"), _job("deploy", "success", 2), _job("release-check", "success", 2)],
+                 "false", id="deployed_on_a_second_attempt"),
+    pytest.param([_job("deploy", "failure"), _job("release-check", "skipped")], "true", id="deploy_failed"),
+    pytest.param([_job("deploy", "cancelled")], "true", id="deploy_cancelled"),
+    pytest.param([_job("deploy", "success"), _job("release-check", "failure"), _job("rollback", "success")],
+                 "true", id="rolled_back"),
+    pytest.param([_job("deploy", "success"), _job("release-check", "failure"), _job("rollback", "failure")],
+                 "true", id="rollback_failed"),
+    # Checking again after the rollback says nothing about the commit that was rolled back.
+    pytest.param([_job("deploy", "success"), _job("release-check", "failure"), _job("rollback", "success"),
+                  _job("release-check", "success", 2), _job("rollback", "skipped", 2)],
+                 "true", id="rolled_back_then_checked_again"),
+])
+def test_only_a_checked_deploy_that_was_not_rolled_back_counts_as_live(tmp_path, previous, deploy_needed):
+    """SPEC-176: after a deploy that did not end well, the next push deploys, whatever it changes."""
+    result = _run_classify(tmp_path, "push", push=_comparison("README.md"), runs=[(BEFORE, previous), (LIVE, DEPLOYED)],
+                           since_live=_comparison("README.md"))
+    assert result.endswith(f"deploy_needed={deploy_needed}")
+
+
+@RUNS_BASH_AND_JQ
+def test_unknown_live_commit_or_failed_calls_deploy_and_test_everything(tmp_path):
+    """SPEC-176: a failed call's output (pages so far, or the error body) is never taken as the list."""
+    everything = "browser_scope=all, deploy_needed=true"
+    docs = _comparison("README.md")
+    earlier = [(BEFORE, NOT_DEPLOYED), (LIVE, DEPLOYED)]
+    assert _run_classify(tmp_path, "push", push=docs, runs=[]) == everything, "no run"
+    assert _run_classify(tmp_path, "push", push=docs, runs=[(BEFORE, NOT_DEPLOYED)]) == everything, "none deployed"
+    assert _run_classify(tmp_path, "push", push=docs, failing=(RUN_LIST,)) == everything
+    jobs_path = "repos/o/r/actions/runs/100/jobs?filter=all&per_page=100"
+    assert _run_classify(tmp_path, "push", push=docs, failing=(jobs_path,)) == everything
+    assert _run_classify(tmp_path, "push", push=docs, runs=earlier) == everything, "comparison answers 404"
+    diverged = _comparison("README.md", status="diverged")
+    assert _run_classify(tmp_path, "push", push=docs, runs=earlier, since_live=diverged) == everything
+    # This push's own list is missing, but nothing since the live commit ships: test all, deploy nothing.
+    assert _run_classify(tmp_path, "push", runs=earlier, since_live=docs) == "browser_scope=all, deploy_needed=false"
+    partial = _run_classify(tmp_path, "pull_request", pull=["CHANGELOG.md", "README.md"],
+                            failing=("repos/o/r/pulls/1/files",))
+    assert partial == everything
+    assert _run_classify(tmp_path, "pull_request") == everything, "the error body is not a file name"
+
+
+@RUNS_BASH_AND_JQ
+@pytest.mark.parametrize("status", ["identical", "behind"])
+def test_rerunning_an_old_docs_only_push_never_puts_old_code_back(tmp_path, status):
+    """SPEC-176: when production already has this commit or a newer one, only the push itself counts."""
+    newer = _comparison(status=status)
+    for file, deploy_needed in (("README.md", "false"), ("backend/agent.py", "true")):
+        result = _run_classify(tmp_path, "push", push=_comparison(file), since_live=newer, runs=[(LIVE, DEPLOYED)])
+        assert result.endswith(f"deploy_needed={deploy_needed}"), file
 
 
 def _run_tree_check(tmp_path: Path, *, scope: str, pr_tree: str, jobs_payload: dict,
@@ -171,8 +303,7 @@ def _run_tree_check(tmp_path: Path, *, scope: str, pr_tree: str, jobs_payload: d
     return output_file.read_text(encoding="utf-8").strip()
 
 
-@pytest.mark.skipif(os.name != "posix" or shutil.which("bash") is None or shutil.which("jq") is None,
-                    reason="runs the workflow's tree-SHA bash step")
+@RUNS_BASH_AND_JQ
 def test_tree_sha_check_only_skips_when_exact_tree_passed_required_steps(tmp_path):
     """SPEC-159: main reuses a PR result only when the Git tree SHA matches and every required
     step for the current browser scope succeeded (drafts and stale merges never skip)."""
