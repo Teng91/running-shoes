@@ -3,6 +3,7 @@
 ## [Unreleased]
 
 ### Fixed
+- **版號檢查不再因「同一份內容已測過」而跳過**（#265、TENG-70）：兩個 PR 用同一個新版號時，後合併的那個可能在前一個發佈後直接部署，已安裝的 App 收不到。現在合併到 `main` 時一律再檢查一次，失敗就不部署；只改 `.dockerignore` 也會部署。
 - **備份 WAL 資料庫不再留下 `.tmp-shoes-*.db-shm`／`-wal` 殘留檔**（TENG-71、#266）：`scripts/database_backup.py` 的 `_sqlite_snapshot()` 在複製完成後將快照切換為 `PRAGMA journal_mode=DELETE`，讓 `verify` 與 `drill` 不再於備份目錄產生附屬檔；失敗清理與到期保留一併刪除同名的 `-wal`／`-shm`／`-journal`，建立備份後並自動清除超過一天的舊 `.tmp-shoes-*` 殘留檔而不影響進行中的並行備份。
 
 ### Changed

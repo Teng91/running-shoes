@@ -85,9 +85,9 @@
 - `scripts/browser_artifacts.cjs`, `worker_update.cjs`: helpers the browser suites share: failure diagnostics (error first, then time-limited screenshot/trace/close) and the service-worker update observer.
 - `scripts/diagnostics_drill.cjs`, `verify_diagnostics.py`: the synthetic diagnostics roundtrip behind `diagnostics-generate` and `diagnostics-verify`; no server, accounts or credentials.
 - `scripts/check_architecture.py`, `check_docs.py`, `check_secrets.py`: `architecture-check`, `docs-check` and `security-check`.
-- `scripts/check_version.py`: `version-check`, which fails when the app shell differs from the release tag of the version it still carries (SPEC-173); it reads the tag from `origin`, so CI runs it in the `verify` job and the `verify` task leaves it out.
+- `scripts/check_version.py`: `version-check`, which fails when the app shell differs from the release tag of the version it still carries (SPEC-173); it reads the tag from `origin`, so CI runs it in the `verify` job, also when the exact tree already passed (the version may have been released since, #265), and the `verify` task leaves it out.
 - `scripts/claude_stop_hook_launcher.cjs`, `claude_stop_hook.py`: the Claude Code Stop hook: the launcher finds the project Python on every platform, the hook runs the local checks for a changed turn within one time budget and sends nothing to a service.
-- `scripts/database_backup.py`, `offsite_backup.py`: SQLite backup, checksum, retention and restore, and the Fly snapshot pull with its isolated restore drill; neither ever restores production on its own.
+- `scripts/database_backup.py`, `offsite_backup.py`: SQLite backup (snapshots leave WAL mode, and pending files older than a day are removed, #266), checksum, retention and restore, and the Fly snapshot pull with its isolated restore drill; neither ever restores production on its own.
 - `scripts/render_icons.cjs`: rasterizes `frontend/icons/app-icon.svg` into the PWA PNGs on a developer's machine, never in CI.
 - `scripts/rollback_preview_schema.sql`: the schema 6 → 5 rollback; it discards only temporary restore previews.
 - `frontend/runtime/feature-lifecycle.mjs`: DOM-independent native module for feature lifecycle ownership.

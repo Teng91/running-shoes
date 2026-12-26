@@ -33,7 +33,7 @@
 - `unit_tests/conftest.py` 以 `autouse` fixture `fast_bcrypt_in_tests` 在一般測試把 `bcrypt.gensalt` 預設 rounds 設為 4，並清除 `backend.services.accounts._unknown_user_hash` 快取；`unit_tests/test_auth.py::test_password_hash_and_verify` 標記 `@pytest.mark.default_bcrypt_rounds` 驗證正式預設值仍為 `$2b$12$`。
 - `.github/actions/browser-setup/action.yml` 新增 `install-python-deps` 輸入（預設 `"true"`），啟用 `setup-node` 的 `cache: npm` 與 `actions/cache` 快取 `${{ runner.temp }}/pip-cache`（以 `PIP_CACHE_DIR` 指向同路徑，不開啟會觸發容器內 host-shebang pip 的 `setup-python` `cache: pip`），並改裝 `requirements.txt`。`release-check` 傳入 `install-python-deps: "false"`。
 - `.github/workflows/verify.yml`：
-  - `verify`（`contents: read`、`pull-requests: read`、`actions: read`，無 secret）先分類變更檔案再於 `main` push 執行 `tree_check`；未命中時才 checkout 與跑完整 `scripts/task.py verify`（含 `.mypy_cache` 快取）。
+  - `verify`（`contents: read`、`pull-requests: read`、`actions: read`，無 secret）先分類變更檔案再於 `main` push 執行 `tree_check`；未命中時才跑完整 `scripts/task.py verify`（含 `.mypy_cache` 快取）；checkout 與 App 殼層的版號檢查一律執行（SPEC-173）。
   - `frontend-browser`（`needs: verify`）共用單一 Playwright 容器：若 `browser_scope != 'e2e_only'` 先執行 `diagnostics-generate`、上傳並刪除本機副本，再依序執行 `frontend-layout`、`frontend-e2e`、`frontend-pwa`（各自保留單次重跑與第一次診斷上傳），最後下載並執行 `diagnostics-verify`。`browser_scope == 'e2e_only'` 時只跑 `frontend-e2e`。
   - `deploy` 條件要求 `verify` 成功、`deploy_needed == 'true'`，且 `frontend-browser` 成功或因 `tree_verified == 'true'` / `browser_scope == 'none'` 合法跳過。`Wake production, record running release and check version tag` 單次 `/health/ready` 同時取得 `schema_version` 並以 `gh api` 檢查 tag 輸出 `needs_release`。
   - `release` 條件要求 `release-check` 成功且 `needs.deploy.outputs.needs_release == 'true'`。

@@ -24,7 +24,7 @@
 
 ## Proposed design
 
-- `verify.yml` 的分類：`verify_only` 列出只在 `verify` 跑的腳本，併入 `non_browser_re` 與 `backend_only_re`。`deploy_re` 是允許清單：`backend/`、`frontend/`、`Dockerfile`、`fly.toml`、`requirements.txt`、`package(-lock).json`、映像內的 `scripts/database_backup.py` 與 `*.sql`、`scripts/release_check.py`、`scripts/release_browser.cjs`、`unit_tests/api_contract.json`、`.github/workflows/verify.yml` 與 `.github/actions/`。沒有清單或出現 `(too many files)` 時是 `browser_scope=all`、`deploy_needed=true`。
+- `verify.yml` 的分類：`verify_only` 列出只在 `verify` 跑的腳本，併入 `non_browser_re` 與 `backend_only_re`。`deploy_re` 是允許清單：`backend/`、`frontend/`、`Dockerfile`、`.dockerignore`、`fly.toml`、`requirements.txt`、`package(-lock).json`、映像內的 `scripts/database_backup.py` 與 `*.sql`、`scripts/release_check.py`、`scripts/release_browser.cjs`、`unit_tests/api_contract.json`、`.github/workflows/verify.yml` 與 `.github/actions/`。沒有清單或出現 `(too many files)` 時是 `browser_scope=all`、`deploy_needed=true`。
 - `unit_tests/test_deploy_workflow.py` 的分類表加上檢查腳本、備份腳本、回滾 SQL、建置腳本、release-check、其他 workflow、版號、`requirements.txt` 與截斷清單。
 - `unit_tests/frontend/state-resets.test.cjs` 執行 `race-goal-form`、`admin-panel`、`local-workspace` 的重設。
 - 一併收進 PR #145：架構檢查遇到改名的純模組時寫出模組名稱而不當掉，以及 AGENTS、README 與測試策略的文字。

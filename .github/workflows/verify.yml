@@ -9,8 +9,9 @@ name: Verify and deploy
 #   frontend-e2e, and frontend/harness changes run the full consolidated browser job.
 # - push to main: checks whether this exact Git tree SHA already passed all required
 #   checks in a prior pull_request run of this workflow. When it did, duplicate test steps
-#   are skipped and main deploys directly; any direct push, untested merge or stale branch
-#   still runs the full harness before deploying. Non-image changes do not deploy.
+#   are skipped and main deploys directly, after the app shell version check that always runs
+#   (SPEC-173); any direct push, untested merge or stale branch still runs the full harness
+#   before deploying. Non-image changes do not deploy.
 # - workflow_dispatch: runs the full harness on the chosen ref; on main it then deploys.
 # Deploying is: database snapshot -> fly deploy -> anonymous release check -> tag and
 # GitHub Release only when package.json carries a new version. A commit message containing
@@ -78,7 +79,7 @@ jobs:
           # SPEC-165: deploy only for what the image or the deploy pipeline is built from (an
           # allowlist): the image's own files, the version, the API contract release-check reads,
           # release-check itself and this workflow's deploy path.
-          deploy_re='^(backend/.+|frontend/.+|Dockerfile|fly\.toml|requirements\.txt|package(-lock)?\.json|scripts/(database_backup\.py|[^/]+\.sql|release_check\.py|release_browser\.cjs)|unit_tests/api_contract\.json|\.github/workflows/verify\.yml|\.github/actions/.+)$'
+          deploy_re='^(backend/.+|frontend/.+|Dockerfile|\.dockerignore|fly\.toml|requirements\.txt|package(-lock)?\.json|scripts/(database_backup\.py|[^/]+\.sql|release_check\.py|release_browser\.cjs)|unit_tests/api_contract\.json|\.github/workflows/verify\.yml|\.github/actions/.+)$'
           # An allowlist must fail closed: no list, or a truncated one, runs and deploys everything.
           if [ -z "$files" ] || printf '%s\n' "$files" | grep -qx '(too many files)'; then
             browser_scope=all
@@ -153,8 +154,15 @@ jobs:
             fi
           done <<< "$runs"
           echo "verified=$verified" >> "$GITHUB_OUTPUT"
-      - if: steps.tree_check.outputs.verified != 'true'
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      # SPEC-173: a changed app shell under an already released version would deploy, but installed
+      # apps would never fetch it. It runs even when this exact tree already passed: the answer also
+      # depends on the release tags, and the version may have been released since that pull request
+      # ran (#265). Runs on main go one at a time, so an earlier release has its tag by now. Standard
+      # library only, so the runner's own Python is enough. Not part of the `verify` task, which
+      # stays offline.
+      - name: Require a new version for a changed app shell
+        run: python3 scripts/check_version.py
       - if: steps.tree_check.outputs.verified != 'true'
         uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
@@ -164,11 +172,6 @@ jobs:
         uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: "24.24.0"
-      # SPEC-173: a changed app shell under an already released version would deploy, but installed
-      # apps would never fetch it. Not part of `verify`: it reads the release tag from GitHub.
-      - name: Require a new version for a changed app shell
-        if: steps.tree_check.outputs.verified != 'true'
-        run: python scripts/task.py version-check
       - name: Cache mypy
         if: steps.tree_check.outputs.verified != 'true'
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0

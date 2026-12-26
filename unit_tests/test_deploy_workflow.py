@@ -131,6 +131,8 @@ def test_drafts_run_nothing_and_change_classification_scopes_browser_and_deploy(
         ([".github/workflows/verify.yml"], "all", "true"),
         (["package.json", "CHANGELOG.md"], "all", "true"),
         (["requirements.txt"], "e2e_only", "true"),
+        (["Dockerfile"], "all", "true"),
+        ([".dockerignore"], "all", "true"),
         (["docs/moved.js", "frontend/moved.js"], "all", "true"),
         ([], "all", "true"),
         (["(too many files)"], "all", "true"),
@@ -339,13 +341,15 @@ def test_a_failed_release_check_rolls_back_only_when_the_schema_did_not_move():
 
 
 def test_verify_requires_a_new_version_for_a_changed_app_shell():
-    """SPEC-173: the check runs wherever the tests do, before the long harness, and only in CI."""
+    """SPEC-173: a passed tree skips the tests but never this check, whose answer depends on the
+    release tags too (#265); deploy needs a successful verify, so nothing ships before it."""
     verify_job = jobs()["verify"]
-    step = verify_job.split("      - name: Require a new version for a changed app shell\n", 1)[1]
-    assert step.startswith("        if: steps.tree_check.outputs.verified != 'true'\n"
-                           "        run: python scripts/task.py version-check\n")
-    assert verify_job.index("version-check") < verify_job.index("scripts/task.py verify\n")
+    checkout, step = verify_job.split("      - name: Require a new version for a changed app shell\n", 1)
+    assert re.search(r"\n      - uses: actions/checkout@\S+ # \S+\n$", checkout), "the checkout is unconditional too"
+    assert step.startswith("        run: python3 scripts/check_version.py\n      - "), "no condition on the step"
+    assert "scripts/task.py verify\n" in step and "check_version.py" not in checkout
     assert "continue-on-error" not in verify_job
+    assert "needs.verify.result == 'success'" in jobs()["deploy"]
 
 
 def test_main_ruleset_requires_a_green_pull_request_without_bypass():
