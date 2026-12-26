@@ -18,3 +18,11 @@ def test_browser_waits_never_pass_async_predicates_to_wait_for_function():
         if ASYNC_WAIT.search(line)
     ]
     assert offenders == [], "use waitForAsync from unit_tests/browser_waits.cjs: " + ", ".join(offenders)
+
+
+def test_offline_suites_refuse_connections_instead_of_dropping_them():
+    """SPEC-173: WebKit retries a dropped connection and can hang on the last one; a refused one fails at once."""
+    for name in ("frontend_workspace.cjs", "frontend_pwa.cjs"):
+        source = (ROOT / "unit_tests" / name).read_text(encoding="utf-8")
+        assert "await transport.setOffline(offline);" in source, name
+        assert not re.search(r"\.destroy\(|closeAllConnections|\.listen\(", source), f"{name} goes offline only through offline_origin.cjs"

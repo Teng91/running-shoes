@@ -186,7 +186,7 @@ Trace 啟動 10 秒；失敗 capture 的 screenshot／trace 各 5 秒，context�
 - Worker installer Node 測試包含未壓縮截斷拒收、完整回應、無長度及壓縮回應，避免把 wire／decoded 長度混用。失敗 trace、截圖與文字仍先落檔並受限時收尾。
 - 具名 AC 對應見 SPEC-025；發布前執行 verify-all，不以重跑或跳過瀏覽器代替通過；正式站 release-check 匿名唯讀。
 
-- v3.7.1 PWA gate 每次 offline→online 前明確呼叫 registration.update，要求 10 秒內失敗。WebKit fixture 的 worker script 回 503，API 回截斷 JSON、其他網路請求仍中斷；測試保留真正的快取離線重載與每種失敗升級，避免一個背景 worker HTTP 重試卡住後續候選。
+- v3.7.1 PWA gate 每次 offline→online 前明確呼叫 registration.update，要求 10 秒內失敗。斷網時 fixture 拒絕所有連線（SPEC-173，先前是 worker script 回 503、API 回截斷 JSON、其他請求中斷）；測試保留真正的快取離線重載與每種失敗升級，避免一個背景 worker HTTP 重試卡住後續候選。
 
 - v3.7.2 的 goal 首次初始化案例固定持有 switchTab 的第一個 animation frame，在填入 180 並失焦後釋放、切換主題，再驗證儲存。Node 另驗證晚到的 goal resource 不覆寫該草稿；覆蓋首次互動界線，不能只等待初次 render 完成後才測草稿。
 
@@ -321,7 +321,7 @@ SPEC-032：合成資料驗證歷史筆數上限（v4.7.3 起 10,000／10,001）�
 
 ## SPEC-173 版號檢查、功能登記與離線測試
 
-[規格與具名案例](specs/173-version-guard-registry-and-offline-suite.md) 以暫存 Git repo 驗證 `version-check`：殼層改變而版號已發佈時失敗並列出檔案，只改後端或版號未發佈時通過，淺層 checkout 結果相同，連不上 `origin` 時失敗。Node 測試確認連線失敗的中文說明、`appFeatures` 是登記表的唯一出口，以及每個圖表 script 只清自己的圖。離線瀏覽器測試關閉轉送伺服器來模擬斷網；接受連線後再切斷會讓 WebKit 偶爾留下不送請求的連線，不要改回去。
+[規格與具名案例](specs/173-version-guard-registry-and-offline-suite.md) 以暫存 Git repo 驗證 `version-check`：殼層改變而版號已發佈時失敗並列出檔案，只改後端或版號未發佈時通過，淺層 checkout 結果相同，連不上 `origin` 時失敗。Node 測試確認連線失敗的中文說明、`appFeatures` 是登記表的唯一出口，以及每個圖表 script 只清自己的圖。離線工作區與 PWA 兩個瀏覽器測試都經 `offline_origin.cjs` 關閉測試用的伺服器來模擬斷網；接受連線後再切斷會讓 WebKit 偶爾留下不送請求的連線，`test_browser_harness.py` 會擋下改回去的寫法。
 
 ## SPEC-172 輸入法誤送、比賽表單版本與匯出
 

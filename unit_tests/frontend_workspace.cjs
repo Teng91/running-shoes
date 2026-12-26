@@ -4,6 +4,7 @@ const fs = require('node:fs/promises');
 const http = require('node:http');
 const { startArtifacts, saveFailure, closeBrowser, withDeadline } = require('../scripts/browser_artifacts.cjs');
 const { waitForAsync } = require('./browser_waits.cjs');
+const { startOrigin } = require('./offline_origin.cjs');
 module.exports = async function checkWorkspace(browser, baseUrl) {
   const suffix = `${browser.browserType().name()}-${Date.now()}`;
   const password = 'Synthetic-workspace-91!';
@@ -23,10 +24,6 @@ module.exports = async function checkWorkspace(browser, baseUrl) {
   const a = await account('a'), b = await account('b');
   const shoe = await api(a.token, '/shoes', { brand: 'Offline', model: 'Reliable', date: '2026-01-01', mileage: 20 });
   await api(b.token, '/shoes', { brand: 'Other', model: 'Existing', date: '2026-01-01', mileage: 3 });
-  // WebKit's native emulation rejects SW navigations internally, so the origin itself goes away and
-  // the installed SW serves the shell. It refuses connections (SPEC-173): when it accepted and then
-  // dropped them, WebKit reconnected over and over and sometimes left the last connection open
-  // without ever sending the request, which then hung until a timeout.
   let networkDown = false, disconnectedApi = 0, holdPreview = null, failRefreshReads = false, applyRequests = 0;
   const origin = http.createServer(async (request, response) => {
     if (holdPreview && request.url === '/api/account-restore/preview?mode=merge') {
@@ -43,12 +40,7 @@ module.exports = async function checkWorkspace(browser, baseUrl) {
     upstream.on('error', () => { if (!response.headersSent) response.writeHead(502); response.end(); });
     request.pipe(upstream);
   });
-  const listen = port => new Promise((resolve, reject) => {
-    origin.once('error', reject); origin.listen(port, '127.0.0.1', () => { origin.off('error', reject); resolve(); });
-  });
-  const disconnect = () => new Promise(resolve => { origin.close(resolve); origin.closeAllConnections(); });
-  await listen(0);
-  const originPort = origin.address().port, browserUrl = 'http://127.0.0.1:' + originPort;
+  const transport = await startOrigin(origin), browserUrl = transport.url;
   const context = await browser.newContext({ storageState: { cookies: [], origins: [{ origin: browserUrl, localStorage: [
     { name: 'token', value: a.token }, { name: 'username', value: a.username },
   ] }] } });
@@ -61,7 +53,7 @@ module.exports = async function checkWorkspace(browser, baseUrl) {
     page = await context.newPage();
     async function setOffline(offline) {
       networkDown = offline;
-      await (offline ? disconnect() : listen(originPort));
+      await transport.setOffline(offline);
       if (browser.browserType().name() === 'chromium') await context.setOffline(offline);
       else await page.evaluate(value => {
         localStorage.setItem('__test_network_down', value ? '1' : '0');
@@ -304,5 +296,5 @@ module.exports = async function checkWorkspace(browser, baseUrl) {
     assert.deepEqual(errors, []);
     console.log(`PASS ${browser.browserType().name()} SPEC-027: durable drafts, account isolation, offline restart/sync, recovery and deduplicated restore`);
   } catch (error) { await saveFailure(context, page, 'workspace', error); throw error; }
-  finally { try { await closeBrowser(context); } finally { if (origin.listening) await disconnect(); } }
+  finally { try { await closeBrowser(context); } finally { await transport.setOffline(true); } }
 };

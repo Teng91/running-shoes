@@ -138,6 +138,7 @@
 - `frontend/app-shoes.js`: shoe editing and modal interactions; the shoe dialog is a `<form>` (Enter saves) whose buttons and closing go through `registerUiActions`/`registerDialog` (SPEC-137).
 - `unit_tests/frontend/`: feature-oriented Node regressions through `frontend_regressions.cjs`.
 - `unit_tests/browser_waits.cjs`: `waitForAsync` for page conditions that need `await`; never pass async predicates to Playwright `waitForFunction` (it does not await them).
+- `unit_tests/offline_origin.cjs`: `startOrigin(server)`, how the workspace and PWA suites go offline: the local origin refuses connections; never accept and then drop them, which WebKit keeps retrying (SPEC-173).
 - `unit_tests/`: backend, frontend, security, migration, and agent regression tests.
 
 ## Working rules
