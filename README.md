@@ -56,8 +56,8 @@ Python 3.13 · FastAPI · SQLAlchemy · SQLite · 原生 JavaScript（不需要�
 | 項目 | 數量 |
 | --- | --- |
 | 正式版本 | 2026-06 開始，目前 v5.7；每個版本都有 tag 與 GitHub Release |
-| 自動化測試 | Python 1121 項、前端 Node 回歸 356 項、26 組版面設定（WebKit／Chromium × 亮色 10 種、暗色 3 種尺寸）、真實 CRUD E2E 與 PWA 升級／離線測試 |
-| 功能規格 | 172 份 SPEC，每份含 Goals、帳號隔離、migration／rollback 與 AC 追蹤 |
+| 自動化測試 | Python 1134 項、前端 Node 回歸 361 項、26 組版面設定（WebKit／Chromium × 亮色 10 種、暗色 3 種尺寸）、真實 CRUD E2E 與 PWA 升級／離線測試 |
+| 功能規格 | 173 份 SPEC，每份含 Goals、帳號隔離、migration／rollback 與 AC 追蹤 |
 | API | 76 個端點，與 `unit_tests/api_contract.json` 及下方 API 表自動比對 |
 | 資料庫 | SQLite schema 16，每一版都有守衛的回滾腳本 |
 | 部署 | Fly.io 1 台 256MB 機器＋加密 volume，閒置自動休眠 |
@@ -115,7 +115,7 @@ flowchart LR
 
 - **依賴方向固定**：routers → services／read_models → models；routers 不建查詢、services 不碰 FastAPI，由 `architecture-check` 在 CI 擋下違規；前端 script 之間的共用名稱與後端過於複雜的函式只准變少（`scripts/architecture_ratchet.json`）。
 - **讀寫分離**：`services/` 擁有交易與寫入（版本檢查、冪等回執、里程增減、稽核），`read_models/` 是只讀的使用者範圍統計，HTTP、月報與 AI 工具共用。
-- **AI 只讀 read model**：13 個資料庫工具都是既有 read model 的薄 adapter，不自己重算數字；網路搜尋結果一律當成不可信資料。
+- **AI 只讀 read model**：12 個資料庫工具都是既有 read model 的薄 adapter，加上 1 個網路搜尋工具共 13 個工具，不自己重算數字；網路搜尋結果一律當成不可信資料。
 - **前端狀態有主人**：跑步、Strava、還原等流程的狀態與操作 ID 由 native module 管理，DOM 留在 bridge；登入換帳號時舊請求失效，不會覆蓋新畫面。每個可寫入的共用狀態只由擁有它的 script 改寫（重繪快取在外殼、圖表在 `app-charts.js`、分析年份在年份選單），script 之間只經凍結的命名空間（`appApi`、`appShell`、`appCharts`、`appForms`…）與註冊函式往來（SPEC-154、SPEC-156）。
 
 完整的模組地圖、圖表與演進順序在 [`docs/architecture.md`](docs/architecture.md)。
@@ -190,7 +190,7 @@ flowchart LR
 | 決策 | 得到 | 代價 |
 | --- | --- | --- |
 | **單機 SQLite**，不用 Postgres | 沒有額外服務；備份、還原、回滾腳本都是檔案層級；免費方案就能跑 | 只能一台機器；用寫入保留、WAL 與 busy timeout 處理並行 |
-| **前端不用框架、不打包** | 沒有建置工具鏈；部署就是靜態檔；CSP 雜湊由建置腳本計算 | classic scripts 共用全域範圍，所以有測試禁止重複的頂層宣告；script 之間只經凍結命名空間與註冊函式往來，跨 script 名稱數只准變少（目前 77 個） |
+| **前端不用框架、不打包** | 沒有建置工具鏈；部署就是靜態檔；CSP 雜湊由建置腳本計算 | classic scripts 共用全域範圍，所以有測試禁止重複的頂層宣告；script 之間只經凍結命名空間與註冊函式往來，跨 script 名稱數只准變少（目前 70 個） |
 | **計算全在後端、AI 只寫文字** | 首頁、圖表、月報、AI 的數字永遠一致；模型換了也不會算錯 | 每個新問題都要先有 read model 與工具，不能直接丟給模型 |
 | **配速不存、由時間推導** | 改距離或時間後配速自動正確；平均一律時間加權 | 每次讀取都要計算（資料量小，成本可忽略） |
 | **規格先行、AC 對應具名測試** | 文件與程式不會分歧；`docs-check` 會擋下缺測試的規格 | 每個功能多一份文件的成本 |
@@ -200,8 +200,8 @@ flowchart LR
 
 ## 品質：測試與規格
 
-- **Python 1121 項**：API、交易與並行、migration 與回滾、備份往返、帳號隔離、Agent 規劃與工具（外部 LLM 與搜尋一律 mock），一律使用暫存或記憶體資料庫，不碰正式 `shoes.db`。
-- **前端 Node 回歸 356 項**：以 `vm` 載入實際前端程式，驗證狀態、競態、草稿、串流與圖表資料。
+- **Python 1134 項**：API、交易與並行、migration 與回滾、備份往返、帳號隔離、Agent 規劃與工具（外部 LLM 與搜尋一律 mock），一律使用暫存或記憶體資料庫，不碰正式 `shoes.db`。
+- **前端 Node 回歸 361 項**：以 `vm` 載入實際前端程式，驗證狀態、競態、草稿、串流與圖表資料。
 - **瀏覽器**：Playwright 在 WebKit 與 Chromium 跑 26 組版面設定（含幾何對齊與無溢出）、真實 FastAPI＋暫存 SQLite 的 CRUD E2E、Service Worker 升級與離線；失敗時保存截圖與 trace。
 - **修 bug 先寫重現測試**：例如 v4.17.0 的 CI 抓到新圖表檔案重複宣告全域常數，修正時同時加上掃描所有 script 的測試。
 - **文件也被測**：`docs-check` 比對 README 的測試數、工具數、API 表、目錄樹與規格的 AC 追蹤，數字對不上 CI 就失敗。
@@ -327,6 +327,8 @@ running-shoes/
 │   ├── actions/browser-setup/ # frontend-browser 與 release-check 共用的鎖版瀏覽器環境
 │   ├── dependabot.yml    # GitHub Actions 每月更新、Python 只收安全性更新
 │   ├── pull_request_template.md # PR 需連結 spec／ADR 與驗證結果
+│   ├── rulesets/
+│   │   └── main.json     # Protect main 分支規則設定快照
 │   └── workflows/
 │       ├── offsite-backup.yml # 每天下載正式資料庫、還原演練、加密後存成 30 天的 artifact
 │       └── verify.yml    # PR 完整 harness 驗證；合併到 main 後自動快照、部署、檢查與發版
@@ -458,7 +460,7 @@ running-shoes/
 │   ├── app-inline-editors.js # 表格輸入 DOM、列快照與 session 清理，對外只提供 appInlineEdits
 │   ├── app-dates.js      # 日曆日期與跨日限制／恢復（帳號時區改變時一併更新）
 │   ├── app-dialogs.js    # 共用焦點、Tab、Escape 與彈窗語義
-│   ├── app-updates.js    # 版本資訊、新部署偵測與確認後才重載的更新提示
+│   ├── app-updates.js    # 版本資訊、新部署偵測、安全時機自動重載與更新提示
 │   ├── app-actions.js    # data-* 介面動作的事件委派（不寫 inline handler）
 │   ├── app.js            # Dashboard 初始化
 │   ├── app-boot.js       # 啟動 loading、逾時與 stylesheet readiness
@@ -532,7 +534,7 @@ running-shoes/
 │   ├── rollback_schema_sixteen.sql # Schema 16 → 15 的文件化回滾（移除比賽紀錄資料表）
 │   ├── rollback_schema_fifteen.sql # Schema 15 → 14 的文件化回滾（保留帳號時區欄位）
 │   ├── rollback_schema_fourteen.sql # Schema 14 → 13 的文件化回滾（保留比賽目標與課表週數欄位）
-│   ├── rollback_schema_thirteen.sql # Schema 13 → 12 的文件化回滾（健行里程加回月跑量）
+│   ├── rollback_schema_thirteen.sql # Schema 13 → 12 的文件化回滾（健行與步行里程加回月跑量）
 │   ├── rollback_schema_twelve.sql # Schema 12 → 11 的文件化回滾
 │   ├── rollback_schema_eleven.sql # Schema 11 → 10 的文件化回滾
 │   ├── rollback_schema_ten.sql # Schema 10 → 9 的文件化回滾
@@ -803,7 +805,7 @@ LLM_MAX_OUTPUT_TOKENS=4096
 
 ### Strava 歷史資料匯入
 
-在「跑步日誌」右上角按「匯入 Strava」，選擇 Strava 匯出資料夾中的 `activities.csv`（Strava 官方匯出方式請參考[說明](https://support.strava.com/hc/en-us/articles/216918437-Exporting-your-Data-and-Bulk-Export)）。系統支援繁體中文與英文 Strava 匯出欄位及日期格式，只會保留活動類型為跑步（`Run`、`VirtualRun`→路跑；`TrailRun`→越野跑）且落在所選起訖日期內的資料（包含開始與結束當天），騎車等其他活動略過。健行（`Hike`）與步行（`Walk`）預設不匯入，預覽會顯示這段期間有幾筆、幾公里；勾選「也匯入健行與步行」後才會納入，並只計入鞋子里程（SPEC-097）。以前的版本不匯入這兩種活動，如果你已經把它們的里程手動加在鞋子上，請不要勾選，否則會重複計算，將 Strava 的公尺距離轉換為公里，並先顯示真正待匯入的鞋款筆數與里程；已存在或同檔重複的活動會另外計數，不會混入鞋款配對合計。日期預設為前 13 個完整月份、不包含本月，調整後會依登入帳號保存在目前瀏覽器。
+在「跑步日誌」右上角按「匯入 Strava」，選擇 Strava 匯出資料夾中的 `activities.csv`（Strava 官方匯出方式請參考[說明](https://support.strava.com/hc/en-us/articles/216918437-Exporting-your-Data-and-Bulk-Export)）。系統支援繁體中文與英文 Strava 匯出欄位及日期格式，只會保留活動類型為跑步（`Run`、`VirtualRun`→路跑；`TrailRun`→越野跑）且落在所選起訖日期內的資料（包含開始與結束當天），騎車等其他活動略過。健行（`Hike`）與步行（`Walk`）預設不匯入，預覽會顯示這段期間有幾筆、幾公里；勾選「也匯入健行與步行」後才會納入，並只計入鞋子里程（SPEC-097；若已手動把健行或步行里程加在鞋子上，請不要勾選以免重複計算）。系統會將 Strava 的公尺距離轉換為公里，並先顯示真正待匯入的鞋款筆數與里程；已存在或同檔重複的活動會另外計數，不會混入鞋款配對合計。日期預設為前 13 個完整月份、不包含本月，調整後會依登入帳號保存在目前瀏覽器。
 
 匯入前可逐組選擇現有鞋款；名稱只有一個相符候選時會自動配對，也可以把多個 Strava 裝備配到同一雙 Dashboard 跑鞋。如果同品牌型號有多雙，系統不會猜測，請依購買日期手動選擇。沒有鞋款或無法辨識的裝備可以選擇略過。
 
@@ -859,7 +861,7 @@ App 的主要資料來源是 Strava 匯入，所以鞋子里程刻意採用和 S
 | `nearing_end_of_life` | 找出達提醒門檻的現役鞋，並判斷同類別是否已有替代鞋 |
 | `compare_shoes` | 比較兩雙鞋的用途、里程、壽命與每公里成本 |
 | `shoe_category_status` | 分析 Daily / Speed / Tempo / Race 覆蓋及補鞋需求 |
-| `shoe_usage_analytics` | 分析穿著次數、近期里程與實際退役預測（已退役的鞋不預估） |
+| `shoe_usage_analytics` | 分析穿著次數、近期里程與退役預測（已退役或無近期紀錄的鞋不預估） |
 | `running_goal_progress` | 年度目標進度：每月是否達標、年度累計、今天應有進度與每週需求 |
 | `training_trends` | 近 16 週每週跑量、跑量暴增週、每週最長一次、週目標、連續天數與星期幾分布 |
 | `year_review` | 年度回顧：總跑量與前一年同期比較、最長一次、最多的一週與月份、最常穿的鞋、買鞋花費 |
@@ -1022,7 +1024,7 @@ Playwright／Chromium／WebKit 齊全、且共用總預算（570 秒，低於 60
 避免每次停止都重跑。Hook 不會呼叫其他模型、外部 API，或傳送提示、diff、原始碼與測試輸出。
 GitHub Actions 會在 pull request 執行 `verify`，並以單一 `frontend-browser` job 依序執行完整版面矩陣、真實 CRUD E2E、PWA 升級／離線與 diagnostics 往返測試（各瀏覽器套件各自保留重跑與診斷；純後端改動只跑 E2E，純文件／Python 測試跳過）；push 到 main 時再依序快照、部署、檢查並發版（見「日常開發流程、自動部署與發版」）；Dependabot 每月以單一 PR 合併 GitHub Actions 更新；Python 只接收安全性更新 PR，例行升級依下方 `uv pip compile --universal` 步驟手動重編鎖定檔（Dependabot 產生的鎖定檔會遺失 Windows 條件）。
 
-本次驗證基線為 Python **1121 passed**、前端回歸測試 **356 passed**；測試數量會隨功能與修正持續增加，實際結果以 `python3 scripts/task.py verify` 與 CI 當次輸出為準。
+本次驗證基線為 Python **1134 passed**、前端回歸測試 **361 passed**；測試數量會隨功能與修正持續增加，實際結果以 `python3 scripts/task.py verify` 與 CI 當次輸出為準。
 版面檢查涵蓋 WebKit／Chromium、亮色模式的 10 組直橫向尺寸與暗色模式的 3 組（320、768、1440 寬；暗色只換顏色、不改版面），共 26 組設定，檢查四個功能分頁與月報、三個認證表單、圖表、全部彈窗、行內編輯、停用／錯誤及空資料狀態。
 
 主要表單、工具列與彈窗操作統一為 44px 控制項；桌面表格內的緊湊操作為 36px，手機至少 44px。
@@ -1396,28 +1398,31 @@ App 開著時會在回到前景、取得焦點、網路恢復與每 30 分鐘檢
 # 1. 停掉本地 server（避免 SQLite 檔案被鎖）
 #    Ctrl+C 結束 venv/bin/python -m backend.run
 
-# 2. 備份本地（建議，覆蓋前留個底）
-cp shoes.db "shoes.db.local-$(date +%Y%m%d-%H%M%S).bak"
-
-# 3. 查看 Fly Machine ID 與狀態
+# 2. 查看 Fly Machine ID 與狀態
 fly status -a running-shoes
 
-# 4. 把下方 ID 換成上一步顯示的 Machine ID；若 STATE 是 stopped，再啟動它
-FLY_MACHINE_ID=d8917edb352038
+# 3. 把下方換成上一步顯示的 Machine ID；若 STATE 是 stopped，再啟動它
+FLY_MACHINE_ID=<你的 Machine ID>
 fly machine start "$FLY_MACHINE_ID" -a running-shoes
 
-# 5. 使用 SQLite backup API 在雲端建立交易一致的暫存快照
+# 4. 在雲端用 database_backup.py 建立非 WAL、交易一致的暫存快照
 fly ssh console --machine "$FLY_MACHINE_ID" -a running-shoes -C \
-  "python -c \"import sqlite3; src=sqlite3.connect('/data/shoes.db'); dst=sqlite3.connect('/data/shoes.snapshot.db'); src.backup(dst); dst.close(); src.close()\""
+  "python scripts/database_backup.py create --db /data/shoes.db --backup-dir /data/tmp-sync"
 
-# 6. 下載快照並覆蓋本機 shoes.db
-fly ssh sftp get /data/shoes.snapshot.db ./shoes.db \
+# 5. 下載快照到暫存路徑（fly ssh sftp get 不會直接覆蓋既有的 ./shoes.db）
+rm -f ./shoes.snapshot.db
+REMOTE_SNAPSHOT=$(fly ssh console --machine "$FLY_MACHINE_ID" -a running-shoes -C "ls -t /data/tmp-sync/*.db | head -n 1" | tr -d '\r\n')
+fly ssh sftp get "$REMOTE_SNAPSHOT" ./shoes.snapshot.db \
   --machine "$FLY_MACHINE_ID" \
   -a running-shoes
 
+# 6. 用 database_backup.py 安全還原到本機（自動備份既有檔並清理 -wal/-shm）
+venv/bin/python scripts/database_backup.py restore --backup ./shoes.snapshot.db --target ./shoes.db --confirm RESTORE
+rm -f ./shoes.snapshot.db
+
 # 7. 刪除雲端暫存快照（不會刪到正式的 /data/shoes.db）
 fly ssh console --machine "$FLY_MACHINE_ID" -a running-shoes -C \
-  "rm -f /data/shoes.snapshot.db"
+  "rm -rf /data/tmp-sync"
 
 # 8. 重新啟動本地 server
 venv/bin/python -m backend.run

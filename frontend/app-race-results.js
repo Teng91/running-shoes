@@ -4,18 +4,24 @@
 // layout as the goal's plan (runtime/race-plan-view.mjs).
 let raceResultsRequestId = 0;
 let raceHistoryPlanRequestId = 0;
-let raceResultSaving = false;
+let raceResultOp = 0;
+let raceResultActiveOp = 0;
 let raceResultsShown = null;   // the last { current, races } on screen
 let raceResultTarget = null;   // the race the form edits: a kept race, or { current } for the goal race
 let raceHistoryPlanId = null;
 
+// SPEC-175: an open race result form postpones an automatic update (SPEC-059).
+registerBusyCheck(() => !document.getElementById('race-result-form').hidden);
+
 registerFeatureReset('race-results', () => {
   raceResultsRequestId++;
   raceHistoryPlanRequestId++;
-  raceResultSaving = false;
+  raceResultOp++;
+  raceResultActiveOp = 0;
   raceResultsShown = null;
   raceResultTarget = null;
   raceHistoryPlanId = null;
+  document.getElementById('save-race-result-btn').disabled = false;
   document.getElementById('race-history').hidden = true;
   document.getElementById('race-history-table').replaceChildren();
   closeRaceHistoryPlan();
@@ -177,49 +183,53 @@ function showRaceResultFailure(failure, fallback, { refreshGoal = false } = {}) 
 }
 
 async function saveRaceResult() {
-  if (raceResultSaving || !raceResultTarget) return;
+  if (raceResultActiveOp || !raceResultTarget) return;
   const status = document.getElementById('race-result-status');
   const { finish, error } = readRaceResultForm();
   if (error) { status.textContent = error; return; }
   const session = captureAuthSession();
+  const op = ++raceResultOp;
   const refreshGoal = !raceResultTarget.id;
-  raceResultSaving = true;
+  raceResultActiveOp = op;
   document.getElementById('save-race-result-btn').disabled = true;
   try {
     await raceResultRequest(finish);
-    if (!isCurrentAuthSession(session)) return;
+    if (!isCurrentAuthSession(session) || raceResultActiveOp !== op) return;
     closeRaceResultForm();
     status.textContent = '比賽成績已儲存。';
     invalidateDataResources(['race-results']);
     appShell.refreshPanels('race');
   } catch (failure) {
-    if (failure.name === 'AbortError' || !isCurrentAuthSession(session)) return;
+    if (failure.name === 'AbortError' || !isCurrentAuthSession(session) || raceResultActiveOp !== op) return;
     showRaceResultFailure(failure, '比賽成績儲存失敗。', { refreshGoal });
   } finally {
-    raceResultSaving = false;
-    document.getElementById('save-race-result-btn').disabled = false;
+    if (raceResultActiveOp === op) {
+      raceResultActiveOp = 0;
+      document.getElementById('save-race-result-btn').disabled = false;
+    }
   }
 }
 
 async function deleteRaceResult(element) {
   const race = keptRace(element);
-  if (!race || raceResultSaving) return;
+  if (!race || raceResultActiveOp) return;
   if (!confirm(`刪除 ${race.race_date} ${raceTitle(race)} 的比賽紀錄？可以在「資料與同步」的異動歷史復原。`)) return;
   const status = document.getElementById('race-result-status');
   const session = captureAuthSession();
-  raceResultSaving = true;
+  const op = ++raceResultOp;
+  raceResultActiveOp = op;
   try {
     await appApi.apiDelete(`/race-results/${Number(race.id)}?expected_version=${Number(race.version)}`);
-    if (!isCurrentAuthSession(session)) return;
+    if (!isCurrentAuthSession(session) || raceResultActiveOp !== op) return;
     if (raceResultTarget?.id === race.id) closeRaceResultForm();
     status.textContent = '比賽紀錄已刪除，可以在異動歷史復原。';
     invalidateDataResources(['race-results']);
     appShell.refreshPanels('race');
   } catch (failure) {
-    if (failure.name === 'AbortError' || !isCurrentAuthSession(session)) return;
+    if (failure.name === 'AbortError' || !isCurrentAuthSession(session) || raceResultActiveOp !== op) return;
     showRaceResultFailure(failure, '比賽紀錄刪除失敗。');
   } finally {
-    raceResultSaving = false;
+    if (raceResultActiveOp === op) raceResultActiveOp = 0;
   }
 }
 

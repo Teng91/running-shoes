@@ -9,6 +9,7 @@ from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 from sqlalchemy.orm import Session
 
 from backend.models import User, WriteContext
+from backend.services.errors import Unauthorized
 from backend.services.retention import prune_account_history
 
 # db.info key whose presence marks an open application transaction. Its value is
@@ -21,7 +22,9 @@ def reserve_user_write(db: Session, user_id: int | None) -> None:
     # The value does not change: existing tokens and user data remain valid.
     # Registration has no user yet. The NULL primary-key predicate matches no
     # rows, but SQLite still reserves its writer before the capacity check.
-    db.execute(update(User).where(User.id == user_id).values(token_version=User.token_version))
+    result = db.execute(update(User).where(User.id == user_id).values(token_version=User.token_version))
+    if user_id is not None and getattr(result, "rowcount", None) == 0:
+        raise Unauthorized("請先登入")
     # Request authentication or another adapter may already have read an ORM row.
     # Read the business snapshot again only after the writer reservation is held.
     db.expire_all()

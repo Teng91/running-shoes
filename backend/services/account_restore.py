@@ -41,7 +41,7 @@ def preview_restore(db: Session, user_id: int, raw: bytes, config: Settings, mod
         payload = {"mode": mode, "backup": json.loads(archive_json)}
         del archive_json
         revision = db.query(models.User.data_revision).filter_by(id=user_id).scalar()
-        now = datetime.now(UTC)
+        now = datetime.now(UTC).replace(tzinfo=None)
         db.query(models.RestorePreview).filter(models.RestorePreview.user_id == user_id,
                                                models.RestorePreview.expires_at < now).delete(synchronize_session=False)
         token = str(uuid4())
@@ -93,10 +93,11 @@ def discard_expired_previews(db: Session, now: datetime | None = None) -> int:
     account previewed again. Only expired
     temporary rows are removed; no account data is read or returned.
     """
+    cutoff = (now.astimezone(UTC) if now and now.tzinfo is not None else now or datetime.now(UTC)).replace(tzinfo=None)
     with write_transaction(db, reason="account.preview.expire"):
         return int(
             db.query(models.RestorePreview)
-            .filter(models.RestorePreview.expires_at < (now or datetime.now(UTC)))
+            .filter(models.RestorePreview.expires_at < cutoff)
             .delete(synchronize_session=False)
         )
 

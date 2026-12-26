@@ -705,6 +705,7 @@ def _failing_db(existing=None):
 def test_create_routes_roll_back_failed_commits():
     user = SimpleNamespace(id=7)
     shoe_db = _failing_db()
+    shoe_db.query.return_value.filter.return_value.count.return_value = 0
     with pytest.raises(RuntimeError, match="commit failed"):
         create_shoe(
             schemas.ShoeCreate(brand="A", model="B", date="2026-01-01"),
@@ -825,7 +826,7 @@ def test_static_asset_and_non404_http_errors(client):
 
     service_worker = client.get("/service-worker.js")
     assert service_worker.status_code == 200
-    assert "running-shoes-shell-v182" in service_worker.text
+    assert "running-shoes-shell-v184" in service_worker.text
 
     agent_script = client.get("/app-agent.js")
     assert agent_script.status_code == 200

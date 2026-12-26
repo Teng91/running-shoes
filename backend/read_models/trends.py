@@ -244,6 +244,7 @@ def shoe_timeline(db: Session, user_id: int, as_of: date) -> dict:
             models.Shoe.user_id == user_id,
             models.Shoe.is_deleted.is_(False),
             models.Shoe.is_retired.is_(False),
+            models.Run.date <= as_of.isoformat(),
         )
         .group_by(models.Shoe.id)
         .order_by(func.min(models.Run.date), models.Shoe.id)

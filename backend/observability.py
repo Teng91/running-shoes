@@ -29,10 +29,13 @@ class RequestContextMiddleware:
         scope.setdefault("state", {})["request_id"] = request_id
         started = time.monotonic()
         status_code = 500
+        response_started = False
+        failed = False
 
         async def send_with_request_id(message: Message) -> None:
-            nonlocal status_code
+            nonlocal status_code, response_started
             if message["type"] == "http.response.start":
+                response_started = True
                 status_code = int(message["status"])
                 response_headers = [
                     (name, value)
@@ -45,7 +48,12 @@ class RequestContextMiddleware:
 
         try:
             await self.app(scope, receive, send_with_request_id)
+        except BaseException:
+            failed = True
+            raise
         finally:
+            if not response_started and not failed:
+                status_code = 499
             logger.info(
                 json.dumps(
                     {

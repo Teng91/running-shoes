@@ -72,6 +72,7 @@ function setAuth(token, username) {
 
 function clearAuth({ persist = true } = {}) {
   cancelAuthOperation();
+  lastSessionRenewal = -Infinity;
   runAuthViewHooks('sessionEnding');
   endAuthSession(() => appFeatures.resetFeatureLifecycles(), { persist });
   resetAuthInputs();
@@ -85,6 +86,11 @@ function adoptRenewedToken(token) {
 
 function initializeAuthSync() {
   const invalidate = () => signOutWithNotice('其他分頁已變更登入狀態，請重新登入。', { persist: false });
+  const reconcileStoredAuth = () => {
+    const stored = appStorage.readStoredValue('token');
+    if ((stored !== captureAuthSession().token && !adoptRenewedToken(stored))
+        || appStorage.readStoredValue('username') !== captureAuthSession().name) invalidate();
+  };
   window.addEventListener('storage', event => {
     if (!appStorage.isLocalStorageEvent(event) || ![null, 'token', 'username'].includes(event.key)) return;
     if (event.key === 'token' && adoptRenewedToken(event.newValue)) return;
@@ -93,9 +99,12 @@ function initializeAuthSync() {
   window.addEventListener('visibilitychange', () => {
     if (document.visibilityState === 'visible') void renewSessionIfDue();
   });
-  const stored = appStorage.readStoredValue('token');
-  if ((stored !== captureAuthSession().token && !adoptRenewedToken(stored))
-      || appStorage.readStoredValue('username') !== captureAuthSession().name) invalidate();
+  window.addEventListener('pageshow', event => {
+    if (!event.persisted) return;
+    reconcileStoredAuth();
+    if (captureAuthSession().token) void renewSessionIfDue();
+  });
+  reconcileStoredAuth();
 }
 
 // SPEC-143: a token past half of its 7 days is renewed when the app is shown or comes back

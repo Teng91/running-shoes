@@ -269,7 +269,7 @@ def delete_account(db: Session, user: models.User, password: str, *, is_admin: b
         with write_transaction(db, user_id, reason="account.delete"):
             _require_unchanged_account(db, user_id, backup_id, previous_hash, previous_version)
             _delete_account_rows(db, user_id)
-    except IntegrityError as error:
+    except (IntegrityError, Unauthorized) as error:
         # The write context cannot reference a user row that was deleted meanwhile.
         raise Conflict(CREDENTIALS_CHANGED) from error
     db.expunge_all()

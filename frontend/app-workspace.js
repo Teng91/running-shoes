@@ -186,7 +186,15 @@ function captureWorkspaceEditor() {
   return appInlineEdits.activeInlineDraft();
 }
 
+function isTrackedWorkspaceTarget(target) {
+  if (!target) return false;
+  if (target.id && Object.values(workspaceForms).some(ids => ids.includes(target.id))) return true;
+  if (typeof target.closest === 'function' && target.closest('#modal.active, #run-modal.active')) return true;
+  return Boolean(appInlineEdits.activeInlineDraft());
+}
+
 function persistWorkspaceDrafts(event = null) {
+  if (event?.target && !isTrackedWorkspaceTarget(event.target)) return;
   if (event?.target?.id) {
     localWorkspace.edited.add(event.target.id);
     if (workspaceForms.run.includes(event.target.id)) localWorkspace.runDraftId = appApi.newOperationKey();
@@ -217,11 +225,15 @@ function resumeWorkspaceEditor(key) {
   const editor = workspaceEditors.get(draft.kind);
   if (!editor) return;
   editor.resume(draft);
-  for (const [id, value] of Object.entries(draft.values || {})) document.getElementById(id).value = value;
+  for (const [id, value] of Object.entries(draft.values || {})) {
+    const element = document.getElementById(id);
+    if (element) element.value = value;
+  }
   editor.restored?.(draft);
   if (draft.inline) {
     const fields = { mileage: 'f-mileage', expected_mileage: 'f-expected' };
-    document.getElementById(fields[draft.inline.field]).value = draft.inline.value;
+    const element = fields[draft.inline.field] ? document.getElementById(fields[draft.inline.field]) : null;
+    if (element) element.value = draft.inline.value;
   }
 }
 
@@ -310,14 +322,17 @@ async function performWorkspaceSync(session) {
   }
 }
 
+let workspaceQueueRenderId = 0;
+
 async function renderWorkspaceQueue() {
   const status = document.getElementById('workspace-status');
   if (!status) return;
   const session = captureAuthSession();
+  const renderId = ++workspaceQueueRenderId;
   let queue;
   try { queue = await localWorkspace.controller?.read('queue') || []; }
   catch (error) {
-    if (!captureAuthSession().token || !isCurrentAuthSession(session)) return;
+    if (!captureAuthSession().token || !isCurrentAuthSession(session) || renderId !== workspaceQueueRenderId) return;
     localWorkspace.error = '本機儲存讀取失敗：' + error.message;
     localWorkspace.readFailed = true;
     status.textContent = localWorkspace.error;
@@ -325,7 +340,7 @@ async function renderWorkspaceQueue() {
     if (button && !localWorkspace.syncing) { button.disabled = true; button.textContent = '本機儲存不可用'; }
     return;
   }
-  if (!captureAuthSession().token || !isCurrentAuthSession(session)) return;
+  if (!captureAuthSession().token || !isCurrentAuthSession(session) || renderId !== workspaceQueueRenderId) return;
   // A read that works again ends a passing read failure; other errors wait for a successful
   // clear or the next account.
   if (localWorkspace.readFailed) { localWorkspace.readFailed = false; localWorkspace.error = ''; }
@@ -431,6 +446,7 @@ async function clearLocalWorkspace() {
 }
 
 registerFeatureReset('local-workspace', () => {
+  workspaceQueueRenderId += 1;
   localWorkspace.controller?.detach();
   localWorkspace.runDraftId = null; localWorkspace.consumedRunDraftId = null;
   localWorkspace.session = null; localWorkspace.account = null; localWorkspace.activating = null; localWorkspace.editors = {};
@@ -438,7 +454,7 @@ registerFeatureReset('local-workspace', () => {
   // A storage error belongs to the account that met it; only unavailable storage (never ready) stays.
   if (localWorkspace.ready) { localWorkspace.error = ''; localWorkspace.readFailed = false; }
   setWorkspaceSyncState('');
-  localWorkspace.fresh.clear();
+  localWorkspace.fresh.clear(); localWorkspace.edited.clear();
   document.getElementById('workspace-modal').classList.remove('active');
   document.getElementById('workspace-status').textContent = '';
   document.getElementById('workspace-queue').replaceChildren();

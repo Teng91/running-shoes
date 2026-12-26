@@ -57,7 +57,7 @@ def test_seed_disabled_when_env_not_set():
 
 
 def test_seed_creates_demo_and_default_data():
-    """When SEED_DATA=true and DB is empty, seed creates Demo + 8 shoes + 42 mileages."""
+    """When SEED_DATA=true and DB is empty, seed creates Demo + 8 shoes + 25 mileages."""
     engine = _make_test_engine()
     TestSession = sessionmaker(bind=engine)
     seed_default_data(
@@ -71,13 +71,13 @@ def test_seed_creates_demo_and_default_data():
         assert demo is not None
         assert verify_password("seedpass", demo.hashed_password)
 
-        # 8 shoes (6 active + 2 retired) per the seed fixture in main.py
+        # 8 shoes (6 active + 2 retired) per the seed fixture in backend/seeding.py
         shoes = verify.query(Shoe).filter(Shoe.user_id == demo.id).all()
         assert len(shoes) == 8
         assert sum(1 for s in shoes if not s.is_retired) == 6
         assert sum(1 for s in shoes if s.is_retired) == 2
 
-        # 42 monthly mileages (2023/01 ~ 2026/06)
+        # 25 monthly mileages seeded for the demo account
         mileages = verify.query(MonthlyMileage).filter(MonthlyMileage.user_id == demo.id).all()
         assert len(mileages) == 25
     finally:

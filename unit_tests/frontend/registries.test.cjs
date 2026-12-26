@@ -65,7 +65,7 @@ test('SPEC-135 every dialog registers how it closes; Escape and backdrop clicks 
 
 test('SPEC-135 features register what postpones an automatic update; the updater names none of them', () => {
   const owners = scriptPaths.filter(file => /^registerBusyCheck\(/m.test(readText(file))).map(file => file.replace(/^.*\//, ''));
-  assert.deepEqual(owners, ['app-api.js', 'app-auth.js', 'app-inline-editors.js', 'app-agent.js', 'app-reports.js']);
+  assert.deepEqual(owners, ['app-api.js', 'app-auth.js', 'app-inline-editors.js', 'app-agent.js', 'app-reports.js', 'app-race-goal.js', 'app-race-results.js']);
   assert.doesNotMatch(withoutComments('frontend/app-updates.js'),
     /agentController|reportGenerationController|activeHttpRequests|inlineEditors|agent-input|auth-view/);
   // The report controller lives with the only script that writes it.

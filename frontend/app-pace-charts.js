@@ -101,6 +101,7 @@ async function renderPaceAnalysis() {
     await planShown;
   } catch (error) {
     console.error('載入訓練課表失敗:', error);
+    if (requestId === paceAnalysisRequestId) appShell.markPanelStale('monthly');
   }
 }
 

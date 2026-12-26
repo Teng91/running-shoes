@@ -20,6 +20,10 @@ function runResets(names, helpers = {}, prelude = '') {
     registerFeatureReset: (name, reset) => resets.set(name, reset),
     racePrepRequestId: 0, personalBestsRequestId: 0, trendsRequestId: 0, weeklyWindowEnd: 'x', weeklyWindowYear: 1,
     weeklyWindow: {}, yearReviewRequestId: 0, shoeTimelineRequestId: 0, distanceMixRequestId: 0, emailRequestId: 0,
+    invitesRequestId: 0, deleteAccountOp: 0, deleteAccountActiveOp: 0, logoutEverywhereOp: 0, logoutEverywhereActiveOp: 0,
+    changePasswordOp: 0, changePasswordActiveOp: 0, cancelResetPassword() {},
+    exportRequestId: 0, exportPendingSession: null, accountBackupRequestId: 0, accountBackupPendingSession: null,
+    workspaceQueueRenderId: 0,
     ...helpers,
   });
   const pattern = new RegExp(`^registerFeatureReset\\('(?:${names.join('|')})'`, 'gm');
@@ -67,7 +71,7 @@ test('SPEC-160 a sign-out closes the race goal form and empties its fields', () 
     id, value: 'previous', textContent: 'previous', hidden: false, setAttribute(name, value) { this[name] = value; } } });
   const resets = new Map();
   const context = nodeVm.createContext({ document: { getElementById: id => elements[id] },
-    registerFeatureReset: (name, reset) => resets.set(name, reset), raceGoalSaving: true, raceGoal: { race_name: 'A' } });
+    registerFeatureReset: (name, reset) => resets.set(name, reset), raceGoalOp: 0, raceGoalActiveOp: 1, raceFormVersion: 2, raceGoal: { race_name: 'A' } });
   nodeVm.runInContext(`${extract('raceFormValues')}\n${extract('setRaceSettingsOpen')}\n`
     + featureRegistrations(/^registerFeatureReset\('race-goal-form'/gm), context);
   resets.get('race-goal-form')();
@@ -90,7 +94,7 @@ test('SPEC-160 a sign-out closes the admin panel and drops every code it showed'
 
 test('SPEC-160 a storage error stays with the account that met it, unless storage never opened', () => {
   for (const [ready, kept] of [[true, ''], [false, 'unavailable']]) {
-    const localWorkspace = { ready, error: ready ? 'quota' : 'unavailable', readFailed: true, fresh: new Set(), editors: {},
+    const localWorkspace = { ready, error: ready ? 'quota' : 'unavailable', readFailed: true, fresh: new Set(), edited: new Set(), editors: {},
       controller: { detach() {} } };
     runResets(['local-workspace'], { localWorkspace, setWorkspaceSyncState() {} });
     assert.equal(localWorkspace.error, kept);
@@ -313,4 +317,124 @@ test('SPEC-171 crossing midnight advances an untouched run date and month withou
   picked.listeners['window:focus']();
   assert.equal(picked.nodes['run-date'].value, '2026-10-20');
   assert.equal(picked.nodes['run-month'].value, '2026-08');
+});
+
+test('SPEC-175 clearAuth resets lastSessionRenewal and pageshow reconciles calendar day', () => {
+  const { context, listeners, calls, setToday } = calendarPage();
+  context.refreshDateLimits();
+  setToday('2026-12-07');
+  listeners['window:pageshow']({ persisted: false });
+  assert.deepEqual(calls, [], 'non-persisted pageshow does nothing');
+  listeners['window:pageshow']({ persisted: true });
+  assert.deepEqual(calls, ['invalidate:9', 'refresh'], 'persisted bfcache restore resumes calendar day');
+
+  const authSource = readText('frontend/app-auth.js');
+  assert.match(authSource, /function clearAuth[\s\S]*?lastSessionRenewal = -Infinity;/);
+  assert.match(authSource, /window\.addEventListener\('pageshow'[\s\S]*?reconcileStoredAuth\(\)/);
+});
+
+test('SPEC-175 workspace filters unrelated inputs, guards missing draft IDs and ignores stale queue renders', async () => {
+  const reads = [];
+  let saves = 0;
+  const harness = workspaceHarness(getSession => ({
+    get account() { return `https://example.test|aid:${getSession().account}`; },
+    detach() {},
+    read: () => { const gate = deferred(); reads.push(gate); return gate.promise; },
+    save: async () => { saves += 1; },
+  }));
+
+  harness.context.persistWorkspaceDrafts({ target: { id: 'agent-input' } });
+  assert.equal(saves, 0, 'typing in AI chat does not write IndexedDB drafts');
+
+  harness.context.persistWorkspaceDrafts({ target: { id: 'run-km' } });
+  assert.equal(saves, 1, 'typing in a tracked run form field still persists drafts');
+
+  // Stale renderWorkspaceQueue resolves after newer render and must not overwrite newer UI.
+  const firstRender = harness.context.renderWorkspaceQueue();
+  const secondRender = harness.context.renderWorkspaceQueue();
+  reads[1].resolve([]);
+  await secondRender;
+  assert.equal(harness.elements['workspace-status'].textContent, '已連線；新增成功的跑步會直接存到雲端');
+  reads[0].resolve([{ status: 'pending', operation: { operation_id: 'old', payload: { date: '2026-01-01', km: 5 } } }]);
+  await firstRender;
+  assert.equal(harness.elements['workspace-status'].textContent, '已連線；新增成功的跑步會直接存到雲端');
+});
+
+test('SPEC-175 export ignores 401 errors after session reset and blocks duplicate modal backups', async () => {
+  const elements = new Proxy({}, { get: (rows, id) => rows[id] ||= {
+    value: id === 'export-format' ? 'csv' : 'active', disabled: false, checked: true, textContent: '',
+    classList: { add() {}, remove() {} },
+  } });
+  const btn = { disabled: false, textContent: '匯出' };
+  let session = { generation: 1 }, calls = 0;
+  const gate = deferred();
+  const context = nodeVm.createContext({
+    document: { getElementById: id => elements[id], querySelector: () => btn,
+      body: { appendChild() {} }, createElement: () => ({ click() {}, remove() {} }) },
+    window: { URL: { createObjectURL: () => 'blob:x', revokeObjectURL() {} } },
+    setTimeout() {}, console, URLSearchParams,
+    appApi: {
+      API_BASE: '/api', authHeaders: () => ({}),
+      withRequestDeadline: job => job(),
+      authenticatedFetch: () => { calls++; return gate.promise; },
+      readAuthenticatedBody: async () => ({}),
+      readAuthenticatedError: async () => ({ detail: 'expired' }),
+    },
+    appCalendar: { localDateISO: () => '2026-12-26' },
+    captureAuthSession: () => session,
+    isCurrentAuthSession: value => value === session,
+    registerFeatureReset() {}, registerDialog() {}, registerUiActions() {},
+  });
+  nodeVm.runInContext(readText('frontend/app-exports.js'), context, { filename: 'app-exports.js' });
+
+  // Concurrent modal JSON backups (fromWorkspace = false) issue only one request.
+  const first = context.exportAccountData(false);
+  const second = context.exportAccountData(false);
+  assert.equal(calls, 1);
+  gate.resolve({ ok: true, headers: { get: () => null } });
+  await Promise.all([first, second]);
+
+  // 401 failure after sign-out does not write into #export-error.
+  const failing = deferred();
+  context.appApi.authenticatedFetch = () => failing.promise;
+  const pendingExport = context.doExport();
+  session = { generation: 2 };
+  failing.reject(new Error('登入已過期'));
+  await pendingExport;
+  assert.equal(elements['export-error'].textContent, '');
+});
+
+test('SPEC-175 spending drops stale charts on reload and marks shoes panel stale on failure', async () => {
+  const elements = nodes();
+  const dropped = [], stale = [];
+  const context = nodeVm.createContext({
+    document: { getElementById: id => elements[id], querySelector: () => ({ dataset: { panel: 'shoes' } }) },
+    coreData: { spendingSummary: null, monthlySpending: [], shoes: [], retiredShoes: [] },
+    appApi: { apiGet: async () => { throw new Error('offline'); } },
+    appCharts: { dropCharts: (...keys) => dropped.push(...keys) },
+    appShell: { markPanelStale: panel => stale.push(panel) },
+    applyCoreResource() {},
+    captureAuthSession: () => ({ generation: 1 }),
+    isCurrentAuthSession: () => true,
+    registerFeatureReset() {}, registerPanel() {}, registerResourceCache() {}, registerUiActions() {},
+    esc: text => String(text),
+  });
+  nodeVm.runInContext(readText('frontend/app-spending.js'), context, { filename: 'app-spending.js' });
+  context.renderSpendingCharts();
+  await new Promise(resolve => setImmediate(resolve));
+  assert.deepEqual(dropped, ['spending', 'spendingYearly']);
+  assert.deepEqual(elements['spending-table'].children, []);
+  assert.deepEqual(stale, ['shoes']);
+});
+
+test('SPEC-175 beginInlineEdit cancels a preexisting editor on the same table', () => {
+  const cancelled = [];
+  const context = nodeVm.createContext({
+    registerBusyCheck() {}, registerFeatureReset() {},
+  });
+  nodeVm.runInContext(readText('frontend/app-inline-editors.js'), context, { filename: 'app-inline-editors.js' });
+  const edits = nodeVm.runInContext('appInlineEdits', context);
+  edits.beginInlineEdit('shoe-table', () => cancelled.push('first'));
+  edits.beginInlineEdit('shoe-table', () => cancelled.push('second'));
+  assert.deepEqual(cancelled, ['first']);
 });

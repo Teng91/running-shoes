@@ -50,7 +50,9 @@ def changed_fields(row: Any, values: dict[str, Any]) -> dict[str, Any]:
     def comparable(name, value):
         if name in {"mileage", "baseline_mileage", "km", "adjustment_km", "monthly_km", "yearly_km", "expected_mileage"} and isinstance(value, (int, float)):
             return round(value, 2)
-        return value.replace(tzinfo=UTC) if isinstance(value, datetime) and value.tzinfo is None else value
+        if isinstance(value, datetime):
+            return value.replace(tzinfo=UTC) if value.tzinfo is None else value.astimezone(UTC)
+        return value
     return {name: value for name, value in values.items() if comparable(name, getattr(row, name)) != comparable(name, value)}
 
 
@@ -90,7 +92,12 @@ def _report_changes(plan: ImportTargets, backup: AccountBackup, changes: ImportC
     for report_item in backup.monthly_reports:
         period = (report_item.year, report_item.month)
         if period in plan.reports:
-            patch = changed_fields(plan.reports[period], report_item.model_dump(exclude_none=True))
+            values = report_item.model_dump(exclude_none=True)
+            for field_name in ("created_at", "updated_at"):
+                stamp = values.get(field_name)
+                if isinstance(stamp, datetime) and stamp.tzinfo is not None:
+                    values[field_name] = stamp.astimezone(UTC).replace(tzinfo=None)
+            patch = changed_fields(plan.reports[period], values)
             if patch:
                 changes.reports[period] = patch
 

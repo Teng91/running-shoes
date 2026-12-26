@@ -15,7 +15,7 @@ def create_shoe(db: Session, user_id: int, payload: schemas.ShoeCreate, *, max_s
             .filter(models.Shoe.user_id == user_id, models.Shoe.is_deleted.is_(False))
             .count()
         )
-        if isinstance(shoe_count, int) and shoe_count >= max_shoes:
+        if shoe_count >= max_shoes:
             raise Conflict("跑鞋資料已達上限")
         shoe = models.Shoe(
             **payload.model_dump(), baseline_mileage=payload.mileage, user_id=user_id
