@@ -2,6 +2,18 @@
 
 ## [Unreleased]
 
+## [5.7.19] - 2026-12-26
+
+### Fixed
+- **操作端點、併發刪帳號與 Strava 匯入邊界**（SPEC-175）：`POST /api/operations` 拒收非標準 JSON `NaN`/`Infinity`（回 400 而非 500）與 `delete`/`history.restore` 的多餘欄位；帳號併發刪除後寫入端點回 `401` 而非外鍵 500；Strava CSV 缺少時間欄時不再誤讀匿名空欄 `""`；裝備對應拒收 JSON 布林值；編輯已軟刪鞋款的跑步時允許原樣帶入同一個 `shoe_id`。
+- **備份還原、分析與保存邊界**（SPEC-175）：備份還原將帶時區偏移的月報與 Strava 匯入時間統一轉成 UTC（`update` 重匯不再誤報變更）、`merge` 模式累加月跑量精確進位、`BackupRaceResult` 拒收未來日期、跨來源／v1 還原尊重 `run_tombstones.strava_id` 不再復活已刪 Strava 活動；`dashboard_analytics` 檢視 `goal.start_year` 之前的月份正確計算 `daily_average_km`；`shoe_analytics` 與 `shoe_timeline` 的退役預測與日期邊界對齊 `as_of`；`retention.py` 同時間戳回執保留精確上限；用戶端傳輸中途斷線在結構化日誌記為 `499`。
+- **前端工作區、續期、匯出與表單隔離**（SPEC-175）：`clearAuth()` 重設 `lastSessionRenewal`，`pageshow`（bfcache）重核登入狀態、續期與跨日；`app-workspace.js` 過濾非工作區表單輸入避免每次鍵擊寫入 IndexedDB、佇列渲染補序號、草稿還原防呆缺失 DOM ID；`app-exports.js` 套用逾時保護、登出後忽略 401 錯誤並阻擋 modal JSON 連點；`app-spending.js`／`app-goals.js`／`app-pace-charts.js` 失敗補 `markPanelStale()` 並於重載前清除舊支出圖表；`app-race-goal.js`／`app-race-results.js`／`app-account.js` 改用 operation token 鎖與自動更新忙碌保護；`beginInlineEdit()` 覆寫前先取消既有行內編輯。
+- **回滾腳本與工具健全度**（SPEC-175）：`rollback_schema_twelve.sql` 先清除暫時 `email_codes` 列以免 schema-11 刪除帳號觸發外鍵失敗；`rollback_schema_thirteen.sql` 新建月跑量 ID 高於 `entity_sequences` 不再重用已刪 ID；`claude_stop_hook.py` 隔離子行程群組。
+
+### Changed
+- **移除未使用的原生加密依賴與死碼**（SPEC-175）：`requirements.in` 由 `pyjwt[crypto]` 改為 `pyjwt`，自生產映像移除未使用的 `cryptography`、`cffi`、`pycparser`；移除 `models.py` 未使用的 11 個 ORM `relationship`、`schemas.py` 不可達分支、`insights.py` 重複區域別名與 `app-dashboard.js` 死 `try/catch`。
+- **補強檢查腳本與同步文件**（SPEC-175）：清零 `mypy scripts` 10 處型別錯誤、升級後端循環 import 測試為完整傳遞 DFS、強化 `.mjs` 禁用瀏覽器全域檢查、納入 `SECURITY.md` 與 `diagnostics-*` 文件驗證，並修正 `README.md`、`docs/user-guide.md`、`AGENTS.md` 與測試過時註解。
+
 ## [5.7.17] - 2026-12-26
 
 ### Fixed

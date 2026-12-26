@@ -12,9 +12,11 @@ function accountContext(elements, globals = {}) {
   const context = runContext({
     document: { getElementById: id => elements[id], querySelector: () => submit },
     API_BASE: '/api', translateError: value => value, esc: text => String(text).replace(/[&<>"]/g, c => `&#${c.charCodeAt(0)};`),
-    confirm: () => true, currentUser: 'Demo', ...globals,
+    confirm: () => true, currentUser: 'Demo',
+    authRequest: (url, options) => context.fetch(url, options),
+    ...globals,
   });
-  vm.runInContext(`let registrationMode = null;\nlet adminRequestId = 0;\nlet logoutEverywhereRunning = false;\n${['loadRegistrationMode', 'refreshAdminEntry', 'openAdminModal', 'closeAdminModal', 'inviteStatus', 'formatInviteExpiry',
+  vm.runInContext(`let registrationMode = null;\nlet registrationModeRequestId = 0;\nlet mailEnabled = false;\nlet adminRequestId = 0;\nlet invitesRequestId = 0;\nlet deleteAccountOp = 0;\nlet deleteAccountActiveOp = 0;\nlet logoutEverywhereOp = 0;\nlet logoutEverywhereActiveOp = 0;\n${['loadRegistrationMode', 'refreshAdminEntry', 'openAdminModal', 'closeAdminModal', 'inviteStatus', 'formatInviteExpiry',
     'loadInvites', 'createInvite', 'revokeInvite', 'deleteInvite', 'deleteInactiveInvites', 'adminResetPassword', 'deleteAccount', 'logoutEverywhere'].map(extract).join('\n')}`, context);
   return { context, submit };
 }
@@ -178,7 +180,7 @@ test('SPEC-092 a second click while logging out everywhere sends nothing', async
   await context.logoutEverywhere();
   assert.equal(posts, 1); assert.equal(confirms, 1, 'the second click does not ask again');
   release({ ok: true }); await first;
-  assert.equal(vm.runInContext('logoutEverywhereRunning', context), false);
+  assert.equal(vm.runInContext('logoutEverywhereActiveOp', context), 0);
 });
 
 test('SPEC-166 admins can delete individual invites or clear inactive ones with confirmation', async () => {

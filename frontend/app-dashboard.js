@@ -45,12 +45,7 @@ function formatKmTotal(km) {
 let runTotalsRequestId = 0;
 async function renderRunTotalCard() {
   const requestId = ++runTotalsRequestId;
-  let result;
-  try {
-    result = await resourceStore.read('run-totals', { refresh: false, loader: () => appApi.apiGet('/runs/totals') });
-  } catch (error) {
-    result = { status: 'rejected', error };
-  }
+  const result = await resourceStore.read('run-totals', { refresh: false, loader: () => appApi.apiGet('/runs/totals') });
   if (!resourceStore.current(result) || requestId !== runTotalsRequestId) return;
   if (result.status === 'rejected') appShell.markPanelStale('shoes'); // read again the next time it is shown
   const card = document.getElementById('run-total');

@@ -478,7 +478,7 @@ def test_offsite_backup_keeps_every_scheduled_workflow_enabled():
 
 
 def test_every_action_from_another_repository_is_pinned_to_a_commit():
-    """SPEC-087: a moved tag must not change what runs next to FLY_API_TOKEN or BACKUP_PASSPHRASE.
+    """SPEC-087/SPEC-148: a moved tag must not change what runs next to FLY_API_TOKEN or BACKUP_AGE_RECIPIENT.
 
     Dependabot (``.github/dependabot.yml``) updates the commit and its release comment together.
     """

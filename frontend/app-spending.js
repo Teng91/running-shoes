@@ -1,5 +1,5 @@
 // SPEC-115: spending's own sort and money format (it is their only user).
-const byDate = (a, b) => new Date(a.date) - new Date(b.date);
+const byDate = (a, b) => String(a.date || '').localeCompare(String(b.date || ''));
 function fmtMoney(v) {
   return '$' + Math.round(v).toLocaleString();
 }
@@ -30,6 +30,7 @@ async function loadSpendingData() {
     if (document.querySelector('.tab-panel.active')?.dataset.panel === 'shoes') renderSpendingCharts();
   } catch (error) {
     if (error.name === 'AbortError' || !isCurrentAuthSession(session) || requestId !== spendingLoadRequestId) return;
+    appShell.markPanelStale('shoes');
     document.getElementById('spending-cards').innerHTML = `<div class="card"><div class="card-sub">支出載入失敗：${esc(error.message)}</div><button class="btn btn-edit" data-click="load-spending">重試</button></div>`;
   } finally {
     if (requestId === spendingLoadRequestId) spendingLoadPending = false;
@@ -39,6 +40,8 @@ async function loadSpendingData() {
 // Spending summaries, charts, and detail table.
 function renderSpendingCharts() {
   if (!coreData.spendingSummary) {
+    appCharts.dropCharts('spending', 'spendingYearly');
+    document.getElementById('spending-table').replaceChildren();
     document.getElementById('spending-cards').innerHTML = '<div class="card"><div class="card-sub">支出載入中…</div></div>';
     loadSpendingData();
     return;

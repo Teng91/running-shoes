@@ -66,8 +66,10 @@ def _shoe_analytics(shoe: models.Shoe, statistics: dict, as_of: date) -> dict:
         "km": round_metric(statistics["km"]), "count": statistics["count"], "days": statistics["days"],
     }
     km_30, km_90 = round_metric(statistics["km_30"]), round_metric(statistics["km_90"])
+    first_run = statistics["first"]
+    has_runs_as_of = first_run is not None and first_run <= as_of.isoformat()
     forecast = retirement_forecast(
-        shoe, km_90, as_of, has_runs=statistics["count"] > 0, first_run=statistics["first"]
+        shoe, km_90, as_of, has_runs=has_runs_as_of, first_run=first_run if has_runs_as_of else None
     )
     costs = shoe_metrics(shoe)
 
@@ -144,7 +146,6 @@ def dashboard_analytics(
     ).all()
     month_metrics = _run_metrics(month_runs)
     prev_metrics = _run_metrics(prev_runs)
-    comparison_current = month_metrics
     comparison_previous = _run_metrics([run for run in prev_runs if run.date <= period.previous_end])
     goal = goal_progress.goal_progress(db, user_id, year, month, as_of=as_of)
 
@@ -152,13 +153,13 @@ def dashboard_analytics(
         "period": {"year": year, "month": month},
         "month": month_metrics,
         "previous_month": {"year": prev_year, "month": prev_month, **prev_metrics},
-        "month_delta_km": round_metric(comparison_current["km"] - comparison_previous["km"]),
+        "month_delta_km": round_metric(month_metrics["km"] - comparison_previous["km"]),
         "comparison": {
             "label": period.comparison_label,
             "through_day": period.comparison_day,
-            "current_km": comparison_current["km"],
+            "current_km": month_metrics["km"],
             "previous_km": comparison_previous["km"],
-            "delta_km": round_metric(comparison_current["km"] - comparison_previous["km"]),
+            "delta_km": round_metric(month_metrics["km"] - comparison_previous["km"]),
         },
         "recent_7_days": _recent_seven_days(db, user_id, _seven_day_end(selected, current, as_of)),
         "goal": goal,
@@ -254,21 +255,21 @@ def _month_forecast(goal: dict, selected: tuple[int, int], current: tuple[int, i
     """The current month projects today's pace; a past month is final; a future one is zero."""
     days_in_month = monthrange(*selected)[1]
     if selected == current:
-        projected = round_metric(goal["month_km"] / max(1, as_of.day) * days_in_month)
+        elapsed_days = as_of.day
+        projected = round_metric(goal["month_km"] / max(1, elapsed_days) * days_in_month)
         forecast_state = "current"
     elif selected < current:
+        elapsed_days = days_in_month
         projected = round_metric(goal["month_km"])
         forecast_state = "past"
     else:
+        elapsed_days = 0
         projected = 0.0
         forecast_state = "future"
     return {
         "state": forecast_state,
         "projected_month_km": projected,
-        "daily_average_km": (
-            round_metric(goal["month_km"] / max(1, goal["elapsed_days"]))
-            if goal["elapsed_days"] else 0.0
-        ),
+        "daily_average_km": round_metric(goal["month_km"] / elapsed_days) if elapsed_days else 0.0,
         "required_daily_km": goal["required_daily_km"],
         "required_weekly_km": (
             round_metric(float(goal["required_daily_km"]) * 7)

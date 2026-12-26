@@ -396,18 +396,35 @@ def test_private_attributes_of_imported_objects_are_not_module_calls(tmp_path, m
 
 
 def test_backend_modules_have_no_import_cycle_even_for_type_checking():
-    """SPEC-142: the import field patches read the plan through a Protocol, not the plan module."""
-    import ast
-
+    """SPEC-142/SPEC-175: no backend import cycle of any length, including relative/TYPE_CHECKING imports."""
     backend = check_architecture.ROOT / "backend"
-    edges: dict[str, set[str]] = {}
-    for path in backend.rglob("*.py"):
-        module = ".".join(path.relative_to(check_architecture.ROOT).with_suffix("").parts)
-        for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
-            if isinstance(node, ast.ImportFrom) and node.module and node.module.startswith("backend"):
-                edges.setdefault(module, set()).add(node.module)
-    cycles = sorted(f"{a} <-> {b}" for a, targets in edges.items() for b in targets
-                    if a < b and a in edges.get(b, set()))
+    paths = {
+        ".".join(path.relative_to(check_architecture.ROOT).with_suffix("").parts): path
+        for path in backend.rglob("*.py")
+    }
+    edges = {
+        module: {target for target in check_architecture.project_dependencies(path) if target in paths and target != module}
+        for module, path in paths.items()
+    }
+    state: dict[str, int] = {}
+    stack: list[str] = []
+    cycles: list[str] = []
+
+    def visit(node: str) -> None:
+        state[node] = 1
+        stack.append(node)
+        for target in sorted(edges.get(node, ())):
+            if state.get(target) == 1:
+                start = stack.index(target)
+                cycles.append(" -> ".join([*stack[start:], target]))
+            elif state.get(target, 0) == 0:
+                visit(target)
+        stack.pop()
+        state[node] = 2
+
+    for module in sorted(edges):
+        if state.get(module, 0) == 0:
+            visit(module)
     assert cycles == []
 
 

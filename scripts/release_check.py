@@ -95,9 +95,12 @@ def _read_json(fetcher, path: str) -> dict:
 def _check_health_and_contract(fetcher) -> None:
     """Live and ready at this repository's schema version, and every contracted API route present."""
     live, ready = _read_json(fetcher, "/health/live"), _read_json(fetcher, "/health/ready")
-    expected_schema = int(re.search(
+    schema_match = re.search(
         r"CURRENT_SCHEMA_VERSION = (\d+)", (ROOT / "backend/migrations.py").read_text(encoding="utf-8")
-    )[1])
+    )
+    if schema_match is None:
+        raise ValueError("CURRENT_SCHEMA_VERSION not found in backend/migrations.py")
+    expected_schema = int(schema_match[1])
     if live.get("status") != "ok" or ready.get("status") != "ok" or ready.get("schema_version") != expected_schema:
         raise ValueError("health/readiness or database schema version mismatch")
     contract = _read_json(fetcher, "/openapi.json").get("paths", {})

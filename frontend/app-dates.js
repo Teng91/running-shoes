@@ -68,6 +68,9 @@ function resumeCalendarDay() {
 window.addEventListener('account-timezone', resumeCalendarDay);
 
 window.addEventListener('focus', resumeCalendarDay);
+window.addEventListener('pageshow', event => {
+  if (event.persisted) resumeCalendarDay();
+});
 document.addEventListener('visibilitychange', () => {
   if (document.visibilityState === 'visible') resumeCalendarDay();
 });
