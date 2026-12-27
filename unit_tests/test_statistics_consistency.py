@@ -10,7 +10,8 @@ from sqlalchemy import event
 from backend import models
 from backend.dependencies import get_db
 from backend.main import app
-from backend.read_models import goal_progress
+from backend.read_models import goal_progress, insights, report_snapshot
+from backend.read_models.shoe_statistics import usage_by_shoe
 from backend.tools import db_tools
 
 
@@ -341,4 +342,38 @@ def test_lifecycle_thresholds_agree_at_rounding_boundaries(db, user_with_token):
     assert [(row["shoe_id"], row["usage_percent"], row["near_end"]) for row in pair_suggestions] == [
         (near_monitor.id, 80.0, False),
         (near_replace.id, 90.0, True),
+    ]
+
+
+def test_dashboard_and_monthly_report_share_the_same_shoe_totals(db, user_with_token):
+    """SPEC-181: both read models take each shoe's month from usage_by_shoe."""
+    user, _token = user_with_token
+    other = models.User(username="usage-other", hashed_password="synthetic")
+    db.add(other)
+    db.flush()
+    light = models.Shoe(user_id=user.id, brand="A", model="Light", date="2026-01-01")
+    heavy = models.Shoe(user_id=user.id, brand="B", model="Heavy", date="2026-01-01")
+    deleted = models.Shoe(user_id=user.id, brand="Secret", model="Gone", date="2026-01-01", is_deleted=True)
+    foreign = models.Shoe(user_id=other.id, brand="Private", model="Theirs", date="2026-01-01")
+    db.add_all([light, heavy, deleted, foreign])
+    db.flush()
+    db.add_all([
+        models.Run(user_id=user.id, shoe_id=light.id, date="2026-10-01", km=3.335),
+        models.Run(user_id=user.id, shoe_id=heavy.id, date="2026-10-02", km=10.1),
+        models.Run(user_id=user.id, shoe_id=heavy.id, date="2026-10-03", km=10.2),
+        models.Run(user_id=user.id, shoe_id=deleted.id, date="2026-10-04", km=7),
+        models.Run(user_id=user.id, shoe_id=foreign.id, date="2026-10-05", km=1),
+        models.Run(user_id=other.id, shoe_id=foreign.id, date="2026-10-05", km=99),
+    ])
+    db.commit()
+
+    runs = db.query(models.Run).filter(models.Run.user_id == user.id).all()
+    assert [(row.shoe_id, row.name, row.run_count) for row in usage_by_shoe(db, user.id, runs)] == [
+        (heavy.id, "B Heavy", 2), (deleted.id, "鞋款已刪除", 1), (light.id, "A Light", 1), (foreign.id, "鞋款已刪除", 1),
+    ]
+    assert usage_by_shoe(db, user.id, []) == []
+    dashboard = insights.dashboard_analytics(db, user.id, 2026, 10, today=date(2026, 10, 20))["shoe_usage"]
+    report = report_snapshot.build_report_stats(db, user.id, 2026, 10, today=date(2026, 10, 20))["month_run_stats"]
+    assert [(row["name"], row["km"], row["count"]) for row in dashboard] == [
+        (row["shoe"], row["km"], row["wear_count"]) for row in report["runs_per_shoe"]
     ]

@@ -59,27 +59,13 @@ async function renderTrends() {
   }
   const requestId = ++trendsRequestId;
   const windowEnd = weeklyWindowEnd;
-  let trends;
-  try {
-    const result = await resourceStore.read('training-trends', {
-      key: windowEnd ? `${year}|${windowEnd}` : String(year), refresh: false,
-      loader: async () => {
-        const query = windowEnd ? `&weeks_end=${encodeURIComponent(windowEnd)}` : '';
-        const value = await appApi.apiGet(`/analytics/trends?year=${year}${query}`);
-        if (!Array.isArray(value.daily) || !Array.isArray(value.weekly) || !value.cumulative) {
-          throw new Error('訓練趨勢資料格式錯誤');
-        }
-        return value;
-      },
-    });
-    if (!resourceStore.current(result) || requestId !== trendsRequestId) return;
-    if (result.status === 'rejected') throw result.error;
-    trends = result.value;
-  } catch (error) {
-    console.error('載入訓練趨勢失敗:', error);
-    if (requestId === trendsRequestId) appShell.markPanelStale('monthly');
-    return;
-  }
+  const query = windowEnd ? `&weeks_end=${encodeURIComponent(windowEnd)}` : '';
+  const trends = await appShell.loadPanelData('monthly', 'training-trends', {
+    path: `/analytics/trends?year=${year}${query}`, key: windowEnd ? `${year}|${windowEnd}` : String(year), label: '訓練趨勢',
+    valid: value => Array.isArray(value.daily) && Array.isArray(value.weekly) && !!value.cumulative,
+    isLatest: () => requestId === trendsRequestId,
+  });
+  if (!trends) return;
   // The panel dropped its old charts, so trends that arrive on another tab redraw it later.
   if (document.querySelector('.tab-panel.active')?.dataset.panel !== 'monthly') {
     appShell.markPanelStale('monthly');

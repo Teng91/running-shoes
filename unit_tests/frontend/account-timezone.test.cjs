@@ -109,10 +109,10 @@ function zoneContext(elements, globals = {}) {
     captureAuthSession: () => ({ account: session.account }), isCurrentAuthSession: () => session.current, ...globals,
   });
   const common = source.match(/const COMMON_TIME_ZONES = \[[^\]]+\];/)[0];
-  vm.runInContext([`let adminRequestId = 0;\nconst accountActionLocks = new Set();\nlet accountTimeZone = null;\nlet timeZoneOptions = null;\n${common}`,
+  vm.runInContext([`let adminRequestId = 0;\nlet accountTimeZone = null;\nlet timeZoneOptions = null;\n${common}`,
     ...['refreshAdminEntry', 'timeZoneKey', 'announceTimeZone', 'applyAccountTimeZone', 'restoreAccountTimeZone',
       'deviceTimeZone', 'timeZoneOffsetLabel', 'timeZoneChoices', 'renderTimeZoneSection', 'chooseDeviceTimeZone',
-      'saveTimeZone'].map(extract)].join('\n'), context);
+      'accountOperations', 'saveTimeZone'].map(extract)].join('\n'), context);
   context.deviceTimeZone = () => 'Asia/Tokyo';
   return { context, stored, events, session };
 }

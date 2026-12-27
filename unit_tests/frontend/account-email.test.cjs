@@ -12,12 +12,11 @@ function emailContext(elements, globals = {}) {
     authRequest: (url, options) => context.fetch(url, options),
     ...globals,
   });
-  const names = ['publicPost', 'cancelResetPassword', 'showResetForm', 'showResetError', 'sendResetCode', 'handleResetPassword', 'renderEmailSection',
+  const names = ['accountOperations', 'publicPost', 'cancelResetPassword', 'showResetForm', 'showResetError', 'sendResetCode', 'handleResetPassword', 'renderEmailSection',
     'showBoundEmail', 'sendEmailCode', 'confirmEmailCode', 'removeEmail', 'loadRegistrationMode'];
   vm.runInContext([
-    'let registrationMode = null;', 'let registrationModeRequestId = 0;', 'const accountActionLocks = new Set();', 'let mailEnabled = false;',
+    'let registrationMode = null;', 'let registrationModeRequestId = 0;', 'let mailEnabled = false;',
     'let emailRequestId = 0;', 'let resetPasswordController = null;',
-    'let changePasswordOp = 0;', 'let changePasswordActiveOp = 0;',
     ...names.map(extract),
   ].join('\n'), context);
   return context;

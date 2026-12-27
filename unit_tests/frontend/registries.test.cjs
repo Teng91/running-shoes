@@ -1,6 +1,6 @@
 // SPEC-135: features register their dialogs, update busy checks and redraws with the shell,
 // so shared scripts never call a feature function by name.
-const { runContext, test, assert, vm, extract, htmlSource, readText, scriptPaths, panelWiring, featureRegistrations, transportContext } = require('./helpers.cjs');
+const { runContext, test, assert, vm, extract, htmlSource, readText, scriptPaths, scriptSource, panelWiring, featureRegistrations, transportContext } = require('./helpers.cjs');
 
 const withoutComments = file => readText(file).replace(/\/\/.*$/gm, '');
 
@@ -292,4 +292,14 @@ test('SPEC-145 the settings modal runs the open and close hooks features registe
   // History and restore register themselves; the account restore asks for new history through the shell.
   assert.match(withoutComments('frontend/app-history.js'), /onWorkspaceModalOpen\(\(\) => \{ void loadWorkspaceHistory\(\); \}\)/);
   assert.match(withoutComments('frontend/app-account-restore.js'), /refreshPanels\('account-history'\)/);
+});
+
+test('SPEC-181 requests, panel reads and sign-in steps are written once', () => {
+  assert.doesNotMatch(scriptSource, /ActiveOp\b|ActionLocks\b/, 'one request at a time goes through appForms.getFormOperations');
+  for (const resource of ['training-trends', 'annual-summary', 'year-review', 'shoe-timeline', 'shoe-distance-mix',
+    'home-summary', 'race-readiness', 'pace-analysis', 'personal-bests', 'race-results']) {
+    assert.doesNotMatch(scriptSource, new RegExp(`resourceStore\\.read\\('${resource}'`), `${resource} is read by loadPanelData`);
+  }
+  assert.equal(scriptSource.match(/authPost\('\/auth\/login'/g).length, 2, 'sign-in and sign-up');
+  assert.equal(scriptSource.match(/resetAuthInputs\(\);\s+resetAppLayout\(\);/g).length, 1, 'one way into the app');
 });

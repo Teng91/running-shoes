@@ -14,9 +14,9 @@ test('startup and login show progress until the application is ready', () => {
   assert.doesNotMatch(source, /body \{[^}]*opacity:\s*0/);
 
   const initSource = extract('init');
-  const loginSource = extract('handleLogin');
+  const loginSource = extract('handleLogin') + extract('openSignedInApp');
   assert.match(initSource, /showAppView\(\{ keepBoot: true \}\)[\s\S]+await appShell\.loadData\(\);[\s\S]+hideAppBoot\(\)/);
-  assert.match(loginSource, /showAppBoot\('正在登入並載入資料…'\)[\s\S]+await appShell\.loadData\(\);[\s\S]+hideAppBoot\(\)/);
+  assert.match(loginSource, /showAppBoot\('正在登入並載入資料…'\)[\s\S]+await openSignedInApp\(authenticatedSession\);[\s\S]+await appShell\.loadData\(\);[\s\S]+hideAppBoot\(\)/);
   assert.match(source, /showAppBootError\('載入時間比預期久/);
   assert.match(source, /appFeatures\.initializeFeatureLifecycle\(\)\.then\(/);
   assert.match(source, /return init\(\);[\s\S]+\.catch\(error =>/);
@@ -50,7 +50,10 @@ test('successful login and logout clear every authentication field', () => {
   context.resetAuthInputs();
   assert.deepEqual(ids.map(id => elements[id].value), ids.map(() => ''));
   assert.match(extract('clearAuth'), /resetAuthInputs\(\)/);
-  assert.match(extract('handleLogin'), /setAuth\(data\.access_token, username\);[\s\S]+resetAuthInputs\(\)/);
+  for (const name of ['handleLogin', 'handleRegister']) {
+    assert.match(extract(name), /setAuth\(data\.access_token, username\);[\s\S]+await openSignedInApp\(authenticatedSession\);/, name);
+  }
+  assert.match(extract('openSignedInApp'), /resetAuthInputs\(\)/);
   // SPEC-055 supersedes the disabled autocomplete: fields are still cleared on every
   // auth transition, and password managers may fill them on the owner's request.
   assert.match(htmlSource, /id="login-password" type="password" autocomplete="current-password"/);

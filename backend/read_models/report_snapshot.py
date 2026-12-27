@@ -23,7 +23,7 @@ from backend.read_models.run_statistics import (
     period_distances,
     run_period,
 )
-from backend.read_models.shoe_matching import DELETED_SHOE_NAME, shoe_label
+from backend.read_models.shoe_statistics import usage_by_shoe
 
 REPORT_SECTIONS = ["本月總覽", "趨勢解讀", "鞋款壽命與退役提醒", "下月建議"]
 
@@ -47,32 +47,9 @@ def _month_run_stats(
     runs = query.all()
     total_km = round_metric(sum(r.km for r in runs))
     run_days = len({r.date for r in runs})
-    per_shoe: dict[int, float] = {}
-    per_shoe_count: dict[int, int] = {}
-    shoe_names: dict[int, str] = {}
-    if runs:
-        shoe_rows = (
-            db.query(models.Shoe.id, models.Shoe.brand, models.Shoe.model)
-            .filter(
-                models.Shoe.user_id == user_id,
-                models.Shoe.is_deleted.is_(False),
-                models.Shoe.id.in_({r.shoe_id for r in runs}),
-            )
-            .all()
-        )
-        shoe_names = {row.id: shoe_label(row.brand, row.model) for row in shoe_rows}
-        for run in runs:
-            per_shoe[run.shoe_id] = per_shoe.get(run.shoe_id, 0.0) + run.km
-            per_shoe_count[run.shoe_id] = per_shoe_count.get(run.shoe_id, 0) + 1
-
-    totals = sorted(per_shoe.items(), key=lambda pair: pair[1], reverse=True)
     shoe_breakdown = [
-        {
-            "shoe": shoe_names.get(shoe_id, DELETED_SHOE_NAME),
-            "km": round_metric(km),
-            "wear_count": per_shoe_count[shoe_id],
-        }
-        for shoe_id, km in totals
+        {"shoe": usage.name, "km": round_metric(usage.km), "wear_count": usage.run_count}
+        for usage in usage_by_shoe(db, user_id, runs)
     ]
     primary = (
         {"shoe": shoe_breakdown[0]["shoe"], "km": shoe_breakdown[0]["km"]}

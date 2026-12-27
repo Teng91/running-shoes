@@ -270,27 +270,13 @@ function renderShoeSuggestion(suggestion) {
 
 async function renderHomeSummary() {
   const requestId = ++homeSummaryRequestId;
-  let summary;
-  try {
-    // Keyed by the local date: rest days change at midnight.
-    const result = await resourceStore.read('home-summary', {
-      key: appCalendar.localDateISO(), refresh: false,
-      loader: async () => {
-        const value = await appApi.apiGet('/analytics/home');
-        if (!Array.isArray(value?.suggestion)) {
-          throw new Error('選鞋建議資料格式錯誤');
-        }
-        return value;
-      },
-    });
-    if (!resourceStore.current(result) || requestId !== homeSummaryRequestId) return;
-    if (result.status === 'rejected') throw result.error;
-    summary = result.value;
-  } catch (error) {
-    console.error('載入選鞋建議失敗:', error);
-    if (requestId === homeSummaryRequestId) appShell.markPanelStale('runs');
-    return;
-  }
+  // Keyed by the local date: rest days change at midnight.
+  const summary = await appShell.loadPanelData('runs', 'home-summary', {
+    path: '/analytics/home', key: appCalendar.localDateISO(), label: '選鞋建議',
+    valid: value => Array.isArray(value?.suggestion),
+    isLatest: () => requestId === homeSummaryRequestId,
+  });
+  if (!summary) return;
   renderShoeSuggestion(summary.suggestion);
 }
 

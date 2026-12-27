@@ -50,7 +50,7 @@ test('SPEC-024 goal drafts survive redraw and save acknowledgements', async () =
     monthlyMileages: [], goalProgressCache: new Map(), loadGoalProgress() {},
     apiPut: (_, payload) => { writes.push(payload); return writes.length === 1 ? pending.promise : Promise.resolve({ ...payload, version: 3 }); },
   });
-  vm.runInContext('let goalSaveOperation = null, goalProgressRequestId = 0;\n' +
+  vm.runInContext('let goalProgressRequestId = 0;\n' +
     [extract('renderGoalProgress'), extract('saveRunningGoal')].join('\n'), context);
   context.refreshPanels = () => context.renderGoalProgress();
   context.renderGoalProgress(); elements['goal-monthly-km'].value = '180';

@@ -11,6 +11,7 @@ from backend import models
 from backend.read_models import goal_progress
 from backend.read_models.rounding import round_metric
 from backend.read_models.run_statistics import TRAINING_RUN, sum_run_distance
+from backend.read_models.shoe_statistics import shoes_by_status
 from backend.read_models.trends import days_run_before, run_streaks, trends_end
 from backend.shoe_metrics import shoe_lifecycle, shoe_metrics
 
@@ -19,19 +20,9 @@ DISTANCE_BUCKETS = ((0.0, 5.0, "<5"), (5.0, 10.0, "5–10"), (10.0, 15.0, "10–
                     (15.0, 20.0, "15–20"), (20.0, None, "≥20"))
 
 
-def _active_shoes(db: Session, user_id: int) -> list[models.Shoe]:
-    return (
-        db.query(models.Shoe)
-        .filter(models.Shoe.user_id == user_id, models.Shoe.is_deleted.is_(False),
-                models.Shoe.is_retired.is_(False))
-        .order_by(models.Shoe.id)
-        .all()
-    )
-
-
 def shoe_suggestion(db: Session, user_id: int, as_of: date) -> list[dict]:
     """Rank active shoes to wear next: longest rested first, worn-out pairs last."""
-    shoes = _active_shoes(db, user_id)
+    shoes = shoes_by_status(db, user_id, retired=False)
     last_runs = dict(
         db.query(models.Run.shoe_id, func.max(models.Run.date))
         .filter(models.Run.user_id == user_id, models.Run.date <= as_of.isoformat())

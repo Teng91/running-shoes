@@ -161,7 +161,7 @@ test('saving a running goal invalidates goal-dependent caches including training
     monthlyMileages: [{ year: 2026, month: 5, km: 80 }],
     refreshPanels: () => { refreshCalls += 1; },
   });
-  vm.runInContext(`let goalSaveOperation = null, goalProgressRequestId = 0;\n${extract('saveRunningGoal')}`, context);
+  vm.runInContext(`let goalProgressRequestId = 0;\n${extract('saveRunningGoal')}`, context);
   context.prepareGoalForm();
   nodes['goal-monthly-km'].value = '180';
 

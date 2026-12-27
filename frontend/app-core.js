@@ -31,6 +31,25 @@ function markPanelStale(name) {
   renderedPanels.delete(name);
 }
 
+// SPEC-181: how a panel reads its own analytics: once per key, kept only when valid(value) holds.
+// Returns null when there is nothing to draw: the request is no longer the newest (isLatest) or
+// belongs to an ended session, or it failed, which is logged and read again when the panel is shown.
+async function loadPanelData(panel, resource, { path, key = '', label, valid, isLatest }) {
+  const result = await resourceStore.read(resource, {
+    key, refresh: false,
+    loader: async () => {
+      const value = await appApi.apiGet(path);
+      if (!valid(value)) throw new Error(`${label}資料格式錯誤`);
+      return value;
+    },
+  });
+  if (!resourceStore.current(result) || !isLatest()) return null;
+  if (result.status === 'fulfilled') return result.value;
+  console.error(`載入${label}失敗:`, result.error);
+  markPanelStale(panel);
+  return null;
+}
+
 function resetPanelRendering() {
   invalidatePanels();
   renderedPanels.clear();
@@ -188,6 +207,7 @@ const appShell = Object.freeze({
   refreshPanels: resource => refreshPanels(resource),
   renderActivePanel: () => renderActivePanel(),
   markPanelStale: name => markPanelStale(name),
+  loadPanelData: (panel, resource, request) => loadPanelData(panel, resource, request),
   switchTab: name => switchTab(name),
   setMobileMenu: open => setMobileMenu(open),
 });
