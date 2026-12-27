@@ -185,6 +185,94 @@ test('SPEC-019 request cancellation does not retry and SSE remains outside the J
   assert.equal(vm.runInContext('activeHttpRequests.size', context), 0);
 });
 
+// The real transport with the export, report and startup scripts. Timers are held, so a test fires a
+// deadline itself; every response sends its headers and then leaves its body unread until cancelled.
+function stalledBodyContext(status = 200) {
+  const nodes = new Proxy({}, { get: (rows, id) => rows[id] ||= { value: '2026-11', checked: true, disabled: false, textContent: '',
+    replaceChildren() {}, classList: { add() {}, remove() {}, toggle() {}, contains: () => false } } });
+  const state = { nodes, timers: new Map(), signals: [], reading: 0, downloads: 0, resets: {}, busy: null, dialogButton: { disabled: false, textContent: '匯出' } };
+  let nextTimer = 0;
+  const context = transportContext({ URLSearchParams, console: { error() {}, warn() {} },
+    setTimeout: (callback, delay) => { state.timers.set(++nextTimer, { callback, delay }); return nextTimer; },
+    clearTimeout: id => state.timers.delete(id),
+    registerFeatureReset: (name, reset) => { state.resets[name] = reset; }, registerBusyCheck: check => { state.busy ||= check; },
+    registerDialog() {}, registerUiActions() {}, registerPanel() {},
+    appCalendar: { localDateISO: () => '2026-12-27', appCalendarDate: () => ({ year: 2026, month: 12 }) },
+    document: { getElementById: id => nodes[id], querySelector: () => state.dialogButton, body: { appendChild() {} },
+      createElement: () => ({ click() { state.downloads++; }, remove() {} }) },
+    resetAppLayout() {}, refreshDateLimits() {}, hideAppBoot() {}, showLoginView() {},
+    showAppView: options => { state.shown = options; }, appShell: { loadData: async () => { state.loaded = true; } },
+  });
+  context.fetch = async (_url, { signal }) => {
+    state.signals.push(signal);
+    const body = () => { state.reading++; return new Promise((_, reject) => signal.addEventListener('abort', () => reject(signal.reason))); };
+    return { ok: status < 400, status, headers: { get: () => null }, json: body, blob: body };
+  };
+  for (const file of ['app-exports.js', 'app-reports.js']) nodeVm.runInContext(readText('frontend/' + file), context, { filename: file });
+  nodeVm.runInContext(extract('init'), context);
+  state.untilReading = async () => { while (!state.reading) await new Promise(setImmediate); };
+  state.expire = () => { for (const { callback } of [...state.timers.values()]) callback(); };
+  return { context, state };
+}
+
+test('TENG-80 a body that stalls after its headers ends at the deadline and frees the screen', async () => {
+  const cases = [
+    ['shoe export', 90_000, context => context.doExport(), ({ nodes, dialogButton }) => {
+      assert.match(nodes['export-error'].textContent, /匯出失敗：連線逾時/);
+      assert.deepEqual([dialogButton.disabled, dialogButton.textContent], [false, '匯出']);
+    }],
+    ['account backup', 90_000, context => context.exportAccountData(true), ({ nodes }) => {
+      assert.match(nodes['workspace-export-status'].textContent, /連線逾時/);
+      assert.deepEqual([nodes['workspace-export'].disabled, nodes['workspace-export'].textContent], [false, '下載目前帳號資料 JSON']);
+    }],
+    ['saved report', 20_000, context => context.loadSavedReport(), ({ nodes }) => {
+      assert.equal(nodes['report-content'].textContent, '尚未選擇報告。');
+      assert.match(nodes['report-status'].textContent, /連線失敗/);
+    }],
+    ['report history', 20_000, context => context.loadReportHistory(), () => {}],
+    ['startup check', 20_000, context => context.init(), ({ shown, loaded }) => {
+      assert.equal(shown.me, undefined, 'the session is kept without a verified account');
+      assert.equal(loaded, true);
+    }],
+  ];
+  for (const [name, deadline, run, check] of cases) {
+    const { context, state } = stalledBodyContext();
+    const pending = run(context);
+    await state.untilReading();
+    assert.deepEqual([...state.timers.values()].map(timer => timer.delay), [deadline], name);
+    assert.equal(state.busy(), true, `${name}: an automatic update waits for the body`);
+    state.expire(); await pending;
+    assert.equal(state.signals[0].aborted, true, name);
+    assert.equal(state.busy(), false, name);
+    assert.equal(state.downloads, 0, name);
+    check(state);
+  }
+});
+
+test('TENG-80 an error response whose body stalls also ends at the deadline', async () => {
+  for (const run of [context => context.doExport(), context => context.exportAccountData(false)]) {
+    const { context, state } = stalledBodyContext(500);
+    const pending = run(context);
+    await state.untilReading(); assert.equal(state.busy(), true);
+    state.expire(); await pending;
+    assert.match(state.nodes['export-error'].textContent, /連線逾時/);
+  }
+});
+
+test('TENG-80 signing out cancels a download that is still arriving', async () => {
+  for (const run of [context => context.doExport(), context => context.exportAccountData(true)]) {
+    const { context, state } = stalledBodyContext();
+    const pending = run(context);
+    await state.untilReading();
+    context.clearAuth(); for (const reset of Object.values(state.resets)) reset();
+    assert.equal(state.signals[0].aborted, true);
+    await pending;
+    assert.equal(state.busy(), false); assert.equal(state.downloads, 0);
+    assert.equal(state.nodes['export-error'].textContent + state.nodes['workspace-export-status'].textContent, '');
+    assert.equal(state.nodes['workspace-export'].disabled || state.dialogButton.disabled, false);
+  }
+});
+
 test('SPEC-019 creation retries retain a key, but changed input or success starts a new operation', async () => {
   const nodes = { 'run-date': { value: '2026-01-05' }, 'run-km': { value: '5' }, 'run-duration': { value: '' }, 'run-shoe': { value: '1' },
     'run-activity': { value: 'road' }, 'run-error': {}, 'run-month': {}, 'add-run-btn': {} };

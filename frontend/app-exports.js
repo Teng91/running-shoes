@@ -11,11 +11,18 @@ function closeExportModal() {
   document.getElementById('export-modal').classList.remove('active');
 }
 
-async function downloadAuthenticatedBlob(res, session, fallbackFilename) {
-  const disposition = res.headers.get('Content-Disposition') || '';
-  const match = disposition.match(/filename="([^"]+)"/);
-  const blob = await appApi.readAuthenticatedBody(res, 'blob');
+// The whole file arrives inside the deadline; saving it stays outside, so a file that timed out is never saved.
+async function downloadAuthenticatedBlob(path, session, { fallbackFilename, failure }) {
+  const { blob, disposition } = await appApi.withRequestDeadline(async signal => {
+    const res = await appApi.authenticatedFetch(appApi.API_BASE + path, { headers: appApi.authHeaders(), signal });
+    if (!res.ok) {
+      const body = await appApi.readAuthenticatedError(res);
+      throw new Error(body.detail || failure + res.status);
+    }
+    return { blob: await appApi.readAuthenticatedBody(res, 'blob'), disposition: res.headers.get('Content-Disposition') || '' };
+  }, { timeoutMs: appApi.TRANSFER_TIMEOUT_MS });
   if (!isCurrentAuthSession(session)) return false;
+  const match = disposition.match(/filename="([^"]+)"/);
   const url = window.URL.createObjectURL(blob);
   const link = document.createElement('a');
   link.href = url;
@@ -53,18 +60,10 @@ async function doExport() {
       mode: mode
     });
 
-    const res = await appApi.withRequestDeadline(signal =>
-      appApi.authenticatedFetch(appApi.API_BASE + '/export?' + params.toString(), {
-        headers: appApi.authHeaders(),
-        signal,
-      }));
-
-    if (!res.ok) {
-      const err = await appApi.readAuthenticatedError(res);
-      throw new Error(err.detail || `匯出失敗: ${res.status}`);
-    }
-
-    const downloaded = await downloadAuthenticatedBlob(res, session, `running_shoes_${mode}_${appCalendar.localDateISO()}.${format}`);
+    const downloaded = await downloadAuthenticatedBlob('/export?' + params.toString(), session, {
+      fallbackFilename: `running_shoes_${mode}_${appCalendar.localDateISO()}.${format}`,
+      failure: '匯出失敗: ',
+    });
     if (!downloaded) return;
 
     closeExportModal();
@@ -93,16 +92,10 @@ async function exportAccountData(fromWorkspace = false) {
   error.textContent = fromWorkspace ? '正在從目前網站下載此帳號的資料…' : '';
   try {
     const includeHistory = document.getElementById(fromWorkspace ? 'workspace-export-history' : 'export-account-history')?.checked !== false;
-    const res = await appApi.withRequestDeadline(signal =>
-      appApi.authenticatedFetch(appApi.API_BASE + '/export/account?include_history=' + includeHistory, {
-        headers: appApi.authHeaders(),
-        signal,
-      }));
-    if (!res.ok) {
-      const detail = await appApi.readAuthenticatedError(res);
-      throw new Error(detail.detail || '帳號資料下載失敗：' + res.status);
-    }
-    const downloaded = await downloadAuthenticatedBlob(res, session, `running_shoes_account_${appCalendar.localDateISO()}.json`);
+    const downloaded = await downloadAuthenticatedBlob('/export/account?include_history=' + includeHistory, session, {
+      fallbackFilename: `running_shoes_account_${appCalendar.localDateISO()}.json`,
+      failure: '帳號資料下載失敗：',
+    });
     if (!downloaded) return;
     if (fromWorkspace) error.textContent = '資料檔案已交給瀏覽器，請查看下載項目。' + (includeHistory ? '已包含異動歷史。' : '此檔案不含異動歷史。') + '可在本機版登入後選擇此 JSON 匯入。';
     else closeExportModal();

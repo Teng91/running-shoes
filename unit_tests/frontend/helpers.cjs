@@ -309,12 +309,12 @@ function panelWiring() {
     ${featureRegistrations()}`;
 }
 
-function transportContext() {
+function transportContext(globals = {}) {
   const context = vm.createContext({
     // SPEC-108: a real event target, so a 401 reaches the sign-out listener like in the page.
     window: Object.assign(new EventTarget(), { location: { origin: 'http://test.local' } }), Event,
     DOMException, FormData, Blob, AbortController, setTimeout, clearTimeout, registerFeatureReset() {}, registerBusyCheck() {},
-    clearCalls: 0, loginCalls: 0,
+    clearCalls: 0, loginCalls: 0, ...globals,
   });
   vm.runInContext(`let authToken = 'A', currentUser = null, authGeneration = 1;
     ${extract('authTokenClaims')}
