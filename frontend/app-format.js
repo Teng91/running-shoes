@@ -38,22 +38,23 @@ function runActivityLabel(type) {
 }
 
 // ====== Shoes ======
-// SPEC-115: brand colours are used only for the shoe colours below.
+// SPEC-115: brand colours are used only for the shoe colours below. The names are lower case, so
+// a brand gets its colours however it was typed (ASICS, Asics; SPEC-180).
 const BRAND_COLORS = {
-  'Mizuno': ['#38BDF8', '#7DD3FC', '#0EA5E9'],
-  'New Balance': ['#F87171', '#FCA5A5', '#EF4444'],
-  'Adidas': ['#FACC15', '#FDE047', '#EAB308'],
-  'PUMA': ['#4ADE80', '#86EFAC', '#22C55E'],
-  'Nike': ['#FB923C', '#FDBA74', '#F97316'],
-  'Asics': ['#A78BFA', '#C4B5FD', '#8B5CF6'],
-  'Saucony': ['#F472B6', '#F9A8D4', '#EC4899'],
-  'Hoka': ['#2DD4BF', '#5EEAD4', '#14B8A6'],
-  'FILA': ['#FB7185', '#FDA4AF', '#F43F5E'],
-  'On': ['#C084FC', '#D8B4FE', '#A855F7'],
-  'Brooks': ['#34D399', '#6EE7B7', '#10B981'],
-  'Skechers': ['#FBBF24', '#FDE68A', '#F59E0B'],
-  'Under Armour': ['#94A3B8', '#CBD5E1', '#64748B'],
-  'Salomon': ['#F97316', '#FDBA74', '#EA580C'],
+  'mizuno': ['#38BDF8', '#7DD3FC', '#0EA5E9'],
+  'new balance': ['#F87171', '#FCA5A5', '#EF4444'],
+  'adidas': ['#FACC15', '#FDE047', '#EAB308'],
+  'puma': ['#4ADE80', '#86EFAC', '#22C55E'],
+  'nike': ['#FB923C', '#FDBA74', '#F97316'],
+  'asics': ['#A78BFA', '#C4B5FD', '#8B5CF6'],
+  'saucony': ['#F472B6', '#F9A8D4', '#EC4899'],
+  'hoka': ['#2DD4BF', '#5EEAD4', '#14B8A6'],
+  'fila': ['#FB7185', '#FDA4AF', '#F43F5E'],
+  'on': ['#C084FC', '#D8B4FE', '#A855F7'],
+  'brooks': ['#34D399', '#6EE7B7', '#10B981'],
+  'skechers': ['#FBBF24', '#FDE68A', '#F59E0B'],
+  'under armour': ['#94A3B8', '#CBD5E1', '#64748B'],
+  'salomon': ['#F97316', '#FDBA74', '#EA580C'],
 };
 
 function calc(shoe) {
@@ -105,8 +106,9 @@ function brandColor(brand, seq) {
 function shoeColor(shoeId) {
   const seq = {};
   for (const shoe of [...coreData.shoes, ...coreData.retiredShoes].sort((a, b) => a.id - b.id)) {
-    seq[shoe.brand] = (seq[shoe.brand] ?? -1) + 1;
-    if (shoe.id === shoeId) return brandColor(shoe.brand, seq[shoe.brand]);
+    const brand = shoe.brand.toLowerCase();
+    seq[brand] = (seq[brand] ?? -1) + 1;
+    if (shoe.id === shoeId) return brandColor(brand, seq[brand]);
   }
   return '#64748b';
 }

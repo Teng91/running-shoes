@@ -11,6 +11,7 @@ from zoneinfo import ZoneInfo
 
 from backend import schemas
 from backend.clock import DEFAULT_TIMEZONE, DEFAULT_ZONE, local_today
+from backend.read_models.rounding import round_metric
 from backend.run_metrics import counts_toward_training, is_plausible_duration
 
 
@@ -210,16 +211,14 @@ def _activity_row(
         date_value, utc_date = parse_activity_dates(row.get(fields["date"] or "") or "", zone)
         schemas.validate_completed_run_date(date_value, today)
         distance_m = float((row.get(fields["distance"] or "") or "").replace(",", "").strip())
-        km = round(distance_m / 1000, 2)
-        if (
-            not activity_id
-            or not math.isfinite(distance_m)
-            or distance_m <= 0
-            or distance_m > 1_000_000
-            or km <= 0
-        ):
+        # The bounds come first: decimal rounding cannot take a number like 1e300, and NaN fails them.
+        if not activity_id or not 0 < distance_m <= 1_000_000:
             raise ValueError("invalid activity")
-    except (TypeError, ValueError):
+        km = round_metric(distance_m / 1000)
+        if km <= 0:
+            raise ValueError("invalid activity")
+    except (TypeError, ValueError, OverflowError):
+        # OverflowError: the account's zone moves 9999-12-31 or 0001-01-01 off the calendar (SPEC-180).
         return None
     moving_raw = row.get(fields["moving_time"]) if fields["moving_time"] else None
     elapsed_raw = row.get(fields["elapsed_time"]) if fields["elapsed_time"] else None

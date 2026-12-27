@@ -15,7 +15,7 @@
 - **後端資料邊界與效能**：
   - `BackupRun` 未拒收空白字串 `strava_id`，導致多筆空白字串撞上 SQLite partial unique index 回 500；`BackupGoal` 未將目標公里數四捨五入到 2 位並檢查 `>= 0.01`，傳入 `0.001` 進位成 `0.0` 後會讓儀表板永久 `ZeroDivisionError`。
   - `routers/strava.py` 未正規化 `start_date`/`end_date`（如 `2026-1-5`）即寫入 `strava_imports`，可能破壞 `latest_run_date` 字串比較。
-  - `app_factory._asset_response()` 每次靜態檔請求重建 `StaticFiles(...)`；`read_models/pace._rolling()` 為 O(N²)；`read_models/race_results.py` 對每筆比賽重算 `run_days`/`timed_days`；`rate_limit_buckets(window_started)`、`runs(user_id, shoe_id)` 與 `audit_events(user_id, imported_from_backup_id)` 缺少只讀索引。
+  - `app_factory._asset_response()` 每次靜態檔請求重建 `StaticFiles(...)`；`read_models/pace._rolling()` 為 O(N²)；`read_models/race_results.py` 對每筆比賽重算 `run_days`/`timed_days`；`rate_limit_buckets(window_started)`、`runs(user_id, shoe_id)` 與 `audit_events(user_id, imported, id)` 缺少只讀索引。
   - `services/account_import.py` 使用 `assert month_row is not None`（`-O` 會被移除）；`seeding.py` 檢查 `Shoe` 未加 `user_id` 過濾且手動指定 `MonthlyMileage.id`。
 - **前端競態、登出清理與無障礙**：
   - `app-race-goal.js` 的 `saveRaceGoal()` 在檢查 session／op 之前即覆寫 `raceGoal`；`app-spending.js` 的 `loadSpendingData()` 在切走分頁後抵達未呼叫 `markPanelStale('shoes')`；`app-dates.js` 跨日／換時區時未重新載入已載入的跑鞋 90 天退役預估與支出月份跨度；`app-account.js` 的 `renderEmailSection()` 繞過 `appApi.authRequest` 且多個按鈕缺少連點鎖；`app-reports.js` 歷史／已存報告請求缺逾時；`app-models.js` 重新整理模型缺登出重設與 op 守衛；`app-monthly-charts.js` 在 `Chart` 未載入時連年份選單與年度回顧一併跳過。

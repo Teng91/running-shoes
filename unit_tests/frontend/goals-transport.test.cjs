@@ -282,3 +282,30 @@ test('SPEC-044 month cells use twelve columns on desktop and two rows of six whe
   // SPEC-137: one global rule hides every [hidden] element, including the grid form.
   assert.match(styleSource, /\n\[hidden\] \{ display: none !important; \}/);
 });
+
+test('SPEC-180 a refused field is named in Chinese with the limit it broke, never in English', async () => {
+  const cases = JSON.parse(fs.readFileSync('unit_tests/fixtures/refused_fields.json', 'utf8'));
+  assert.ok(cases.length >= 16);
+  const context = transportContext();
+  const refuse = detail => { context.fetch = async () => ({ ok: false, status: 422, json: async () => ({ detail, error: { code: 'validation' } }) }); };
+  for (const { loc, msg, text } of cases) {
+    refuse([{ loc: ['body', ...loc], msg, type: 'any' }]);
+    await assert.rejects(context.apiPost('/shoes', {}), error => {
+      assert.deepEqual([error.message, error.status, error.code], [text, 422, 'validation']);
+      return true;
+    });
+  }
+  refuse([{ loc: ['body', 'price'], msg: 'Value error, must be non-negative' }, { loc: ['body', 'brand'], msg: 'Field required' },
+    { loc: ['body', 'categories', 0], msg: 'Input should be a valid string' }, { loc: ['body', 'operation_id'], msg: 'Field required' }, { loc: ['body'] }]);
+  await assert.rejects(context.apiPost('/shoes', {}), { message: '買價不可為負數；品牌必須填寫；用途格式不正確；輸入資料格式不正確' });
+  context.fetch = async () => ({ ok: false, status: 409, json: async () => ({ detail: '資料已變更' }) });
+  await assert.rejects(context.apiPost('/shoes', {}), { message: '資料已變更' }, "the backend's own sentence stays as it is");
+});
+
+test('SPEC-180 a refused chat message reads the same in the stream transport', async () => {
+  const context = streamContext();
+  context.refusedFieldsText = vm.runInContext('refusedFieldsText', transportContext());
+  const response = context.bind({ ok: false, status: 422, json: async () => ({
+    detail: [{ loc: ['body', 'user_message'], msg: 'String should have at most 12000 characters' }] }) });
+  await assert.rejects(context.readJsonEventStream(response, { onEvent() {} }), { message: '訊息最多 12,000 個字元' });
+});

@@ -1,4 +1,4 @@
-const { runContext, test, assert, vm, extract, htmlSource, styleSource, scriptSource } = require('./helpers.cjs');
+const { runContext, test, assert, vm, extract, htmlSource, styleSource, scriptSource, source } = require('./helpers.cjs');
 
 function elements() {
   return new Proxy({}, { get: (target, id) => target[id] ||= {
@@ -21,7 +21,7 @@ function context(nodes, globals = {}) {
     document: { getElementById: id => nodes[id], querySelector: () => ({ dataset: { panel: globals.panel || 'runs' } }) },
     Event: class { constructor(type) { this.type = type; } },
     shoes, retiredShoes, esc, renderedPanels: new Map(), chartInstances: {}, localDateISO: () => '2026-05-10',
-    BRAND_COLORS: { Mizuno: ['#m0', '#m1', '#m2'], PUMA: ['#p0'] },
+    BRAND_COLORS: { mizuno: ['#m0', '#m1', '#m2'], puma: ['#p0'] },
     getThemeColor: () => '#000', fitChartLabel: label => label, console: { error: assert.fail },
     Chart: function(_, config) { this.config = config; this.destroy = () => {}; },
     ...globals,
@@ -63,6 +63,15 @@ test('SPEC-040 shoes keep one color in every chart regardless of list order', ()
   assert.equal(ctx.shoeColor(99), '#64748b');
   assert.equal(ctx.shoeFormat.shoeName(99), '鞋款已刪除');
   assert.match(htmlSource, /id="chart-distance-mix"/);
+});
+
+test('SPEC-180 a brand gets its colors however it is typed, and its pairs share one palette', () => {
+  const palettes = source.slice(source.indexOf('const BRAND_COLORS = {'), source.indexOf('\n};', source.indexOf('const BRAND_COLORS = {')) + 3);
+  const typed = ['ASICS', 'Asics', 'asics', 'HOKA', 'adidas', 'New balance', 'PUMA', 'On', 'Unlisted'];
+  const ctx = runContext({ shoes: typed.map((brand, index) => ({ id: index + 1, brand, model: 'X' })), retiredShoes: [] });
+  vm.runInContext([palettes, extract('brandColor'), extract('shoeColor')].join('\n'), ctx);
+  assert.deepEqual(typed.map((_, index) => ctx.shoeColor(index + 1)),
+    ['#A78BFA', '#C4B5FD', '#8B5CF6', '#2DD4BF', '#FACC15', '#F87171', '#4ADE80', '#C084FC', '#6366f1']);
 });
 
 const review = {

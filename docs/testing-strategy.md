@@ -318,6 +318,10 @@ SPEC-032：合成資料驗證歷史筆數上限（v4.7.3 起 10,000／10,001）�
 
 [規格與具名案例](specs/161-frontend-state-resets.md) 以 `vm` 執行各功能實際的 `registerFeatureReset` 敘述：登出後個人最佳、比賽卡片、課表、熱力圖、年度回顧與各圖說明清空，進行中的載入作廢；帳號設定的 email、驗證碼與六個狀態文字清空，「移除 email」隱藏；匯出對話框關閉、錯誤清除。跨午夜後先點擊或打開表單，下一次 focus 仍作廢依今天計算的資源並重畫一次。
 
+## SPEC-180 Strava 極端日期、距離進位與表單錯誤的中文說明
+
+[規格與具名案例](specs/180-impossible-dates-and-refused-field-text.md) 以 HTTP 上傳含 `9999年12月31日 下午11:00:00`（台北）與 `0001年1月1日 上午1:00:00`（紐約）的 CSV，確認預覽與匯入只略過那一列（修正前回 500）；參數化測試確認 5005 m 等剛好一半的距離四捨五入，`1e300`、`inf` 與 `nan` 計為無效列。`unit_tests/fixtures/refused_fields.json` 由 Python 與 Node 共用：前者以實際 schema 確認後端的英文訊息，後者確認畫面的中文，任一邊改了措辭都會失敗。
+
 ## SPEC-179 已上線但沒有 tag 的版號
 
 [規格與具名案例](specs/179-version-used-without-a-tag.md) 以暫存 Git repo 驗證 `version-check`：版號經 PR 進過 `main` 但沒有 tag 時，不同的殼層失敗，相同的殼層與升版後通過；完整與淺層 checkout、`main` 已 revert 時結果相同。workflow 測試執行 `verify.yml` 的實際腳本：缺 tag 或 Release 時要求發版；`release` 失敗後的文件 push 取得正式站的 commit，重跑舊的執行則不取得；Release 建立失敗後重跑會補上且 tag 不變。這些測試在修正前都會失敗。
