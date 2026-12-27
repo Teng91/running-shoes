@@ -213,37 +213,31 @@ def browser_command(label: str, script: str, timeout: int, *, environment=()) ->
                            "--label", Path(script).stem, "--", "node", script), environment=environment)
 
 
-def run_frontend_layout(*, optional: bool = False) -> None:
-    if not layout_dependencies_available():
-        message = browser_unavailable_message("frontend-layout")
-        if optional:
-            print(f"\n==> Frontend layout tests\nWARNING: {message}\nWARNING: Skipped.")
-            return
+def _run_browser_suite(task: str, command: Command, *, optional: bool) -> None:
+    """Run one browser suite; without usable browsers an optional run warns and skips."""
+    if layout_dependencies_available():
+        run_checked(command)
+        return
+    message = browser_unavailable_message(task)
+    if not optional:
         raise TaskError(message)
-    run_checked(browser_command("Frontend layout tests", "unit_tests/frontend_layout.cjs", 660))
+    print(f"\n==> {command.label}\nWARNING: {message}\nWARNING: Skipped.")
+
+
+def run_frontend_layout(*, optional: bool = False) -> None:
+    command = browser_command("Frontend layout tests", "unit_tests/frontend_layout.cjs", 660)
+    _run_browser_suite("frontend-layout", command, optional=optional)
 
 
 def run_frontend_e2e(*, optional: bool = False) -> None:
-    if not layout_dependencies_available():
-        message = browser_unavailable_message("frontend-e2e")
-        if optional:
-            print(f"\n==> Frontend browser E2E\nWARNING: {message}\nWARNING: Skipped.")
-            return
-        raise TaskError(message)
-    run_checked(browser_command(
-        "Frontend browser E2E", "unit_tests/frontend_e2e.cjs", 420,
-        environment=(("PROJECT_PYTHON", project_python()),),
-    ))
+    command = browser_command("Frontend browser E2E", "unit_tests/frontend_e2e.cjs", 420,
+                              environment=(("PROJECT_PYTHON", project_python()),))
+    _run_browser_suite("frontend-e2e", command, optional=optional)
 
 
 def run_frontend_pwa(*, optional: bool = False) -> None:
-    if not layout_dependencies_available():
-        message = browser_unavailable_message("frontend-pwa")
-        if optional:
-            print(f"\n==> PWA upgrade tests\nWARNING: {message}\nWARNING: Skipped.")
-            return
-        raise TaskError(message)
-    run_checked(browser_command("PWA upgrade/offline tests", "unit_tests/frontend_pwa.cjs", 300))
+    command = browser_command("PWA upgrade/offline tests", "unit_tests/frontend_pwa.cjs", 300)
+    _run_browser_suite("frontend-pwa", command, optional=optional)
 
 
 def _test_fast(_base_url: str | None) -> None:

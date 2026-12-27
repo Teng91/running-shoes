@@ -5,6 +5,9 @@
 ### Fixed
 - **架構檢查補上認不出來的寫法**（TENG-76、#277）：`# ruff: disable[C901]`、`# ruff: ignore[C901]` 與 `# ruff: file-ignore[C901]` 和 `# noqa: C901` 一樣計入複雜度豁免；`coreData` 與登入身分的寫入檢查涵蓋所有賦值運算子（含 `||=`、`??=`、`&&=`）與 `++`／`--`，`coreData` 另外擋 `delete`。只影響檢查工具，App 不變。
 
+### Changed
+- **清理重複的檢查工具**（TENG-81、#283）：移除架構檢查中已由其他規則涵蓋或只認舊名稱的三段檢查；`docs-check` 直接讀 `task.py` 的 `PUBLIC_TASKS`，新增指令時一定要補 README；三個瀏覽器測試入口共用略過流程；Stop hook 改用 `task.py` 的設定，載入失敗時仍會擋下。只影響檢查工具，App 不變。
+
 ## [5.7.20] - 2026-12-26
 
 ### Fixed

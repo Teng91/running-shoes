@@ -135,6 +135,8 @@ def main() -> None:
 
 def require_harness_paths() -> None:
     """Every documented harness path exists and README names every public task."""
+    from scripts.task import PUBLIC_TASKS
+
     # inventory_errors() already proves every path of the README tree; these are not in the tree.
     required_paths = (
         "docs/adr/0001-modular-monolith.md",
@@ -169,26 +171,7 @@ def require_harness_paths() -> None:
         if not (ROOT / relative_path).exists():
             fail(f"documented harness path does not exist: {relative_path}")
 
-    required_tasks = (
-        "setup",
-        "test-fast",
-        "frontend-test",
-        "frontend-layout",
-        "frontend-e2e",
-        "frontend-pwa",
-        "eval-agent",
-        "audit-deps",
-        "architecture-check",
-        "security-check",
-        "docs-check",
-        "verify",
-        "verify-all",
-        "release-check",
-        "version-check",
-        "diagnostics-generate",
-        "diagnostics-verify",
-    )
-    for task in required_tasks:
+    for task in PUBLIC_TASKS:
         command = f"python3 scripts/task.py {task}"
         if command not in README:
             fail(f"README does not mention public harness command: {command}")
