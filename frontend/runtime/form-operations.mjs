@@ -18,6 +18,7 @@ export function createFormOperations(session) {
       latest.set(key, operation);
       return operation;
     },
+    busy: key => pending.has(key),
     owns: (key, operation) => latest.get(key) === operation && current(operation),
     finish(key, operation) {
       if (pending.get(key) !== operation) return false;

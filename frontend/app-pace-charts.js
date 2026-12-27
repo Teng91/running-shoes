@@ -36,20 +36,6 @@ function paceAxis(textColor, gridColor) {
   return { reverse: true, grid: { color: gridColor }, ticks: { color: textColor, callback: value => raceFormat.paceClock(value) } };
 }
 
-async function readAnalytics(name, path, check) {
-  const result = await resourceStore.read(name, {
-    key: 'all', refresh: false,
-    loader: async () => {
-      const value = await appApi.apiGet(path);
-      if (!check(value)) throw new Error('配速資料格式錯誤');
-      return value;
-    },
-  });
-  if (!resourceStore.current(result)) return null;
-  if (result.status === 'rejected') throw result.error;
-  return result.value;
-}
-
 // SPEC-105: views of the race goal (the form in app-race-goal.js) refresh when it loads; each
 // view(goal) receives the loaded goal, which the form owns (SPEC-145).
 const raceGoalViews = [];
@@ -61,18 +47,14 @@ function onRaceGoalShown(view) {
 async function renderPaceAnalysis() {
   if (document.querySelector('.tab-panel.active')?.dataset.panel !== 'monthly') return;
   const requestId = ++racePrepRequestId;
-  let race, pace;
-  try {
-    [race, pace] = await Promise.all([
-      readAnalytics('race-readiness', '/analytics/race', value => value && 'goal' in value),
-      readAnalytics('pace-analysis', '/analytics/pace', value => Array.isArray(value?.runs) && Array.isArray(value?.rolling)),
-    ]);
-  } catch (error) {
-    console.error('載入比賽準備失敗:', error);
-    if (requestId === racePrepRequestId) appShell.markPanelStale('monthly');
-    return;
-  }
-  if (!race || !pace || requestId !== racePrepRequestId) return;
+  const load = (resource, path, valid) => appShell.loadPanelData('monthly', resource, {
+    path, valid, label: '比賽準備', isLatest: () => requestId === racePrepRequestId,
+  });
+  const [race, pace] = await Promise.all([
+    load('race-readiness', '/analytics/race', value => value && 'goal' in value),
+    load('pace-analysis', '/analytics/pace', value => Array.isArray(value?.runs) && Array.isArray(value?.rolling)),
+  ]);
+  if (!race || !pace) return;
   // Race preparation that arrives on another tab is drawn when the panel is shown again.
   if (document.querySelector('.tab-panel.active')?.dataset.panel !== 'monthly') {
     appShell.markPanelStale('monthly');
@@ -111,15 +93,11 @@ async function renderPaceAnalysis() {
 async function renderPersonalBests() {
   if (document.querySelector('.tab-panel.active')?.dataset.panel !== 'monthly') return;
   const requestId = ++personalBestsRequestId;
-  let bests;
-  try {
-    bests = await readAnalytics('personal-bests', '/analytics/personal-bests', value => Array.isArray(value?.distances));
-  } catch (error) {
-    console.error('載入個人最佳失敗:', error);
-    if (requestId === personalBestsRequestId) appShell.markPanelStale('monthly');
-    return;
-  }
-  if (!bests || requestId !== personalBestsRequestId) return;
+  const bests = await appShell.loadPanelData('monthly', 'personal-bests', {
+    path: '/analytics/personal-bests', label: '個人最佳', valid: value => Array.isArray(value?.distances),
+    isLatest: () => requestId === personalBestsRequestId,
+  });
+  if (!bests) return;
   document.getElementById('personal-bests').innerHTML = bests.distances.map(personalBestCard).join('');
 }
 

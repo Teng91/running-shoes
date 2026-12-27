@@ -1,6 +1,6 @@
 // SPEC-075: invite-only sign-up, admin invites/password help and account deletion.
 const nodeVm = require('node:vm');
-const { runContext, test, assert, vm, extract, htmlSource, readText, source, authOperationContext } = require('./helpers.cjs');
+const { runContext, test, assert, vm, extract, htmlSource, readText, source, authOperationContext, sharedRequestHelpers } = require('./helpers.cjs');
 
 function nodes() {
   return new Proxy({}, { get: (target, id) => target[id] ||= { id, value: '', textContent: '', innerHTML: '', hidden: false, style: {}, dataset: {},
@@ -16,7 +16,7 @@ function accountContext(elements, globals = {}) {
     authRequest: (url, options) => context.fetch(url, options),
     ...globals,
   });
-  vm.runInContext(`let registrationMode = null;\nlet registrationModeRequestId = 0;\nconst accountActionLocks = new Set();\nlet mailEnabled = false;\nlet adminRequestId = 0;\nlet invitesRequestId = 0;\nlet deleteAccountOp = 0;\nlet deleteAccountActiveOp = 0;\nlet logoutEverywhereOp = 0;\nlet logoutEverywhereActiveOp = 0;\n${['loadRegistrationMode', 'refreshAdminEntry', 'openAdminModal', 'closeAdminModal', 'inviteStatus', 'formatInviteExpiry',
+  vm.runInContext(`let registrationMode = null;\nlet registrationModeRequestId = 0;\n${extract('accountOperations')}\nlet mailEnabled = false;\nlet adminRequestId = 0;\nlet invitesRequestId = 0;\n${['loadRegistrationMode', 'refreshAdminEntry', 'openAdminModal', 'closeAdminModal', 'inviteStatus', 'formatInviteExpiry',
     'loadInvites', 'createInvite', 'revokeInvite', 'deleteInvite', 'deleteInactiveInvites', 'adminResetPassword', 'deleteAccount', 'logoutEverywhere'].map(extract).join('\n')}`, context);
   return { context, submit };
 }
@@ -180,7 +180,9 @@ test('SPEC-092 a second click while logging out everywhere sends nothing', async
   await context.logoutEverywhere();
   assert.equal(posts, 1); assert.equal(confirms, 1, 'the second click does not ask again');
   release({ ok: true }); await first;
-  assert.equal(vm.runInContext('logoutEverywhereActiveOp', context), 0);
+  await Promise.resolve();
+  void context.logoutEverywhere();
+  assert.equal(posts, 2, 'the finished request no longer blocks the button');
 });
 
 test('SPEC-166 admins can delete individual invites or clear inactive ones with confirmation', async () => {
@@ -335,6 +337,7 @@ function accountSessionHarness() {
       apiDelete: url => nextGate('DELETE', url),
     },
   });
+  context.appForms = sharedRequestHelpers(context);
   for (const file of ['app-state.js', 'app-session.js', 'app-account.js']) {
     nodeVm.runInContext(readText('frontend/' + file), context, { filename: file });
   }
@@ -433,4 +436,22 @@ test('SPEC-161 late account and admin errors or responses after sign-out never w
   h.pending.shift().gate.reject(new Error('network error'));
   await activeSend;
   assert.equal(h.elements['email-status'].textContent, '寄送失敗：network error');
+});
+
+test('SPEC-181 a request of the previous account neither blocks nor unlocks the next account', async () => {
+  const h = accountSessionHarness();
+  h.signIn('alice', 'aid-alice');
+  h.elements['email-address'].value = 'alice@example.com';
+  const old = h.context.sendEmailCode();
+  h.signOutAndSwitch('bob', 'aid-bob');
+  h.elements['email-address'].value = 'bob@example.com';
+  const current = h.context.sendEmailCode();
+  assert.equal(h.pending.length, 2, 'the action of the previous account does not block this one');
+  h.pending[0].gate.resolve({ ok: true });
+  await old;
+  void h.context.sendEmailCode();
+  assert.equal(h.pending.length, 2, 'its late answer does not allow a second request');
+  h.pending[1].gate.resolve({ ok: true });
+  await current;
+  assert.match(h.elements['email-status'].textContent, /bob@example\.com/);
 });

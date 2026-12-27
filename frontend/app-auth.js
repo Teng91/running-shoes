@@ -223,6 +223,29 @@ const ERROR_ZH = {
 // SPEC-172: a 422 answers with a list of refused fields; the transport names the limit each one broke.
 function translateError(detail) { return Array.isArray(detail) ? appApi.refusedFieldsText(detail) : ERROR_ZH[detail] || detail; }
 
+// SPEC-181: the steps sign-in and sign-up share. Each caller checks its own operation after every await.
+function authPost(path, body, operation) {
+  return appApi.authRequest(appApi.API_BASE + path, {
+    method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(body),
+    signal: operation.controller.signal,
+  });
+}
+
+async function refusedAuthText(response, fallback) {
+  let message = fallback;
+  try { const err = await response.json(); message = translateError(err.detail) || message; } catch {}
+  return response.status === 500 ? '伺服器錯誤，請稍後再試' : message;
+}
+
+async function openSignedInApp(session) {
+  resetAuthInputs();
+  resetAppLayout();
+  showAppView({ keepBoot: true });
+  await appShell.loadData();
+  if (isCurrentAuthSession(session)) hideAppBoot();
+}
+
 async function handleLogin() {
   if (authOperation) return;
   hideAuthError();
@@ -233,29 +256,18 @@ async function handleLogin() {
   let authenticatedSession = null;
   showAppBoot('正在登入並載入資料…');
   try {
-    const res = await appApi.authRequest(appApi.API_BASE + '/auth/login', {
-      method: 'POST', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ username, password }),
-      signal: operation.controller.signal,
-    });
+    const res = await authPost('/auth/login', { username, password }, operation);
     if (!isCurrentAuthOperation(operation)) return;
     if (!res.ok) {
-      let msg = '登入失敗';
-      try { const err = await res.json(); msg = translateError(err.detail) || msg; } catch {}
+      const message = await refusedAuthText(res, '登入失敗');
       if (!isCurrentAuthOperation(operation)) return;
-      if (res.status === 500) msg = '伺服器錯誤，請稍後再試';
-      throw new Error(msg);
+      throw new Error(message);
     }
     const data = await res.json();
     if (!isCurrentAuthOperation(operation)) return;
     setAuth(data.access_token, username);
     authenticatedSession = captureAuthSession();
-    resetAuthInputs();
-    resetAppLayout();
-    showAppView({ keepBoot: true });
-    await appShell.loadData();
-    if (!isCurrentAuthSession(authenticatedSession)) return;
-    hideAppBoot();
+    await openSignedInApp(authenticatedSession);
   } catch (e) {
     if (e.name === 'AbortError' || (authenticatedSession
       ? !isCurrentAuthSession(authenticatedSession) : !isCurrentAuthOperation(operation))) return;
@@ -282,25 +294,15 @@ async function handleRegister() {
   let authenticatedSession = null, registered = false;
   showAppBoot('正在建立帳號並載入資料…');
   try {
-    const regRes = await appApi.authRequest(appApi.API_BASE + '/auth/register', {
-      method: 'POST', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ username, password, invite_code: inviteCode }),
-      signal: operation.controller.signal,
-    });
+    const regRes = await authPost('/auth/register', { username, password, invite_code: inviteCode }, operation);
     if (!isCurrentAuthOperation(operation)) return;
     if (!regRes.ok) {
-      let msg = '註冊失敗';
-      try { const err = await regRes.json(); msg = translateError(err.detail) || msg; } catch {}
+      const message = await refusedAuthText(regRes, '註冊失敗');
       if (!isCurrentAuthOperation(operation)) return;
-      if (regRes.status === 500) msg = '伺服器錯誤，請稍後再試';
-      throw new Error(msg);
+      throw new Error(message);
     }
     registered = true;
-    const loginRes = await appApi.authRequest(appApi.API_BASE + '/auth/login', {
-      method: 'POST', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ username, password }),
-      signal: operation.controller.signal,
-    });
+    const loginRes = await authPost('/auth/login', { username, password }, operation);
     if (!isCurrentAuthOperation(operation)) return;
     if (!loginRes.ok) {
       showLoginNotice('註冊成功！請登入'); return;
@@ -309,12 +311,7 @@ async function handleRegister() {
     if (!isCurrentAuthOperation(operation)) return;
     setAuth(data.access_token, username);
     authenticatedSession = captureAuthSession();
-    resetAuthInputs();
-    resetAppLayout();
-    showAppView({ keepBoot: true });
-    await appShell.loadData();
-    if (!isCurrentAuthSession(authenticatedSession)) return;
-    hideAppBoot();
+    await openSignedInApp(authenticatedSession);
   } catch (e) {
     if (e.name === 'AbortError' || (authenticatedSession
       ? !isCurrentAuthSession(authenticatedSession) : !isCurrentAuthOperation(operation))) return;

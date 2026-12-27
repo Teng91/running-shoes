@@ -285,7 +285,10 @@ function timelineMileageLines(row) {
 async function renderShoeTimeline() {
   appCharts.dropCharts('timeline');
   const requestId = ++shoeTimelineRequestId;
-  const timeline = await loadShoeTimeline(requestId);
+  const timeline = await appShell.loadPanelData('shoes', 'shoe-timeline', {
+    path: '/analytics/shoe-timeline', label: '跑鞋時間軸', valid: value => Array.isArray(value.shoes),
+    isLatest: () => requestId === shoeTimelineRequestId,
+  });
   if (!timeline) return;
   // The chart was already cleared; draw it again when the tab returns.
   if (document.querySelector('.tab-panel.active')?.dataset.panel !== 'shoes') { appShell.markPanelStale('shoes'); return; }
@@ -308,28 +311,7 @@ async function renderShoeTimeline() {
     : `所有現役鞋近 ${timeline.idle_days} 天內都有穿；已退役的鞋不列出。`;
 }
 
-// SPEC-114: the rotation timeline's read, its view of the rows and the chart configuration.
-// Returns the timeline, or null when the read failed or a newer read replaced it.
-async function loadShoeTimeline(requestId) {
-  try {
-    const result = await resourceStore.read('shoe-timeline', {
-      refresh: false,
-      loader: async () => {
-        const value = await appApi.apiGet('/analytics/shoe-timeline');
-        if (!Array.isArray(value.shoes)) throw new Error('跑鞋時間軸資料格式錯誤');
-        return value;
-      },
-    });
-    if (!resourceStore.current(result) || requestId !== shoeTimelineRequestId) return null;
-    if (result.status === 'rejected') throw result.error;
-    return result.value;
-  } catch (error) {
-    console.error('載入跑鞋時間軸失敗:', error);
-    if (requestId === shoeTimelineRequestId) appShell.markPanelStale('shoes');
-    return null;
-  }
-}
-
+// SPEC-114: the rotation timeline's view of the rows and the chart configuration.
 function shoeTimelineView(timeline) {
   const rows = timeline.shoes;
   const names = rows.map(row => shoeFormat.shoeName(row.shoe_id));
@@ -420,24 +402,12 @@ const DISTANCE_COLORS = ['#ef4444', '#eab308', '#22c55e', '#3b82f6', '#a855f7'];
 async function renderDistanceMix() {
   appCharts.dropCharts('distanceMix');
   const requestId = ++distanceMixRequestId;
-  let mix;
-  try {
-    const result = await resourceStore.read('shoe-distance-mix', {
-      refresh: false,
-      loader: async () => {
-        const value = await appApi.apiGet('/analytics/shoe-distance-mix');
-        if (!Array.isArray(value.shoes) || !Array.isArray(value.buckets)) throw new Error('距離分布資料格式錯誤');
-        return value;
-      },
-    });
-    if (!resourceStore.current(result) || requestId !== distanceMixRequestId) return;
-    if (result.status === 'rejected') throw result.error;
-    mix = result.value;
-  } catch (error) {
-    console.error('載入距離分布失敗:', error);
-    if (requestId === distanceMixRequestId) appShell.markPanelStale('shoes');
-    return;
-  }
+  const mix = await appShell.loadPanelData('shoes', 'shoe-distance-mix', {
+    path: '/analytics/shoe-distance-mix', label: '距離分布',
+    valid: value => Array.isArray(value.shoes) && Array.isArray(value.buckets),
+    isLatest: () => requestId === distanceMixRequestId,
+  });
+  if (!mix) return;
   // The chart was already cleared; draw it again when the tab returns.
   if (document.querySelector('.tab-panel.active')?.dataset.panel !== 'shoes') { appShell.markPanelStale('shoes'); return; }
   appCharts.dropCharts('distanceMix');

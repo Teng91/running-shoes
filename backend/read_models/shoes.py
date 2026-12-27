@@ -6,6 +6,7 @@ from backend import models
 from backend.read_models import insights
 from backend.read_models.rounding import round_metric
 from backend.read_models.shoe_matching import resolve_shoe, shoe_label
+from backend.read_models.shoe_statistics import shoes_by_status
 from backend.schemas import SHOE_CATEGORIES
 from backend.shoe_metrics import lifecycle_usage_percent, shoe_lifecycle, shoe_metrics
 
@@ -57,20 +58,6 @@ def shoe_names(db: Session, user_id: int) -> dict[int, str]:
     return {shoe_id: shoe_label(brand, model, deleted=deleted) for shoe_id, brand, model, deleted in rows}
 
 
-def shoes_by_status(db: Session, user_id: int, *, retired: bool) -> list[models.Shoe]:
-    """This account's undeleted shoes on one side of the active/retired split."""
-    return (
-        db.query(models.Shoe)
-        .filter(
-            models.Shoe.user_id == user_id,
-            models.Shoe.is_retired.is_(retired),
-            models.Shoe.is_deleted.is_(False),
-        )
-        .all()
-    )
-
-
-# ── 工具實作 ────────────────────────────────────────────────────
 def list_my_shoes(db: Session, user_id: int) -> dict:
     shoes = (
         db.query(models.Shoe)
@@ -117,15 +104,7 @@ def shoe_summary(db: Session, user_id: int) -> dict:
 
 
 def nearing_end_of_life(db: Session, user_id: int, threshold: float = 0.8) -> dict:
-    shoes = (
-        db.query(models.Shoe)
-        .filter(
-            models.Shoe.user_id == user_id,
-            models.Shoe.is_retired.is_(False),
-            models.Shoe.is_deleted.is_(False),
-        )
-        .all()
-    )
+    shoes = shoes_by_status(db, user_id, retired=False)
     threshold_percent = round_metric(threshold * 100, 1)
     candidates = []
     for s in shoes:

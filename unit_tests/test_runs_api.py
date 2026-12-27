@@ -408,7 +408,7 @@ def test_shoe_month_and_report_read_models_return_only_this_account(db, user_wit
     from backend.models import MonthlyReport
     from backend.read_models.mileage import list_monthly_mileages
     from backend.read_models.saved_reports import list_saved_reports, saved_report
-    from backend.read_models.shoes import shoes_by_status
+    from backend.read_models.shoe_statistics import shoes_by_status
 
     user, _ = user_with_token
     other = User(username="reads-other", hashed_password="synthetic")

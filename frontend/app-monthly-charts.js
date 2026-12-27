@@ -76,24 +76,12 @@ async function renderShoeStackedChart() {
   const year = parseInt(document.getElementById('year-select')?.value, 10);
   if (!year) return;
   const requestId = ++shoeStackedRequestId;
-  let yearRuns;
-  try {
-    const result = await resourceStore.read('annual-summary', {
-      key: String(year), refresh: false,
-      loader: async () => {
-        const value = await appApi.apiGet(`/runs/year-summary?year=${year}`);
-        if (!Array.isArray(value.shoes)) throw new Error('年度彙總資料格式錯誤');
-        return value;
-      },
-    });
-    if (!resourceStore.current(result) || requestId !== shoeStackedRequestId) return;
-    if (result.status === 'rejected') throw result.error;
-    yearRuns = result.value;
-  } catch (error) {
-    console.error('載入年度跑步紀錄失敗:', error);
-    if (requestId === shoeStackedRequestId) appShell.markPanelStale('monthly');
-    return;
-  }
+  const yearRuns = await appShell.loadPanelData('monthly', 'annual-summary', {
+    path: `/runs/year-summary?year=${year}`, key: String(year), label: '年度跑步紀錄',
+    valid: value => Array.isArray(value.shoes),
+    isLatest: () => requestId === shoeStackedRequestId,
+  });
+  if (!yearRuns) return;
 
   if (document.querySelector('.tab-panel.active')?.dataset.panel !== 'monthly') {
     appShell.markPanelStale('monthly');
@@ -350,24 +338,12 @@ async function renderYearReview() {
   const year = parseInt(document.getElementById('year-select')?.value, 10);
   if (!target || !year) return;
   const requestId = ++yearReviewRequestId;
-  let review;
-  try {
-    const result = await resourceStore.read('year-review', {
-      key: String(year), refresh: false,
-      loader: async () => {
-        const value = await appApi.apiGet(`/analytics/year-review?year=${year}`);
-        if (value?.year !== year || typeof value.has_runs !== 'boolean') throw new Error('年度回顧資料格式錯誤');
-        return value;
-      },
-    });
-    if (!resourceStore.current(result) || requestId !== yearReviewRequestId) return;
-    if (result.status === 'rejected') throw result.error;
-    review = result.value;
-  } catch (error) {
-    console.error('載入年度回顧失敗:', error);
-    if (requestId === yearReviewRequestId) appShell.markPanelStale('monthly');
-    return;
-  }
+  const review = await appShell.loadPanelData('monthly', 'year-review', {
+    path: `/analytics/year-review?year=${year}`, key: String(year), label: '年度回顧',
+    valid: value => value?.year === year && typeof value.has_runs === 'boolean',
+    isLatest: () => requestId === yearReviewRequestId,
+  });
+  if (!review) return;
   title.textContent = review.complete || !review.end_date
     ? `${year} 年度回顧` : `${year} 年度回顧（統計到 ${raceFormat.raceShortDate(review.end_date)}）`;
   if (!review.end_date) { target.innerHTML = `<p class="chart-note">${year} 年還沒開始。</p>`; return; }

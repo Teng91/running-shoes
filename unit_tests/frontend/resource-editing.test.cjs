@@ -151,3 +151,34 @@ test('SPEC-026 Strava mapping lock follows the current import window', async () 
   controls[0].disabled = true; pending.resolve({ imported: 1 }); await importing;
   assert.equal(controls[0].disabled, true, 'old completion cannot unlock a replacement window');
 });
+
+// SPEC-181: every panel reads its analytics through this one loader (app-core.js).
+test('SPEC-181 the panel loader keeps valid answers and drops superseded, foreign and failed ones', async () => {
+  const gates = [], paths = [], errors = [];
+  let session = { id: 1 };
+  const context = runContext({
+    captureAuthSession: () => session, isCurrentAuthSession: value => value === session,
+    renderedPanels: new Map([['monthly', 'drawn']]), console: { error: (...args) => errors.push(args[0]) },
+    apiGet: path => { paths.push(path); return new Promise((resolve, reject) => gates.push({ resolve, reject })); },
+  });
+  const load = (isLatest = () => true, key = '2026') => context.appShell.loadPanelData('monthly', 'year-review', {
+    path: '/analytics/year-review?year=' + key, key, label: '年度回顧', valid: value => value.year === Number(key), isLatest });
+  const settle = async (pending, finish) => { await Promise.resolve(); finish(gates.at(-1)); return pending; };
+
+  assert.deepEqual(await settle(load(), gate => gate.resolve({ year: 2026 })), { year: 2026 });
+  assert.deepEqual(await load(), { year: 2026 });
+  assert.equal(paths.length, 1, 'a kept answer is not requested again');
+
+  assert.equal(await settle(load(() => false, '2025'), gate => gate.reject(new Error('offline'))), null);
+  const foreign = load(undefined, '2024');
+  await Promise.resolve(); session = { id: 2 }; gates.at(-1).reject(new Error('offline'));
+  assert.equal(await foreign, null);
+  assert.deepEqual(errors, [], 'a superseded or foreign request says nothing');
+  assert.equal(context.renderedPanels.has('monthly'), true, 'and does not ask for a redraw');
+
+  assert.equal(await settle(load(undefined, '2023'), gate => gate.resolve({ year: 1999 })), null);
+  assert.deepEqual(errors, ['載入年度回顧失敗:']);
+  assert.match(context.resourceStore.getError('year-review').message, /年度回顧資料格式錯誤/);
+  assert.equal(context.renderedPanels.has('monthly'), false, 'a failed panel is drawn again when it is shown');
+  assert.deepEqual(await settle(load(undefined, '2023'), gate => gate.resolve({ year: 2023 })), { year: 2023 });
+});

@@ -1,14 +1,57 @@
-"""User-scoped SQL aggregates with bounded recent rows, independent of HTTP/tools."""
+"""User-scoped shoe rows and per-shoe run aggregates shared by the read models, independent of HTTP/tools."""
 
+from collections.abc import Sequence
 from datetime import date, timedelta
+from typing import NamedTuple
 
 from sqlalchemy import case, func
 from sqlalchemy.orm import Session
 
-from backend.models import Run
+from backend.models import Run, Shoe
 from backend.read_models.rounding import round_metric
 from backend.read_models.run_statistics import PACE_RUN
+from backend.read_models.shoe_matching import DELETED_SHOE_NAME, shoe_label
 from backend.run_metrics import pace_seconds_per_km
+
+
+def shoes_by_status(db: Session, user_id: int, *, retired: bool) -> list[Shoe]:
+    """This account's undeleted shoes on one side of the active/retired split, oldest ID first."""
+    return (
+        db.query(Shoe)
+        .filter(Shoe.user_id == user_id, Shoe.is_retired.is_(retired), Shoe.is_deleted.is_(False))
+        .order_by(Shoe.id)
+        .all()
+    )
+
+
+class ShoeUsage(NamedTuple):
+    """One shoe's part of a set of runs; ``km`` is not rounded yet."""
+
+    shoe_id: int
+    name: str
+    km: float
+    run_count: int
+
+
+def usage_by_shoe(db: Session, user_id: int, runs: Sequence[Run]) -> list[ShoeUsage]:
+    """Each shoe's share of ``runs``, most kilometres first; a deleted shoe keeps its kilometres."""
+    if not runs:
+        return []
+    totals: dict[int, float] = {}
+    counts: dict[int, int] = {}
+    for run in runs:
+        totals[run.shoe_id] = totals.get(run.shoe_id, 0.0) + run.km
+        counts[run.shoe_id] = counts.get(run.shoe_id, 0) + 1
+    rows = (
+        db.query(Shoe.id, Shoe.brand, Shoe.model)
+        .filter(Shoe.user_id == user_id, Shoe.is_deleted.is_(False), Shoe.id.in_(list(totals)))
+        .all()
+    )
+    names = {row.id: shoe_label(row.brand, row.model) for row in rows}
+    return [
+        ShoeUsage(shoe_id, names.get(shoe_id, DELETED_SHOE_NAME), km, counts[shoe_id])
+        for shoe_id, km in sorted(totals.items(), key=lambda pair: pair[1], reverse=True)
+    ]
 
 
 def shoe_run_statistics(

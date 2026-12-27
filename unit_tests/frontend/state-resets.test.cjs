@@ -1,7 +1,7 @@
 // SPEC-161: signing out or switching accounts in one tab leaves nothing of the previous account on
 // screen, and a click after midnight never swallows the redraw of date-based results.
 const nodeVm = require('node:vm');
-const { test, assert, extract, featureRegistrations, readText } = require('./helpers.cjs');
+const { test, assert, extract, featureRegistrations, readText, sharedRequestHelpers } = require('./helpers.cjs');
 
 function nodes() {
   return new Proxy({}, { get: (target, id) => target[id] ||= {
@@ -20,9 +20,7 @@ function runResets(names, helpers = {}, prelude = '') {
     registerFeatureReset: (name, reset) => resets.set(name, reset),
     racePrepRequestId: 0, personalBestsRequestId: 0, trendsRequestId: 0, weeklyWindowEnd: 'x', weeklyWindowYear: 1,
     weeklyWindow: {}, yearReviewRequestId: 0, shoeTimelineRequestId: 0, distanceMixRequestId: 0, emailRequestId: 0,
-    invitesRequestId: 0, deleteAccountOp: 0, deleteAccountActiveOp: 0, logoutEverywhereOp: 0, logoutEverywhereActiveOp: 0,
-    changePasswordOp: 0, changePasswordActiveOp: 0, accountActionLocks: new Set(), cancelResetPassword() {},
-    runTotalsRequestId: 0, agentModelsRefreshOp: 0, agentModelsRefreshActiveOp: 0,
+    invitesRequestId: 0, cancelResetPassword() {}, runTotalsRequestId: 0,
     exportRequestId: 0, exportPendingSession: null, accountBackupRequestId: 0, accountBackupPendingSession: null,
     workspaceQueueRenderId: 0,
     ...helpers,
@@ -72,7 +70,7 @@ test('SPEC-160 a sign-out closes the race goal form and empties its fields', () 
     id, value: 'previous', textContent: 'previous', hidden: false, setAttribute(name, value) { this[name] = value; } } });
   const resets = new Map();
   const context = nodeVm.createContext({ document: { getElementById: id => elements[id] },
-    registerFeatureReset: (name, reset) => resets.set(name, reset), raceGoalOp: 0, raceGoalActiveOp: 1, raceFormVersion: 2, raceGoal: { race_name: 'A' } });
+    registerFeatureReset: (name, reset) => resets.set(name, reset), raceFormVersion: 2, raceGoal: { race_name: 'A' } });
   nodeVm.runInContext(`${extract('raceFormValues')}\n${extract('setRaceSettingsOpen')}\n`
     + featureRegistrations(/^registerFeatureReset\('race-goal-form'/gm), context);
   resets.get('race-goal-form')();
@@ -461,6 +459,7 @@ test('SPEC-175 race plan load failure marks monthly panel stale without Referenc
     registerFeatureReset() {}, registerPanel() {}, registerUiActions() {},
     console: { error() {} },
   });
+  context.appShell.loadPanelData = sharedRequestHelpers(context).loadPanelData;
   nodeVm.runInContext(readText('frontend/app-pace-charts.js'), context, { filename: 'app-pace-charts.js' });
   await context.renderPaceAnalysis();
   assert.deepEqual(stale, ['monthly']);
@@ -553,6 +552,7 @@ test('SPEC-178 saveRaceGoal ignores late response after sign-out and loadSpendin
     onRaceGoalShown() {},
     registerBusyCheck() {}, registerFeatureReset() {}, registerUiActions() {},
   });
+  raceCtx.appForms = sharedRequestHelpers(raceCtx);
   nodeVm.runInContext(readText('frontend/app-race-goal.js'), raceCtx, { filename: 'app-race-goal.js' });
   const pendingSave = raceCtx.saveRaceGoal();
   session = { generation: 2 };
@@ -584,8 +584,6 @@ test('SPEC-178 sign-out resets clear dashboard, history pager, goal overview and
   const workspaceHistory = { request: 0, cursor: 'cursor-1' };
   const { elements, context } = runResets(['dashboard', 'goal-progress', 'workspace-history', 'agent-models'], {
     goalFormVersion: 1,
-    goalSaveOp: 0,
-    goalSaveActiveOp: 0,
     goalProgressRequestId: 0,
     setGoalSettingsOpen() {},
     setGoalSettingsStatus() {},
@@ -601,8 +599,8 @@ test('SPEC-178 sign-out resets clear dashboard, history pager, goal overview and
   assert.equal(workspaceHistory.request, 1);
   assert.equal(workspaceHistory.cursor, null);
   assert.equal(context.runTotalsRequestId, 1);
-  assert.equal(context.agentModelsRefreshOp, 1);
-  assert.equal(context.agentModelsRefreshActiveOp, 0);
+  assert.equal(context.agentModelsRequestId, 1);
+  assert.equal(elements['agent-refresh-btn'].disabled, false);
 });
 
 test('SPEC-178 calendar rollover reloads shoe forecasts when shoes were loaded and monthly charts work without Chart', async () => {
@@ -640,6 +638,7 @@ test('SPEC-178 calendar rollover reloads shoe forecasts when shoes were loaded a
     console: { error() {} },
     registerFeatureReset() {}, registerPanel() {}, registerDataHooks() {}, registerUiActions() {},
   });
+  monthlyCtx.appShell.loadPanelData = sharedRequestHelpers(monthlyCtx).loadPanelData;
   nodeVm.runInContext(readText('frontend/app-monthly-charts.js'), monthlyCtx, { filename: 'app-monthly-charts.js' });
   monthlyCtx.renderMonthlyCharts();
   await new Promise(resolve => setImmediate(resolve));
@@ -670,6 +669,7 @@ test('SPEC-178 account action locks suppress concurrent duplicate saves and rele
     esc: value => String(value),
     onWorkspaceModalOpen() {}, onAuthView() {}, registerFeatureReset() {}, registerDialog() {}, registerUiActions() {},
   });
+  context.appForms = sharedRequestHelpers(context);
   nodeVm.runInContext(readText('frontend/app-account.js'), context, { filename: 'app-account.js' });
   const first = context.saveTimeZone();
   const second = context.saveTimeZone();

@@ -6,9 +6,7 @@ const RACE_PLAN_DEFAULT_WEEKS = [[5.5, 8], [10.5, 10], [21.5, 12], [Infinity, 16
 const RACE_PLAN_MIN_WEEKS = 4;
 const RACE_PLAN_MAX_WEEKS = 24;
 
-// SPEC-134: a save or delete in flight; owned here, where it is written.
-let raceGoalOp = 0;
-let raceGoalActiveOp = 0;
+// SPEC-134: owned here, where it is written.
 let raceGoal = null;
 // SPEC-172: the version of the goal whose values the form holds. A background read moves raceGoal
 // on while the form stays open; saving or deleting must still name the goal the user saw.
@@ -17,8 +15,6 @@ let raceFormVersion = 0;
 registerBusyCheck(() => !document.getElementById('race-settings').hidden);
 // The next account must never see, or save, this account's race in an open form.
 registerFeatureReset('race-goal-form', () => {
-  raceGoalOp += 1;
-  raceGoalActiveOp = 0;
   raceGoal = null;
   raceFormVersion = 0;
   setRaceSettingsOpen(false);
@@ -146,52 +142,47 @@ function showRaceGoalFailure(failure, fallback) {
 }
 
 async function saveRaceGoal() {
-  if (raceGoalActiveOp) return;
+  const operations = appForms.getFormOperations('race-goal');
+  if (operations.busy('change')) return;
   const status = document.getElementById('race-settings-status');
   const { payload, error } = readRaceForm();
   if (error) { status.textContent = error; return; }
-  const session = captureAuthSession();
-  const op = ++raceGoalOp;
-  raceGoalActiveOp = op;
+  const operation = operations.begin('change');
   document.getElementById('save-race-btn').disabled = true;
   try {
     const saved = await appApi.apiPut('/race-goal', payload);
-    if (!isCurrentAuthSession(session) || raceGoalActiveOp !== op) return;
+    if (!operations.owns('change', operation)) return;
     raceGoal = saved;
     status.textContent = '比賽目標已儲存。';
     setRaceSettingsOpen(false);
     prepareRaceForm();
     reloadRaceViews();
   } catch (failure) {
-    if (failure.name === 'AbortError' || !isCurrentAuthSession(session) || raceGoalActiveOp !== op) return;
+    if (failure.name === 'AbortError' || !operations.owns('change', operation)) return;
     showRaceGoalFailure(failure, '比賽目標儲存失敗。');
   } finally {
-    if (raceGoalActiveOp === op) {
-      raceGoalActiveOp = 0;
-      document.getElementById('save-race-btn').disabled = false;
-    }
+    if (operations.finish('change', operation)) document.getElementById('save-race-btn').disabled = false;
   }
 }
 
 async function deleteRaceGoal() {
-  if (!raceFormVersion || raceGoalActiveOp || !confirm('刪除這個比賽目標？跑步紀錄不會受影響。')) return;
+  const operations = appForms.getFormOperations('race-goal');
+  if (!raceFormVersion || operations.busy('change') || !confirm('刪除這個比賽目標？跑步紀錄不會受影響。')) return;
   const status = document.getElementById('race-settings-status');
-  const session = captureAuthSession();
-  const op = ++raceGoalOp;
-  raceGoalActiveOp = op;
+  const operation = operations.begin('change');
   try {
     await appApi.apiDelete(`/race-goal?expected_version=${raceFormVersion}`);
-    if (!isCurrentAuthSession(session) || raceGoalActiveOp !== op) return;
+    if (!operations.owns('change', operation)) return;
     raceGoal = null;
     status.textContent = '比賽目標已刪除。';
     setRaceSettingsOpen(false);
     prepareRaceForm();
     reloadRaceViews();
   } catch (failure) {
-    if (failure.name === 'AbortError' || !isCurrentAuthSession(session) || raceGoalActiveOp !== op) return;
+    if (failure.name === 'AbortError' || !operations.owns('change', operation)) return;
     showRaceGoalFailure(failure, '比賽目標刪除失敗。');
   } finally {
-    if (raceGoalActiveOp === op) raceGoalActiveOp = 0;
+    operations.finish('change', operation);
   }
 }
 

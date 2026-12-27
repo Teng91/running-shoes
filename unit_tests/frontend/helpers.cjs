@@ -172,6 +172,33 @@ function installSessionFields(context) {
 
 // SPEC-156: features draw through appCharts. Without the real registry in the context, a chart
 // is drawn with the context's Chart and recorded in its chartInstances object, as tests read it.
+// SPEC-181: the panel loader and the form operations are the real ones unless a test replaces them.
+// A test that builds its own context spreads these into its appShell and appForms.
+function sharedRequestHelpers(context) {
+  const owners = new Map();
+  let panelLoader = null;
+  return {
+    loadPanelData(...args) {
+      panelLoader ||= vm.runInContext(`(() => {
+        const markPanelStale = name => appShell.markPanelStale(name);
+        ${extract('loadPanelData')}
+        return loadPanelData;
+      })()`, context);
+      return panelLoader(...args);
+    },
+    getFormOperations(name) {
+      if (!owners.has(name)) {
+        const owner = createFormOperations({
+          capture: () => context.captureAuthSession(), current: value => context.isCurrentAuthSession(value),
+        });
+        owners.set(name, owner);
+        context.registerFeatureReset?.('form-' + name, () => owner.reset());
+      }
+      return owners.get(name);
+    },
+  };
+}
+
 function chartDoubles(context) {
   const charts = () => (Object.prototype.hasOwnProperty.call(context, 'chartInstances') ? context.chartInstances : (context.chartInstances = {}));
   const dropCharts = (...keys) => keys.forEach(key => { charts()[key]?.destroy?.(); delete charts()[key]; });
@@ -186,6 +213,7 @@ function chartDoubles(context) {
     // The shell's cache of drawn panels and the analysis year, as a test gives them.
     markPanelStale: name => contextBinding(context, 'renderedPanels')?.delete(name),
     withRequestDeadline: (job, _ms, signal) => job(signal),
+    ...sharedRequestHelpers(context),
   };
 }
 
@@ -221,7 +249,7 @@ function authOperationContext() {
   });
   vm.runInContext('let authGeneration = 0, authOperation = null;\n' + [
     'setAuthControlsDisabled', 'cancelAuthOperation', 'beginAuthOperation', 'isCurrentAuthOperation',
-    'finishAuthOperation', 'handleLogin', 'handleRegister',
+    'finishAuthOperation', 'authPost', 'refusedAuthText', 'openSignedInApp', 'handleLogin', 'handleRegister',
   ].map(extract).join('\n'), context);
   installApiNamespace(context);
   context.captureAuthSession = () => ({ generation: vm.runInContext('authGeneration', context) });
@@ -330,4 +358,4 @@ function transportContext(globals = {}) {
   return context;
 }
 
-module.exports = { installFormatNamespaces, installApiNamespace, runContext, test, assert, fs, path, readText, vm: { ...vm, createContext: featureContext }, htmlSource, scriptPaths, scriptSource, styleSource, source, authOperationContext, streamContext, editContext, tableHeaders, extract, panelWiring, featureRegistrations, reportGenerationSource, transportContext };
+module.exports = { installFormatNamespaces, installApiNamespace, sharedRequestHelpers, runContext, test, assert, fs, path, readText, vm: { ...vm, createContext: featureContext }, htmlSource, scriptPaths, scriptSource, styleSource, source, authOperationContext, streamContext, editContext, tableHeaders, extract, panelWiring, featureRegistrations, reportGenerationSource, transportContext };

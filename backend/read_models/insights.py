@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 from calendar import monthrange
-from collections import defaultdict
 from datetime import date, timedelta
 
 from sqlalchemy.orm import Session
@@ -14,8 +13,7 @@ from backend.read_models import goal_progress
 from backend.read_models.account_clock import account_today
 from backend.read_models.rounding import round_metric
 from backend.read_models.run_statistics import TRAINING_RUN, month_bounds, run_period
-from backend.read_models.shoe_matching import DELETED_SHOE_NAME, shoe_label
-from backend.read_models.shoe_statistics import shoe_run_statistics
+from backend.read_models.shoe_statistics import shoe_run_statistics, shoes_by_status, usage_by_shoe
 from backend.shoe_metrics import lifecycle_usage_percent, shoe_lifecycle, shoe_metrics
 
 
@@ -171,30 +169,14 @@ def dashboard_analytics(
 
 def _month_shoe_usage(db: Session, user_id: int, month_runs: list[models.Run], month_km: float) -> list[dict]:
     """Each shoe's share of the month, largest first; a deleted shoe keeps its kilometres."""
-    shoe_ids = {run.shoe_id for run in month_runs}
-    shoe_rows: list[models.Shoe] = []
-    if shoe_ids:
-        shoe_rows = db.query(models.Shoe).filter(
-            models.Shoe.user_id == user_id,
-            models.Shoe.is_deleted.is_(False),
-            models.Shoe.id.in_(shoe_ids),
-        ).all()
-    shoe_map = {shoe.id: shoe for shoe in shoe_rows}
-    per_shoe: dict[int, dict[str, float | int]] = defaultdict(
-        lambda: {"km": 0.0, "count": 0}
-    )
-    for run in month_runs:
-        per_shoe[run.shoe_id]["km"] = float(per_shoe[run.shoe_id]["km"]) + run.km
-        per_shoe[run.shoe_id]["count"] = int(per_shoe[run.shoe_id]["count"]) + 1
     shoe_usage: list[dict] = []
-    for shoe_id, values in sorted(per_shoe.items(), key=lambda item: float(item[1]["km"]), reverse=True):
-        shoe = shoe_map.get(shoe_id)
-        km = round_metric(float(values["km"]))
+    for usage in usage_by_shoe(db, user_id, month_runs):
+        km = round_metric(usage.km)
         shoe_usage.append({
-            "shoe_id": shoe_id,
-            "name": shoe_label(shoe.brand, shoe.model) if shoe else DELETED_SHOE_NAME,
+            "shoe_id": usage.shoe_id,
+            "name": usage.name,
             "km": km,
-            "count": int(values["count"]),
+            "count": usage.run_count,
             "share_percent": round_metric(km / month_km * 100, 1) if month_km > 0 else 0.0,
         })
     return shoe_usage
@@ -233,13 +215,8 @@ def _recent_seven_days(db: Session, user_id: int, end_7: date | None) -> dict:
 
 
 def _lifecycle_alerts(db: Session, user_id: int) -> list[dict]:
-    active_shoes = db.query(models.Shoe).filter(
-        models.Shoe.user_id == user_id,
-        models.Shoe.is_deleted.is_(False),
-        models.Shoe.is_retired.is_(False),
-    ).all()
     alerts: list[dict] = []
-    for shoe in active_shoes:
+    for shoe in shoes_by_status(db, user_id, retired=False):
         usage_percent, status = shoe_lifecycle(shoe)
         if usage_percent is not None and status in ("monitor", "replace_soon"):
             alerts.append({

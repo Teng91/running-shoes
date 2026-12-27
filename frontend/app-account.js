@@ -6,8 +6,10 @@ let mailEnabled = false;
 // sign-up reads only the invite group's data-required.
 let registrationMode = null;
 let registrationModeRequestId = 0;
-// SPEC-178: per-action in-flight locks prevent duplicate requests from rapid clicks.
-const accountActionLocks = new Set();
+// SPEC-178, SPEC-181: one request at a time per account action; signing out drops them all.
+function accountOperations() {
+  return appForms.getFormOperations('account');
+}
 
 async function loadRegistrationMode() {
   const requestId = ++registrationModeRequestId;
@@ -147,24 +149,24 @@ function chooseDeviceTimeZone(button) {
 }
 
 async function saveTimeZone() {
-  if (accountActionLocks.has('save-timezone')) return;
+  const operations = accountOperations();
+  if (operations.busy('save-timezone')) return;
   const status = document.getElementById('timezone-status');
   const timeZone = document.getElementById('timezone-select').value;
   if (!timeZone) return;
-  const session = captureAuthSession();
-  accountActionLocks.add('save-timezone');
+  const operation = operations.begin('save-timezone');
   status.textContent = '儲存中…';
   try {
     const result = await appApi.apiPut('/auth/timezone', { timezone: timeZone });
-    if (!isCurrentAuthSession(session)) return;
+    if (!operations.owns('save-timezone', operation)) return;
     applyAccountTimeZone(result.timezone);
     renderTimeZoneSection();
     status.textContent = `已改用 ${result.timezone}，這個帳號的今天是 ${result.today}。已記錄的跑步日期不變。`;
   } catch (error) {
-    if (!isCurrentAuthSession(session)) return;
+    if (!operations.owns('save-timezone', operation)) return;
     status.textContent = '儲存失敗：' + translateError(error.message);
   } finally {
-    accountActionLocks.delete('save-timezone');
+    operations.finish('save-timezone', operation);
   }
 }
 
@@ -234,7 +236,8 @@ async function loadInvites() {
 }
 
 async function createInvite() {
-  if (accountActionLocks.has('create-invite')) return;
+  const operations = accountOperations();
+  if (operations.busy('create-invite')) return;
   const result = document.getElementById('invite-result');
   const body = {
     code: document.getElementById('invite-code').value.trim(),
@@ -242,21 +245,20 @@ async function createInvite() {
     max_uses: Math.min(20, Math.max(1, Number(document.getElementById('invite-uses').value) || 1)),
     days: Math.min(90, Math.max(1, Number(document.getElementById('invite-days').value) || 14)),
   };
-  const session = captureAuthSession();
-  accountActionLocks.add('create-invite');
+  const operation = operations.begin('create-invite');
   result.textContent = '產生中…';
   try {
     const invite = await appApi.apiPost('/admin/invites', body);
-    if (!isCurrentAuthSession(session)) return;
+    if (!operations.owns('create-invite', operation)) return;
     result.textContent = `邀請碼：${invite.code}（可使用 ${invite.max_uses} 次，${formatInviteExpiry(invite.expires_at)} 到期；只顯示這一次，請現在複製）`;
     document.getElementById('invite-note').value = '';
     document.getElementById('invite-code').value = '';
     await loadInvites();
   } catch (error) {
-    if (!isCurrentAuthSession(session)) return;
+    if (!operations.owns('create-invite', operation)) return;
     result.textContent = '產生失敗：' + translateError(error.message);
   } finally {
-    accountActionLocks.delete('create-invite');
+    operations.finish('create-invite', operation);
   }
 }
 
@@ -303,48 +305,45 @@ async function deleteInactiveInvites() {
 }
 
 async function adminResetPassword() {
-  if (accountActionLocks.has('admin-reset-password')) return;
+  const operations = accountOperations();
+  if (operations.busy('admin-reset-password')) return;
   const input = document.getElementById('reset-username');
   const result = document.getElementById('reset-result');
   const username = input.value.trim();
   if (!username) { result.textContent = '請輸入對方的帳號。'; return; }
   if (!confirm(`替「${username}」產生臨時密碼？他目前的登入都會被登出。`)) return;
-  const session = captureAuthSession();
-  accountActionLocks.add('admin-reset-password');
+  const operation = operations.begin('admin-reset-password');
   try {
     const reset = await appApi.apiPost('/admin/reset-password', { username });
-    if (!isCurrentAuthSession(session)) return;
+    if (!operations.owns('admin-reset-password', operation)) return;
     result.textContent = `「${reset.username}」的臨時密碼：${reset.temporary_password}（只顯示這一次，請對方登入後馬上到「資料與同步」→「更改密碼」換掉）`;
     input.value = '';
   } catch (error) {
-    if (!isCurrentAuthSession(session)) return;
+    if (!operations.owns('admin-reset-password', operation)) return;
     result.textContent = '重設失敗：' + translateError(error.message);
   } finally {
-    accountActionLocks.delete('admin-reset-password');
+    operations.finish('admin-reset-password', operation);
   }
 }
 
-let deleteAccountOp = 0;
-let deleteAccountActiveOp = 0;
-
 async function deleteAccount() {
-  if (deleteAccountActiveOp) return;
+  const operations = accountOperations();
+  if (operations.busy('delete-account')) return;
   const input = document.getElementById('delete-account-password');
   const status = document.getElementById('delete-account-status');
   if (!input.value) { status.textContent = '請輸入密碼。'; return; }
   const session = captureAuthSession();
   if (!confirm(`確定要永久刪除帳號「${session.name}」和所有資料嗎？這個動作無法復原。`)) return;
-  const op = ++deleteAccountOp;
-  deleteAccountActiveOp = op;
+  const operation = operations.begin('delete-account');
   status.textContent = '刪除中…';
   try {
     await appApi.apiPost('/auth/delete-account', { password: input.value });
   } catch (error) {
-    if (error.name === 'AbortError' || !isCurrentAuthSession(session) || deleteAccountActiveOp !== op) return;
+    if (error.name === 'AbortError' || !operations.owns('delete-account', operation)) return;
     status.textContent = '刪除失敗：' + translateError(error.message);
     return;
   } finally {
-    if (deleteAccountActiveOp === op) deleteAccountActiveOp = 0;
+    operations.finish('delete-account', operation);
   }
   if (!isCurrentAuthSession(session)) return;
   input.value = '';
@@ -359,26 +358,23 @@ async function deleteAccount() {
 }
 
 // SPEC-088: end every session of the account without changing the password.
-let logoutEverywhereOp = 0;
-let logoutEverywhereActiveOp = 0;
-
 async function logoutEverywhere() {
   // SPEC-092: a second click while the first request runs would fail with the revoked token.
-  if (logoutEverywhereActiveOp) return;
+  const operations = accountOperations();
+  if (operations.busy('logout-everywhere')) return;
   const status = document.getElementById('logout-all-status');
   if (!confirm('確定要登出所有裝置嗎？這一台也會被登出。')) return;
   const session = captureAuthSession();
-  const op = ++logoutEverywhereOp;
-  logoutEverywhereActiveOp = op;
+  const operation = operations.begin('logout-everywhere');
   status.textContent = '登出中…';
   try {
     await appApi.apiPost('/auth/logout-all', {});
   } catch (error) {
-    if (error.name === 'AbortError' || !isCurrentAuthSession(session) || logoutEverywhereActiveOp !== op) return;
+    if (error.name === 'AbortError' || !operations.owns('logout-everywhere', operation)) return;
     status.textContent = '登出失敗：' + translateError(error.message);
     return;
   } finally {
-    if (logoutEverywhereActiveOp === op) logoutEverywhereActiveOp = 0;
+    operations.finish('logout-everywhere', operation);
   }
   if (!isCurrentAuthSession(session)) return;
   status.textContent = '';
@@ -433,12 +429,13 @@ function showResetError(message) {
 }
 
 async function sendResetCode() {
-  if (accountActionLocks.has('send-reset-code')) return;
+  const operations = accountOperations();
+  if (operations.busy('send-reset-code')) return;
   const identifier = document.getElementById('reset-identifier').value.trim();
   const sent = document.getElementById('reset-sent');
   document.getElementById('reset-error').style.display = 'none';
   if (!identifier) { showResetError('請輸入帳號或 email'); return; }
-  accountActionLocks.add('send-reset-code');
+  const operation = operations.begin('send-reset-code');
   sent.textContent = '寄送中…';
   try {
     await publicPost('/auth/password-reset/request', { identifier });
@@ -450,7 +447,7 @@ async function sendResetCode() {
     sent.textContent = '';
     showResetError(error.message);
   } finally {
-    accountActionLocks.delete('send-reset-code');
+    operations.finish('send-reset-code', operation);
   }
 }
 
@@ -486,13 +483,6 @@ let emailRequestId = 0;
 registerFeatureReset('account-settings', () => {
   emailRequestId++;
   invitesRequestId++;
-  deleteAccountOp++;
-  deleteAccountActiveOp = 0;
-  logoutEverywhereOp++;
-  logoutEverywhereActiveOp = 0;
-  changePasswordOp++;
-  changePasswordActiveOp = 0;
-  accountActionLocks.clear();
   cancelResetPassword();
   for (const id of ['email-address', 'email-code']) document.getElementById(id).value = '';
   for (const id of ['email-status', 'email-current', 'password-status', 'logout-all-status', 'delete-account-status', 'timezone-status']) {
@@ -530,73 +520,71 @@ function showBoundEmail(email) {
 }
 
 async function sendEmailCode() {
-  if (accountActionLocks.has('send-email-code')) return;
+  const operations = accountOperations();
+  if (operations.busy('send-email-code')) return;
   const status = document.getElementById('email-status');
   const email = document.getElementById('email-address').value.trim();
   if (!email) { status.textContent = '請輸入 email。'; return; }
-  const session = captureAuthSession();
-  accountActionLocks.add('send-email-code');
+  const operation = operations.begin('send-email-code');
   status.textContent = '寄送中…';
   try {
     await appApi.apiPost('/auth/email/request', { email });
-    if (!isCurrentAuthSession(session)) return;
+    if (!operations.owns('send-email-code', operation)) return;
     status.textContent = `驗證碼已寄到 ${email}，10 分鐘內有效。沒收到請檢查垃圾郵件匣。`;
   } catch (error) {
-    if (!isCurrentAuthSession(session)) return;
+    if (!operations.owns('send-email-code', operation)) return;
     status.textContent = '寄送失敗：' + translateError(error.message);
   } finally {
-    accountActionLocks.delete('send-email-code');
+    operations.finish('send-email-code', operation);
   }
 }
 
 async function confirmEmailCode() {
-  if (accountActionLocks.has('confirm-email-code')) return;
+  const operations = accountOperations();
+  if (operations.busy('confirm-email-code')) return;
   const status = document.getElementById('email-status');
   const input = document.getElementById('email-code');
   const code = input.value.trim();
   if (!code) { status.textContent = '請輸入驗證碼。'; return; }
-  const session = captureAuthSession();
-  accountActionLocks.add('confirm-email-code');
+  const operation = operations.begin('confirm-email-code');
   try {
     const result = await appApi.apiPost('/auth/email/confirm', { code });
-    if (!isCurrentAuthSession(session)) return;
+    if (!operations.owns('confirm-email-code', operation)) return;
     input.value = '';
     document.getElementById('email-address').value = '';
     showBoundEmail(result.email);
     status.textContent = '已綁定，忘記密碼時可以用這個 email 收驗證碼。';
   } catch (error) {
-    if (!isCurrentAuthSession(session)) return;
+    if (!operations.owns('confirm-email-code', operation)) return;
     status.textContent = '綁定失敗：' + translateError(error.message);
   } finally {
-    accountActionLocks.delete('confirm-email-code');
+    operations.finish('confirm-email-code', operation);
   }
 }
 
 async function removeEmail() {
-  if (accountActionLocks.has('remove-email')) return;
+  const operations = accountOperations();
+  if (operations.busy('remove-email')) return;
   if (!confirm('移除綁定的 email？移除後忘記密碼就只能找管理員重設。')) return;
   const status = document.getElementById('email-status');
-  const session = captureAuthSession();
-  accountActionLocks.add('remove-email');
+  const operation = operations.begin('remove-email');
   try {
     await appApi.apiPost('/auth/email/remove', {});
-    if (!isCurrentAuthSession(session)) return;
+    if (!operations.owns('remove-email', operation)) return;
     showBoundEmail(null);
     status.textContent = '已移除 email。';
   } catch (error) {
-    if (!isCurrentAuthSession(session)) return;
+    if (!operations.owns('remove-email', operation)) return;
     status.textContent = '移除失敗：' + translateError(error.message);
   } finally {
-    accountActionLocks.delete('remove-email');
+    operations.finish('remove-email', operation);
   }
 }
 
 // SPEC-080: changing a known password lives in the signed-in app, not on the login page.
-let changePasswordOp = 0;
-let changePasswordActiveOp = 0;
-
 async function changePassword() {
-  if (changePasswordActiveOp) return;
+  const operations = accountOperations();
+  if (operations.busy('change-password')) return;
   const status = document.getElementById('password-status');
   const ids = ['account-old-password', 'account-new-password', 'account-new-password2'];
   const [oldPassword, password, password2] = ids.map(id => document.getElementById(id).value);
@@ -605,16 +593,15 @@ async function changePassword() {
   if (password !== password2) { status.textContent = '兩次新密碼不一致。'; return; }
   // Public request: a mistyped current password (401) must not look like an expired session.
   const session = captureAuthSession();
-  const op = ++changePasswordOp;
-  changePasswordActiveOp = op;
+  const operation = operations.begin('change-password');
   try {
     await publicPost('/auth/change-password', { username: session.name, old_password: oldPassword, new_password: password });
   } catch (error) {
-    if (error.name === 'AbortError' || !isCurrentAuthSession(session) || changePasswordActiveOp !== op) return;
+    if (error.name === 'AbortError' || !operations.owns('change-password', operation)) return;
     status.textContent = '更改失敗：' + (error.message === 'Incorrect username or old password' ? '目前密碼不正確' : error.message);
     return;
   } finally {
-    if (changePasswordActiveOp === op) changePasswordActiveOp = 0;
+    operations.finish('change-password', operation);
   }
   if (!isCurrentAuthSession(session)) return;
   for (const id of ids) document.getElementById(id).value = '';

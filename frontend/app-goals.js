@@ -1,11 +1,9 @@
 // Goal presentation consumes the same backend policy as dashboard and reports.
 let goalProgressRequestId = 0;
-let goalSaveOperation = null;
 
 registerFeatureReset('goal-progress', () => {
   resourceStore?.invalidate(['goal-progress']);
   goalProgressRequestId += 1;
-  goalSaveOperation = null;
   document.getElementById('save-goal-btn').disabled = false;
   document.getElementById('goal-settings-status').textContent = '';
   document.getElementById('goal-overview')?.replaceChildren();
@@ -177,7 +175,8 @@ function renderGoalOverview(goal) {
 }
 
 async function saveRunningGoal() {
-  if (goalSaveOperation) return;
+  const operations = appForms.getFormOperations('goal');
+  if (operations.busy('save')) return;
   const status = document.getElementById('goal-settings-status');
   const payload = {
     expected_version: Number(coreData.runningGoal.version || 0),
@@ -189,13 +188,11 @@ async function saveRunningGoal() {
     status.textContent = '請輸入有效的年份與正數里程。';
     return;
   }
-  const operation = appForms.getFormOperations('goal').begin('save', appForms.readForm(Object.keys(goalFormValues(coreData.runningGoal))));
-  if (!operation) return;
-  goalSaveOperation = operation;
+  const operation = operations.begin('save', appForms.readForm(Object.keys(goalFormValues(coreData.runningGoal))));
   document.getElementById('save-goal-btn').disabled = true;
   try {
     const goal = await appApi.apiPut('/running-goal', payload);
-    if (goalSaveOperation !== operation || !isCurrentAuthSession(operation.session)) return;
+    if (!operations.owns('save', operation)) return;
     invalidateDataResources(['goal', 'goal-progress', 'dashboard-analytics', 'training-trends', 'year-review']);
     const serverValues = goalFormValues(goal);
     applyCoreResource('goal', goal);
@@ -211,13 +208,10 @@ async function saveRunningGoal() {
     }
     appShell.refreshPanels();
   } catch (error) {
-    if (error.name === 'AbortError' || goalSaveOperation !== operation || !isCurrentAuthSession(operation.session)) return;
+    if (error.name === 'AbortError' || !operations.owns('save', operation)) return;
     status.textContent = error.message || '目標儲存失敗。';
   } finally {
-    if (appForms.getFormOperations('goal').finish('save', operation) && goalSaveOperation === operation) {
-      goalSaveOperation = null;
-      document.getElementById('save-goal-btn').disabled = false;
-    }
+    if (operations.finish('save', operation)) document.getElementById('save-goal-btn').disabled = false;
   }
 }
 
