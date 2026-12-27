@@ -129,6 +129,48 @@ function authHeaders() {
   return headers;
 }
 
+// SPEC-180: a 422 lists the refused fields in pydantic's English. Name each field and the limit it
+// broke in Chinese; what no rule below knows still reads as a sentence, never as English.
+// unit_tests/fixtures/refused_fields.json ties these patterns to the backend's own messages.
+const FIELD_LABELS_ZH = {
+  username: '帳號', password: '密碼', old_password: '密碼', new_password: '密碼',
+  nickname: '暱稱', brand: '品牌', model: '鞋款', date: '日期', size: '尺寸', price: '買價', orig_price: '原價',
+  mileage: '跑鞋里程', expected_mileage: '預期里程', categories: '用途',
+  km: '距離', duration_seconds: '跑步時間', monthly_km: '每月目標', start_year: '開始年份',
+  race_name: '比賽名稱', race_date: '比賽日期', distance_km: '比賽距離', target_seconds: '目標時間',
+  reference_distance_km: '參考成績距離', reference_seconds: '參考成績時間', reference_temperature_c: '當天氣溫',
+  plan_weeks: '課表週數', user_message: '訊息',
+};
+const limitText = value => Number(value).toLocaleString('en-US');
+const REFUSED_REASONS_ZH = [
+  [/^Field required$/, () => '必須填寫'],
+  [/at most (\d+) UTF-8 bytes/, limit => `最多 ${limit} 個位元組（約 ${Math.floor(limit / 3)} 個中文字）`],
+  [/at most (\d+) characters?/, limit => `最多 ${limitText(limit)} 個字元`],
+  [/at least 1 character|(?:must not|cannot) be blank/, () => '不可空白'],
+  [/must be non-negative/, () => '不可為負數'],
+  [/must not be in the future/, () => '不可晚於今天'],
+  [/must give a pace between (\S+) and (\S+) per km/, (fastest, slowest) => `換算的配速要在每公里 ${fastest}～${slowest} 之間`],
+  [/(?:greater than or equal to|must be at least) (-?[\d.]+)/, (limit, unit) => `不可小於 ${limitText(limit)}${unit}`],
+  [/(?:less than or equal to|must be at most) (-?[\d.]+(?:e\+\d+)?)/, (limit, unit) => `不可大於 ${limitText(limit)}${unit}`],
+  [/greater than (-?[\d.]+)/, (limit, unit) => `必須大於 ${limitText(limit)}${unit}`],
+];
+
+function refusedFieldText({ loc = [], msg = '' }) {
+  // A rule over several fields has no field of its own in loc; its message starts with the one it is about.
+  const named = [...loc].reverse().concat(/^Value error, (\w+) must/.exec(msg)?.[1]);
+  const field = named.find(name => Object.hasOwn(FIELD_LABELS_ZH, String(name)));
+  if (!field) return '輸入資料格式不正確';
+  for (const [pattern, reason] of REFUSED_REASONS_ZH) {
+    const match = pattern.exec(msg);
+    if (match) return FIELD_LABELS_ZH[field] + reason(...match.slice(1), field.endsWith('_seconds') ? ' 秒' : '');
+  }
+  return FIELD_LABELS_ZH[field] + '格式不正確';
+}
+
+function refusedFieldsText(fields) {
+  return [...new Set(fields.map(refusedFieldText))].join('；');
+}
+
 async function jsonRequest(url, options = {}, deadline = {}) {
   const session = captureAuthSession();
   const method = options.method || 'GET';
@@ -138,7 +180,7 @@ async function jsonRequest(url, options = {}, deadline = {}) {
         const res = await authenticatedFetch(API_BASE + url, { ...options, signal });
         if (!res.ok) {
           const body = await readAuthenticatedError(res);
-          const detail = Array.isArray(body.detail) ? body.detail.map(item => item.msg).join('；') : body.detail;
+          const detail = Array.isArray(body.detail) ? refusedFieldsText(body.detail) : body.detail;
           const error = new Error(typeof detail === 'string' ? detail : `請求失敗（HTTP ${res.status}）`);
           error.status = res.status;
           error.code = body.error?.code || '';
@@ -197,5 +239,6 @@ async function apiUpload(url, file, fields = {}, signal = undefined) {
 // bookkeeping (activeHttpRequests, mutationKeys, authenticatedResponses) stays private to it.
 const appApi = Object.freeze({
   API_BASE, apiGet, apiPost, apiPut, apiDelete, apiUpload, authHeaders, authRequest, authenticatedFetch,
-  responseSession, jsonRequest, newOperationKey, readAuthenticatedBody, readAuthenticatedError, withRequestDeadline,
+  responseSession, jsonRequest, newOperationKey, readAuthenticatedBody, readAuthenticatedError, refusedFieldsText,
+  withRequestDeadline,
 });

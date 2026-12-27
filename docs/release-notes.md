@@ -4,6 +4,13 @@
 每版的摘要見 [CHANGELOG.md](../CHANGELOG.md)；目前的功能與操作方式以 [README](../README.md) 為準。
 這裡保留當時的文字，後續版本可能已調整其中的行為。
 
+### Strava 極端日期、距離進位與表單錯誤的中文說明（SPEC-180，v5.7.22）
+
+- Strava 匯入：日期換成帳號時區後超出曆法範圍的活動計為格式不完整的一列，其餘照常預覽與匯入，不再回 500。
+- 進位：Strava 公尺換算公里與鞋款的每公里成本、折數、使用率改為四捨五入，和手動輸入一致。只影響之後匯入的跑步與當下計算的數字，已儲存的距離不重算，再次匯入同一份 CSV 也不改。
+- 畫面：後端拒絕表單欄位時以中文說明欄位與限制（表單、AI 對話與登入共用）；品牌配色不分大小寫，原本拿到預設色的 `ASICS`、`HOKA`、`adidas` 會換成品牌色。
+- 回滾：直接部署前一版 image 即可。Asset 5.7.22／shell v187，schema 16、備份 v7 與 API 形狀不變。
+
 ### 合併後稽核回歸修正、備份防呆、查詢效能與無障礙強化（SPEC-178，v5.7.20）
 
 - 回歸修正：`POST /api/runs/import/strava` 改經 `service_errors()` 捕捉 `Unauthorized`（併發刪帳號回 401 而非 500）；`app-workspace.js` 的 `pagehide` 改以無參 wrapper 儲存草稿，不再因 `event.target === document` 而略過；`app-auth.js` 僅在 `localStorage` 可讀且登入成功持久化時於 `pageshow` 比對憑證，封鎖或無法寫入儲存環境不再誤登出。

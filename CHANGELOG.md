@@ -2,14 +2,21 @@
 
 ## [Unreleased]
 
+## [5.7.22] - 2026-12-27
+
 ### Fixed
+- **Strava 匯入遇到極端日期不再整份失敗**（SPEC-180）：日期換成帳號時區後超出曆法範圍（例如 `9999年12月31日 下午11:00`）時只略過那一列，不再回 500。
+- **距離與每公里成本統一四捨五入**（SPEC-180）：Strava 的 5005 m 存成 5.01 km（原本是 5.00），和手動輸入與 README 的說明一致；鞋款的每公里成本、折數與使用率也用同一條規則。已經匯入的紀錄不變。
+- **表單錯誤以中文說明**（SPEC-180）：後端拒絕欄位時指出是哪一欄、違反什麼限制，例如「買價不可為負數」，不再顯示英文；AI 對話與登入共用同一套說明。
+- **品牌配色不分大小寫**（SPEC-180）：`ASICS`、`HOKA`、`adidas` 等寫法也使用品牌色。
+- **文件**（SPEC-180）：更正 v5.7.20 說明裡的稽核索引欄位，使用指南的「異動紀錄與誤刪復原」和畫面一致。
 - **架構檢查補上認不出來的寫法**（TENG-76、#277）：`# ruff: disable[C901]`、`# ruff: ignore[C901]` 與 `# ruff: file-ignore[C901]` 和 `# noqa: C901` 一樣計入複雜度豁免；`coreData` 與登入身分的寫入檢查涵蓋所有賦值運算子（含 `||=`、`??=`、`&&=`）與 `++`／`--`，`coreData` 另外擋 `delete`。只影響檢查工具，App 不變。
 
 ## [5.7.20] - 2026-12-26
 
 ### Fixed
 - **修正 v5.7.19 回歸項目**（SPEC-178）：`POST /api/runs/import/strava` 改以 `service_errors()` 捕捉 `Unauthorized`（併發刪帳號回 401 而非 500）；`app-workspace.js` 的 `pagehide` 改以無參 wrapper 呼叫 `persistWorkspaceDrafts()`，關閉／切換分頁時不再被 `event.target === document` 過濾掉；`app-auth.js` 的 `reconcileStoredAuth()` 在 `localStorage` 被封鎖或無法寫入（記憶體工作階段）時略過比對，避免 `pageshow` 誤登出（恢復 SPEC-087），並將 `pageshow` 監聽移至頂層確保早於 `app-dates.js` 與 `app.js` 執行。
-- **備份驗證、Strava 日期與查詢效能**（SPEC-178）：`BackupRun` 拒收空白字串 `strava_id`（避免撞 partial unique index 回 500），`BackupGoal` 將目標公里數進位至 2 位小數並要求 `>= 0.01`（避免 `ZeroDivisionError`）；`routers/strava.py` 以 `normalize_date_range()` 正規化儲存的起訖日期；`app_factory.py` 重用單一 `StaticFiles` 實例；`read_models/pace.py` 改用 O(N) 雙指標滑動視窗、`read_models/race_results.py` 預先抽取跑步日期集；補齊 `rate_limit_buckets(window_started)`、`runs(user_id, shoe_id)`、`audit_events(user_id, imported_from_backup_id)` 三條只讀索引（不升 schema）；`account_import.py` 以 `Conflict` 取代 `assert`；`seeding.py` 改用 `demo_user.id` 範圍與 `allocate_id()`。
+- **備份驗證、Strava 日期與查詢效能**（SPEC-178）：`BackupRun` 拒收空白字串 `strava_id`（避免撞 partial unique index 回 500），`BackupGoal` 將目標公里數進位至 2 位小數並要求 `>= 0.01`（避免 `ZeroDivisionError`）；`routers/strava.py` 以 `normalize_date_range()` 正規化儲存的起訖日期；`app_factory.py` 重用單一 `StaticFiles` 實例；`read_models/pace.py` 改用 O(N) 雙指標滑動視窗、`read_models/race_results.py` 預先抽取跑步日期集；補齊 `rate_limit_buckets(window_started)`、`runs(user_id, shoe_id)`、`audit_events(user_id, imported, id)` 三條只讀索引（不升 schema）；`account_import.py` 以 `Conflict` 取代 `assert`；`seeding.py` 改用 `demo_user.id` 範圍與 `allocate_id()`。
 - **前端競態、登出清理與無障礙**（SPEC-178）：`app-race-goal.js` 僅於 session／op 有效時寫入 `raceGoal`；`app-spending.js` 離頁抵達時標記 `shoes` 分頁過期；`app-dates.js` 跨日／換時區時重載已載入跑鞋的 90 天退役預估與支出月份跨度；`app-account.js` 補齊 `accountActionLocks` 連點鎖、改以 `appApi.authRequest` 讀取註冊設定並保護 `showResetForm()`；`app-reports.js` 補上 `withRequestDeadline`；`app-models.js` 補上登出重設與 op 守衛；`app-monthly-charts.js` 在 `Chart` 未載入時仍建立年份選單與年度回顧；登出與關閉／重開彈窗完整清空與解鎖儀表板、歷史分頁按鈕、目標摘要、Strava 彈窗、單鞋分析與比賽課表標題；刪除跑鞋一律強制關閉彈窗、取消行內編輯移除 `<input>`；AI 重試改為語意化 `<button>` 並補齊表單錯誤 `role="alert"` 與 `aria-label`。
 - **文件與測試修正**（SPEC-178）：修正 `README.md` 雲端同步 `database_backup.py` 的參數（`--source`、`--output-dir`、`--destination`）與快照路徑擷取；修正 `rollback_schema_fourteen.sql` 與 `test_migrations.py` 的 `SPEC-120` 註解；移除 `unit_tests/test_import_paths.py` 未使用的 `settings_module`；同步 `README.md`、`docs/architecture.md` 與 `docs/testing-strategy.md`。
 - **`main` 綠燈但正式站沒有更新**（SPEC-176、TENG-74、#274）：前一次執行在排隊時被取代、失敗、被回滾或因 `[skip ci]` 沒跑，接著合併只改文件的 PR 時，前一次的修改不會上線也沒有警告。部署判斷改為和正式站目前的 commit 比對，查不到就部署，要補部署的修改也會補跑瀏覽器測試。

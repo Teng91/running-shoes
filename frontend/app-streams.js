@@ -9,8 +9,7 @@ async function readJsonEventStream(response, { signal, isCurrent = () => true, o
   if (!response.ok) {
     const error = await appApi.readAuthenticatedError(response);
     guard();
-    const detail = Array.isArray(error.detail)
-      ? error.detail.map(item => item.msg || String(item)).join('；') : error.detail;
+    const detail = Array.isArray(error.detail) ? appApi.refusedFieldsText(error.detail) : error.detail;
     throw new Error(typeof detail === 'string' ? detail : `請求失敗（HTTP ${response.status}）`);
   }
   if (!response.headers.get('content-type')?.includes('text/event-stream') || !response.body) {

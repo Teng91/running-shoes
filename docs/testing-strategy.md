@@ -318,6 +318,10 @@ SPEC-032：合成資料驗證歷史筆數上限（v4.7.3 起 10,000／10,001）�
 
 [規格與具名案例](specs/161-frontend-state-resets.md) 以 `vm` 執行各功能實際的 `registerFeatureReset` 敘述：登出後個人最佳、比賽卡片、課表、熱力圖、年度回顧與各圖說明清空，進行中的載入作廢；帳號設定的 email、驗證碼與六個狀態文字清空，「移除 email」隱藏；匯出對話框關閉、錯誤清除。跨午夜後先點擊或打開表單，下一次 focus 仍作廢依今天計算的資源並重畫一次。
 
+## SPEC-180 Strava 極端日期、距離進位與表單錯誤的中文說明
+
+[規格與具名案例](specs/180-impossible-dates-and-refused-field-text.md) 以 HTTP 上傳含 `9999年12月31日 下午11:00:00`（台北）與 `0001年1月1日 上午1:00:00`（紐約）的 CSV，確認預覽與匯入只略過那一列（修正前回 500）；參數化測試確認 5005 m 等剛好一半的距離四捨五入，`1e300`、`inf` 與 `nan` 計為無效列。`unit_tests/fixtures/refused_fields.json` 由 Python 與 Node 共用：前者以實際 schema 確認後端的英文訊息，後者確認畫面的中文，任一邊改了措辭都會失敗。
+
 ## SPEC-178 合併後稽核回歸修正、備份防呆、查詢效能與無障礙強化
 
 [規格與具名案例](specs/178-post-audit-regressions-and-hardening.md) 以 pytest 驗證併發刪帳號後 Strava 匯入回 401、未補零日期正規化、備份拒收低於 0.01 目標與空白 `strava_id`，以及三條只讀索引冪等建立且 schema 維持 16；Node 回歸測試覆蓋 `pagehide` 草稿儲存、封鎖／滿載 `localStorage` 時 `pageshow` 不誤登出、`saveRaceGoal`／`loadSpendingData` 競態、登出清理、跨日重載跑鞋預估、無 Chart.js 時年份選單與年度回顧、帳號設定連點鎖，以及 Strava 匯入後重開解鎖。

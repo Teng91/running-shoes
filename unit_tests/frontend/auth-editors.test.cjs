@@ -207,12 +207,13 @@ test('run modal keeps its original version and does not close a newer modal afte
 
 test('SPEC-172 a refused sign-in or sign-up field is named instead of [object Object]', async () => {
   const { context, elements, state } = authOperationContext();
-  const limits = source.indexOf('const FIELD_LIMITS_ZH = {');
   delete context.translateError;
-  vm.runInContext(`const ERROR_ZH = { 'Incorrect username or password': '帳號或密碼錯誤' };
-    ${source.slice(limits, source.indexOf('\n};', limits) + 3)}\n${extract('refusedFieldsText')}\n${extract('translateError')}`, context);
+  // SPEC-180: the transport names the fields; its own rules are tested in goals-transport.test.cjs.
+  context.refusedFieldsText = vm.runInContext('refusedFieldsText', transportContext());
+  vm.runInContext(`const ERROR_ZH = { 'Incorrect username or password': '帳號或密碼錯誤' };\n${extract('translateError')}`, context);
+  const messages = { password: 'Value error, password must be at most 72 UTF-8 bytes' };
   const refuse = (...fields) => async () => ({ ok: false, status: 422, json: async () => ({
-    detail: fields.map(field => ({ loc: ['body', field], msg: 'String should have at most 50 characters', type: 'string_too_long' })) }) });
+    detail: fields.map(field => ({ loc: ['body', field], msg: messages[field] || 'String should have at most 50 characters' })) }) });
   elements['login-username'].value = 'b'.repeat(51); elements['login-password'].value = 'pass1234';
   context.fetch = refuse('username');
   await context.handleLogin();
