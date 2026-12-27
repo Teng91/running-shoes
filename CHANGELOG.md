@@ -2,6 +2,9 @@
 
 ## [Unreleased]
 
+### Fixed
+- **已上線但沒有 tag 的版號不再當成未發佈**（SPEC-179、TENG-79、#281）：部署後回滾或發版失敗的版號，前端內容不同時 `version-check` 要求升版。缺漏的 tag 或 GitHub Release 會在下一次合併到 `main` 時補上，即使這次不部署；重跑 `release` 只補缺少的部分。只影響 CI，App 不變。
+
 ## [5.7.21] - 2026-12-27
 
 ### Fixed

@@ -1,4 +1,4 @@
-"""SPEC-173: a changed app shell needs a version that is not released yet."""
+"""SPEC-173, SPEC-179: a changed app shell needs a version that is not used yet."""
 
 import json
 import subprocess
@@ -81,3 +81,46 @@ def test_an_unreachable_origin_fails_instead_of_passing(clone, tmp_path, capsys)
     git(clone, "remote", "set-url", "origin", (tmp_path / "missing").as_uri())
     assert check_version.main(clone) == 1
     assert "Version check could not run" in capsys.readouterr().err
+
+
+def merge_untagged_release(source: Path) -> None:
+    """main gets v1.0.1 through a pull request whose own commits differ, then a commit without a shell change;
+    the version is deployed and never tagged."""
+    git(source, "checkout", "-qb", "feature")
+    write_app(source, "1.0.1", script="draft")
+    git(source, "commit", "-qam", "draft of the release")
+    write_app(source, "1.0.1", script="deployed")
+    git(source, "commit", "-qam", "raise the version")
+    git(source, "checkout", "-q", "main")
+    git(source, "merge", "-q", "--no-ff", "-m", "merge the release", "feature")
+    (source / "README.md").write_text("docs", encoding="utf-8")
+    git(source, "add", "-A")
+    git(source, "commit", "-qm", "docs only")
+
+
+@pytest.mark.parametrize("depth", [(), ("--depth=1",)], ids=["full", "shallow"])
+def test_a_deployed_version_without_a_tag_cannot_carry_another_shell(clone, tmp_path, capsys, depth):
+    """SPEC-179: rolled back or never tagged, the version may already be installed somewhere."""
+    source = tmp_path / "source"
+    merge_untagged_release(source)
+    git(tmp_path, "clone", "-q", "--no-tags", *depth, source.as_uri(), "next")
+    checkout = tmp_path / "next"
+    assert check_version.main(checkout) == 0, "the deployed shell itself, for example a run that deploys it again"
+    assert "v1.0.1 is not released yet" in capsys.readouterr().out
+
+    write_app(checkout, "1.0.1", script="fix")
+    assert check_version.main(checkout) == 1
+    assert capsys.readouterr().err.startswith(
+        "These files changed, but v1.0.1 is already on main and may have been deployed: frontend/app.js.")
+    write_app(checkout, "1.0.2", script="fix")
+    assert check_version.main(checkout) == 0
+
+
+def test_an_untagged_version_stays_used_after_a_revert(clone, tmp_path, capsys):
+    source = tmp_path / "source"
+    merge_untagged_release(source)
+    write_app(source, "1.0.0")
+    git(source, "commit", "-qam", "revert the release")
+    write_app(clone, "1.0.1", script="fix")
+    assert check_version.main(clone) == 1, "a checkout behind main is compared with main"
+    assert "already on main" in capsys.readouterr().err
