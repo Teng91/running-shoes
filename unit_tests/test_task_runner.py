@@ -2,6 +2,8 @@ import os
 import re
 from pathlib import Path
 
+import pytest
+
 from scripts import task
 
 
@@ -176,7 +178,7 @@ def test_browser_jobs_are_independent_and_keep_timeout_diagnostics():
         assert '--timeout' in command.arguments
 
 
-def test_browser_checks_require_browsers_that_launch(monkeypatch):
+def test_browser_checks_require_browsers_that_launch(monkeypatch, capsys):
     """Downloaded Playwright binaries without host libraries must skip, not fail, optional runs."""
     import subprocess
 
@@ -199,7 +201,17 @@ def test_browser_checks_require_browsers_that_launch(monkeypatch):
         message = task.browser_unavailable_message("frontend-layout")
         assert "host system libraries are missing" in message
         assert "install-deps" in message
-        task.run_frontend_layout(optional=True)  # warns and skips
+        for runner, name in (
+            (task.run_frontend_layout, "frontend-layout"),
+            (task.run_frontend_e2e, "frontend-e2e"),
+            (task.run_frontend_pwa, "frontend-pwa"),
+        ):
+            capsys.readouterr()
+            runner(optional=True)
+            assert f"WARNING: {name} needs Playwright" in capsys.readouterr().out
+            with pytest.raises(task.TaskError, match=f"{name} needs Playwright"):
+                runner()
+        assert calls == [("node", "scripts/browser_probe.cjs")], "no browser suite started"
     finally:
         task.browser_probe.cache_clear()
 

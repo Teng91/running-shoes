@@ -27,10 +27,17 @@ ROOT = Path(__file__).resolve().parents[1]
 if __package__ in (None, "") and str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from scripts.browser_runner import stop_process_tree  # noqa: E402
+try:
+    from scripts.browser_runner import stop_process_tree
+    from scripts.task import TEST_SECRET_KEY, project_python
+except Exception as error:
+    if __name__ != "__main__":
+        raise
+    # The turn may have broken these modules: only exit code 2 blocks it, a traceback (exit 1) does not.
+    print(f"Claude Stop hook could not load the repository harness: {error!r}", file=sys.stderr)
+    raise SystemExit(2) from error
 
 CACHE_ROOT = ROOT / ".claude" / ".hook-cache"
-TEST_SECRET_KEY = "test-only-harness-secret-key-not-for-production"
 MAX_REASON_CHARS = 8_000
 
 # Every frontend source or generated output can move the layout (SPEC-053 module inventory).
@@ -95,17 +102,6 @@ def worktree_fingerprint(files: set[str]) -> str:
                 for chunk in iter(lambda: source.read(1024 * 1024), b""):
                     digest.update(chunk)
     return digest.hexdigest()
-
-
-def project_python() -> str:
-    candidates = (
-        ROOT / "venv" / "Scripts" / "python.exe",
-        ROOT / "venv" / "bin" / "python",
-    )
-    for candidate in candidates:
-        if candidate.is_file():
-            return str(candidate)
-    return sys.executable
 
 
 def verification_checks() -> list[Check]:

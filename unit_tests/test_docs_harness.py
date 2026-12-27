@@ -238,3 +238,13 @@ def test_docs_harness_rejects_a_stale_overview(monkeypatch, capsys, pattern, rep
     with pytest.raises(SystemExit):
         check_docs.require_overview(python, frontend)
     assert message in capsys.readouterr().err
+
+
+def test_a_new_public_task_must_be_named_in_the_readme(monkeypatch, capsys):
+    from scripts import task
+
+    check_docs.require_harness_paths()
+    monkeypatch.setattr(task, "PUBLIC_TASKS", (*task.PUBLIC_TASKS, "undocumented-task"))
+    with pytest.raises(SystemExit):
+        check_docs.require_harness_paths()
+    assert "python3 scripts/task.py undocumented-task" in capsys.readouterr().err
