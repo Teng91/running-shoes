@@ -64,8 +64,8 @@ test('the report tab wires its panel and only loads data after login', () => {
 
 test('the report tab talks to the monthly report endpoints', () => {
   assert.match(reportGenerationSource(), /appApi\.authenticatedFetch\(appApi\.API_BASE \+ '\/reports\/generate'/);
-  assert.match(extract('loadReportHistory'), /appApi\.withRequestDeadline\(signal =>[\s\S]*appApi\.authenticatedFetch\(appApi\.API_BASE \+ '\/reports', \{ headers: appApi\.authHeaders\(\), signal \}\)/);
-  assert.match(extract('loadSavedReport'), /appApi\.withRequestDeadline\(signal =>[\s\S]*appApi\.authenticatedFetch\(appApi\.API_BASE \+ '\/reports\/' \+ parts\[0\] \+ '\/' \+ parts\[1\]/);
+  assert.match(extract('loadReportHistory'), /appApi\.withRequestDeadline\(async signal =>[\s\S]*appApi\.authenticatedFetch\(appApi\.API_BASE \+ '\/reports', \{ headers: appApi\.authHeaders\(\), signal \}\)/);
+  assert.match(extract('loadSavedReport'), /appApi\.withRequestDeadline\(async signal =>[\s\S]*appApi\.authenticatedFetch\(appApi\.API_BASE \+ '\/reports\/' \+ parts\[0\] \+ '\/' \+ parts\[1\]/);
 });
 
 test('monthly reports have their own selector backed by the daily model list', () => {

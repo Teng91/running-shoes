@@ -1,8 +1,10 @@
-"""Fail when the app shell changed but still carries the version of a published release (SPEC-173).
+"""Fail when the app shell changed but still carries a version that is already used (SPEC-173, SPEC-179).
 
 Installed apps notice a deployment only through the service worker, which is byte-identical while
 the version stays the same: a shell change under a released version reaches production but never
-those devices. Reads the release tag from ``origin``; changes nothing but fetched Git objects.
+those devices. A version is used once it is tagged, or once it reached ``main``: a deployment that was
+rolled back, or whose release job failed, leaves no tag but may already be installed. Reads the tag and
+``main`` from ``origin``; changes nothing but fetched Git objects.
 """
 
 import json
@@ -45,6 +47,19 @@ def released_commit(root: Path, version: str) -> str | None:
     return _git_output(root, "rev-parse", "FETCH_HEAD^{commit}")
 
 
+def commits_on_main(root: Path, version: str) -> list[str]:
+    """The commits that brought this version to main, newest first; none for a version main never had."""
+    shallow = _git_output(root, "rev-parse", "--is-shallow-repository") == "true"
+    _git_output(root, "fetch", "--quiet", "--no-tags", *(("--unshallow",) if shallow else ()), "origin", "refs/heads/main")
+    # A shell change without a new version never gets past this check, so the commits that changed the
+    # manifest are enough. First parents only: a branch's own commits were never deployed.
+    manifest = "frontend/assets.json"
+    changes = _git_output(root, "log", "--first-parent", "--no-patch", "--diff-filter=AM", "--format=%H",
+                          "FETCH_HEAD", "--", manifest).splitlines()
+    return [commit for commit in changes
+            if json.loads(_git_output(root, "show", f"{commit}:{manifest}")).get("version") == version]
+
+
 def changed_shell_files(root: Path, commit: str, names: list[str]) -> list[str]:
     """Shell files whose content differs between that commit and the working tree."""
     paths = [f"frontend/{name}" for name in names]
@@ -57,20 +72,23 @@ def main(root: Path = ROOT) -> int:
     manifest = json.loads((root / "frontend" / "assets.json").read_text(encoding="utf-8"))
     version = manifest["version"]
     try:
-        commit = released_commit(root, version)
-        if commit is None:
-            print(f"Version check passed: v{version} is not released yet.")
-            return 0
-        changed = changed_shell_files(root, commit, [name for _url, name in shell_asset_paths(manifest)])
+        released = released_commit(root, version)
+        used = [released] if released else commits_on_main(root, version)
+        names = [name for _url, name in shell_asset_paths(manifest)]
+        changed = sorted({file for commit in used for file in changed_shell_files(root, commit, names)})
     except VersionCheckError as error:
         print(f"Version check could not run: {error}", file=sys.stderr)
         return 1
     if changed:
-        print(f"These files changed, but v{version} is already released: {', '.join(changed)}.\n"
+        state = "already released" if released else "already on main and may have been deployed"
+        print(f"These files changed, but v{version} is {state}: {', '.join(changed)}.\n"
               "Installed apps would never receive them. Raise the version in package.json, package-lock.json and "
               "frontend/assets.json (with cache_name), then run scripts/build_frontend.py --write.", file=sys.stderr)
         return 1
-    print(f"Version check passed: the app shell is the one released as v{version}.")
+    if released:
+        print(f"Version check passed: the app shell is the one released as v{version}.")
+    else:
+        print(f"Version check passed: v{version} is not released yet.")
     return 0
 
 

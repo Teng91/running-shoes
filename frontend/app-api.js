@@ -2,6 +2,8 @@
 const API_BASE = window.location.origin + '/api';
 const authenticatedResponses = new WeakMap();
 const JSON_TIMEOUT_MS = 20_000;
+// Files are up to 10 MB, so uploads and downloads get longer than a JSON answer.
+const TRANSFER_TIMEOUT_MS = 90_000;
 const activeHttpRequests = new Set();
 // SPEC-135: a request in flight postpones an automatic update (SPEC-059).
 registerBusyCheck(() => activeHttpRequests.size > 0);
@@ -19,6 +21,8 @@ registerFeatureReset('http-requests', () => {
   mutationKeys.clear();
 });
 
+// The job reads the body too: once it settles, the timer stops, sign-out no longer cancels the request
+// and an automatic update no longer waits for it (#282).
 async function withRequestDeadline(job, { signal, timeoutMs = JSON_TIMEOUT_MS } = {}) {
   const controller = new AbortController();
   activeHttpRequests.add(controller);
@@ -231,14 +235,14 @@ async function apiUpload(url, file, fields = {}, signal = undefined) {
   const headers = {};
   const { token } = captureAuthSession();
   if (token) headers['Authorization'] = 'Bearer ' + token;
-  return jsonRequest(url, { method: 'POST', headers, body: form, signal }, { timeoutMs: 90_000 });
+  return jsonRequest(url, { method: 'POST', headers, body: form, signal }, { timeoutMs: TRANSFER_TIMEOUT_MS });
 }
 
 // SPEC-149: the transport's only name other scripts use. Features call appApi.apiGet(...) and
 // friends, so app-api.js is one frozen dependency instead of fifteen bare globals; its request
 // bookkeeping (activeHttpRequests, mutationKeys, authenticatedResponses) stays private to it.
 const appApi = Object.freeze({
-  API_BASE, apiGet, apiPost, apiPut, apiDelete, apiUpload, authHeaders, authRequest, authenticatedFetch,
+  API_BASE, TRANSFER_TIMEOUT_MS, apiGet, apiPost, apiPut, apiDelete, apiUpload, authHeaders, authRequest, authenticatedFetch,
   responseSession, jsonRequest, newOperationKey, readAuthenticatedBody, readAuthenticatedError, refusedFieldsText,
   withRequestDeadline,
 });

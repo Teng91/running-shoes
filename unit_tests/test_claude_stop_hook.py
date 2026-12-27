@@ -27,6 +27,23 @@ def test_layout_checks_only_run_for_layout_files():
     assert claude_stop_hook.needs_layout_check({"frontend/vendor/README"}) is False
 
 
+def test_a_broken_task_runner_still_blocks_the_turn(tmp_path):
+    """The hook imports scripts/task.py, so a turn that breaks it must not end unverified."""
+    scripts = tmp_path / "scripts"
+    scripts.mkdir()
+    for name in ("claude_stop_hook.py", "browser_runner.py"):
+        shutil.copy(claude_stop_hook.ROOT / "scripts" / name, scripts / name)
+    (scripts / "task.py").write_text("def broken(\n", encoding="utf-8")
+
+    result = subprocess.run(
+        (sys.executable, str(scripts / "claude_stop_hook.py")),
+        cwd=tmp_path, input="{}", capture_output=True, text=True, encoding="utf-8", timeout=60, check=False,
+    )
+
+    assert result.returncode == 2
+    assert "could not load the repository harness: SyntaxError" in result.stderr
+
+
 def test_cache_path_sanitizes_the_session_id(monkeypatch, tmp_path):
     monkeypatch.setattr(claude_stop_hook, "CACHE_ROOT", tmp_path)
     path = claude_stop_hook.cache_path("session/../../unsafe")

@@ -51,7 +51,7 @@ def test_deploy_runs_only_for_main_after_every_test_job():
             " || needs.verify.outputs.browser_scope == 'none'))) }}\n") in deploy
     assert needs(deploy) == TEST_JOBS
     assert needs(workflow_jobs["release-check"]) == {"deploy"}
-    assert needs(workflow_jobs["release"]) == {"deploy", "release-check"}
+    assert needs(workflow_jobs["release"]) == {"verify", "deploy", "release-check"}
     assert needs(workflow_jobs["rollback"]) == {"deploy", "release-check"}
 
 
@@ -68,13 +68,25 @@ def test_ci_tests_each_commit_once_including_docs():
 
 def test_main_push_checks_tree_verification_and_release_gate():
     """SPEC-159: main skips duplicate tests only when this exact tree SHA already passed the
-    required checks in a pull_request run; release runs only when deploy sees a new version."""
+    required checks in a pull_request run; release runs only for a version without its tag or release
+    whose deployment passed the release check, in this run or an earlier one (SPEC-179)."""
     workflow_jobs = jobs()
     assert "github.event_name != 'push'" not in WORKFLOW
     assert "    if: ${{ !github.event.pull_request.draft }}\n" in workflow_jobs["verify"]
     assert "    if: ${{ !cancelled() && needs.deploy.result == 'success' }}" in workflow_jobs["release-check"]
-    assert ("    if: ${{ !cancelled() && needs.release-check.result == 'success'"
-            " && needs.deploy.outputs.needs_release == 'true' }}") in workflow_jobs["release"]
+    assert ("    if: >-\n"
+            "      ${{ !cancelled() && github.ref == 'refs/heads/main'\n"
+            "      && needs.verify.result == 'success'\n"
+            "      && needs.verify.outputs.needs_release == 'true'\n"
+            "      && (needs.release-check.result == 'success'\n"
+            "      || (needs.verify.outputs.deploy_needed == 'false'\n"
+            "      && needs.verify.outputs.live_commit != '')) }}\n") in workflow_jobs["release"]
+    assert ("COMMIT: ${{ needs.release-check.result == 'success' && github.sha"
+            " || needs.verify.outputs.live_commit }}") in workflow_jobs["release"]
+    for output in ("live_commit: ${{ steps.classify.outputs.live_commit }}",
+                   "needs_release: ${{ steps.release_state.outputs.needs_release }}"):
+        assert output in workflow_jobs["verify"]
+    assert "needs_release" not in workflow_jobs["deploy"], "asked once, whether or not this push deploys"
 
 
 def _verify_step_script(step_name: str) -> str:
@@ -145,9 +157,10 @@ def _run_classify(tmp_path: Path, event: str, *, push: dict | None = None, pull:
         file.write_text(json.dumps(payload), encoding="utf-8")
         if path in failing:
             file.with_name(f"{file.name}.fails").touch()
+    (tmp_path / "classify_output").write_text("", encoding="utf-8")
     result = subprocess.run(
         ["bash", "-e", "-c", f"{FAKE_GH}\n{_verify_step_script('Classify changed files')}"],
-        env={**os.environ, "RESPONSES": str(tmp_path / "responses"), "GITHUB_OUTPUT": os.devnull,
+        env={**os.environ, "RESPONSES": str(tmp_path / "responses"), "GITHUB_OUTPUT": str(tmp_path / "classify_output"),
              "GITHUB_REPOSITORY": "o/r", "PR_NUMBER": "1", "GITHUB_EVENT_NAME": event, "BEFORE": BEFORE,
              "GITHUB_SHA": HEAD, "GITHUB_RUN_ID": "999"},
         capture_output=True, text=True, check=True)
@@ -276,6 +289,46 @@ def test_rerunning_an_old_docs_only_push_never_puts_old_code_back(tmp_path, stat
         assert result.endswith(f"deploy_needed={deploy_needed}"), file
 
 
+def _live_commit_output(tmp_path: Path) -> str:
+    """The commit the last classification found live and older than this one."""
+    lines = (tmp_path / "classify_output").read_text(encoding="utf-8").splitlines()
+    return dict(line.split("=", 1) for line in lines)["live_commit"]
+
+
+@RUNS_BASH_AND_JQ
+def test_docs_only_push_can_release_what_an_earlier_run_deployed(tmp_path):
+    """SPEC-179: a failed release job leaves its commit live, so the next push knows what to tag; an old
+    run started again does not, because the live commit is not the version it carries."""
+    docs = _comparison("README.md")
+    result = _run_classify(tmp_path, "push", push=docs, runs=[(BEFORE, [*DEPLOYED, _job("release", "failure")])])
+    assert result.endswith("deploy_needed=false") and _live_commit_output(tmp_path) == BEFORE
+    for status in ("identical", "behind"):
+        result = _run_classify(tmp_path, "push", push=docs, since_live=_comparison(status=status), runs=[(LIVE, DEPLOYED)])
+        assert result.endswith("deploy_needed=false") and _live_commit_output(tmp_path) == ""
+
+
+@RUNS_BASH_AND_JQ
+@pytest.mark.parametrize(("found", "needs_release"), [
+    pytest.param(("git/ref/tags/v1.0.1", "releases/tags/v1.0.1"), "false", id="published"),
+    pytest.param(("git/ref/tags/v1.0.1",), "true", id="tag_without_release"),
+    pytest.param(("releases/tags/v1.0.1",), "true", id="release_without_tag"),
+    pytest.param((), "true", id="new_version_or_failed_calls"),
+])
+def test_main_asks_for_a_release_while_the_tag_or_the_release_is_missing(tmp_path, found, needs_release):
+    """SPEC-179: asked on every push to main, not only on one that deploys."""
+    name = "Check whether this version still lacks its tag or release"
+    step = jobs()["verify"].split(f"      - name: {name}\n", 1)[1].split("\n      - ", 1)[0]
+    assert "        if: github.ref == 'refs/heads/main'\n" in step
+    (tmp_path / "package.json").write_text('{"version": "1.0.1"}', encoding="utf-8")
+    for path in found:
+        (tmp_path / re.sub(r"[^A-Za-z0-9]", "_", f"repos/o/r/{path}")).write_text("{}", encoding="utf-8")
+    result = subprocess.run(
+        ["bash", "-e", "-c", f"{FAKE_GH}\n{_verify_step_script(name)}"], cwd=tmp_path,
+        env={**os.environ, "RESPONSES": str(tmp_path), "GITHUB_OUTPUT": os.devnull, "GITHUB_REPOSITORY": "o/r"},
+        capture_output=True, text=True, check=True)
+    assert result.stdout.splitlines()[-1] == f"Release state: v1.0.1, needs_release={needs_release}"
+
+
 def _run_tree_check(tmp_path: Path, *, scope: str, pr_tree: str, jobs_payload: dict,
                     event: str = "push", ref: str = "refs/heads/main") -> str:
     script = _verify_step_script("Check if this exact tree already passed CI")
@@ -389,6 +442,66 @@ def test_release_tags_only_new_versions_after_the_release_check():
     assert missing.stdout.startswith("## Changes\n\n- ") and "no section for 0.0.0-unreleased" in missing.stderr
 
 
+# Stands in for `gh release view|create TAG …`: a file per published release, a log of what was created.
+FAKE_RELEASES = """
+gh() {
+  case "$1 $2" in
+    "release view") [ -f "$RELEASES/$3" ] ;;
+    "release create")
+      if [ -n "$CREATE_FAILS" ] || [ -f "$RELEASES/$3" ]; then return 1; fi
+      cp release-notes.md "$RELEASES/$3" ;;
+    *) return 2 ;;
+  esac
+}
+"""
+
+
+@pytest.mark.skipif(os.name != "posix" or shutil.which("bash") is None, reason="runs the workflow's bash step")
+def test_rerunning_the_release_job_adds_only_what_is_missing(tmp_path):
+    """SPEC-179: a tag without a GitHub Release, or the reverse, is completed and never duplicated."""
+    step = WORKFLOW.split("      - name: Tag and publish the version\n", 1)[1]
+    script = textwrap.dedent(step.split("        run: |\n", 1)[1])
+    origin, checkout, releases = tmp_path / "origin.git", tmp_path / "checkout", tmp_path / "releases"
+    releases.mkdir()
+
+    def git(*arguments: str, cwd: Path = checkout) -> str:
+        identity = ("-c", "user.name=Test", "-c", "user.email=test@example.invalid", "-c", "commit.gpgsign=false")
+        return subprocess.run(("git", *identity, *arguments), cwd=cwd, capture_output=True, text=True,
+                              check=True).stdout.strip()
+
+    def release(create_fails: str = "") -> int:
+        return subprocess.run(
+            ["bash", "-e", "-c", f"{FAKE_RELEASES}\n{script}"], cwd=checkout,
+            env={**os.environ, "RELEASES": str(releases), "CREATE_FAILS": create_fails, "COMMIT": deployed,
+                 "GIT_CONFIG_COUNT": "1", "GIT_CONFIG_KEY_0": "tag.gpgsign", "GIT_CONFIG_VALUE_0": "false"},
+            capture_output=True, text=True, check=False).returncode
+
+    git("init", "-q", "--bare", str(origin), cwd=tmp_path)
+    git("init", "-q", "-b", "main", str(checkout), cwd=tmp_path)
+    git("remote", "add", "origin", str(origin))
+    (checkout / "frontend").mkdir()
+    for name in ("package.json", "frontend/assets.json"):
+        (checkout / name).write_text('{"version": "1.0.1"}', encoding="utf-8")
+    (checkout / "CHANGELOG.md").write_text("# Changelog\n\n## [1.0.1] - 2026-12-27\n\n- Notes\n", encoding="utf-8")
+    git("add", "-A")
+    git("commit", "-qm", "deployed")
+    deployed = git("rev-parse", "HEAD")
+    git("commit", "-q", "--allow-empty", "-m", "docs only")
+
+    assert release(create_fails="1") != 0, "the job stays failed"
+    assert git("rev-parse", "v1.0.1^{commit}", cwd=origin) == deployed, "the checked commit, not the newest"
+    assert not list(releases.iterdir())
+    tag = git("rev-parse", "v1.0.1", cwd=origin)
+    assert release() == 0
+    assert (releases / "v1.0.1").read_text(encoding="utf-8").strip() == "- Notes"
+    assert release() == 0, "nothing is missing"
+    assert git("rev-parse", "v1.0.1", cwd=origin) == tag, "the tag never moves"
+    git("tag", "-d", "v1.0.1")
+    git("push", "-q", "origin", ":refs/tags/v1.0.1")
+    assert release() == 0
+    assert git("rev-parse", "v1.0.1^{commit}", cwd=origin) == deployed, "a missing tag is added to an existing release"
+
+
 def test_production_runs_are_serialized_without_cancelling():
     production = "github.event_name != 'pull_request' && github.ref == 'refs/heads/main'"
     assert (f"  group: ${{{{ {production} && 'production' "
@@ -450,12 +563,11 @@ def test_a_failed_release_check_rolls_back_only_when_the_schema_did_not_move():
     """SPEC-144: the previous image comes back automatically; a migration needs the manual script."""
     workflow_jobs = jobs()
     deploy, rollback = workflow_jobs["deploy"], workflow_jobs["rollback"]
-    record = deploy.index("Wake production, record running release and check version tag")
+    record = deploy.index("Wake production and record the running release")
     assert record < deploy.index("flyctl deploy --remote-only")
     assert "flyctl machine list -a \"$FLY_APP\" --json | jq -r '[.[].config.image] | unique" in deploy
     assert "jq -r '.schema_version // \"\"'" in deploy
     assert "previous_image: ${{ steps.previous.outputs.image }}" in deploy
-    assert "needs_release: ${{ steps.previous.outputs.needs_release }}" in deploy
     assert ("    if: always() && needs.deploy.result == 'success' && needs.release-check.result == 'failure'"
             in rollback)
     script = rollback.split("run: |", 1)[1]

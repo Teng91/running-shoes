@@ -322,6 +322,10 @@ SPEC-032：合成資料驗證歷史筆數上限（v4.7.3 起 10,000／10,001）�
 
 [規格與具名案例](specs/180-impossible-dates-and-refused-field-text.md) 以 HTTP 上傳含 `9999年12月31日 下午11:00:00`（台北）與 `0001年1月1日 上午1:00:00`（紐約）的 CSV，確認預覽與匯入只略過那一列（修正前回 500）；參數化測試確認 5005 m 等剛好一半的距離四捨五入，`1e300`、`inf` 與 `nan` 計為無效列。`unit_tests/fixtures/refused_fields.json` 由 Python 與 Node 共用：前者以實際 schema 確認後端的英文訊息，後者確認畫面的中文，任一邊改了措辭都會失敗。
 
+## SPEC-179 已上線但沒有 tag 的版號
+
+[規格與具名案例](specs/179-version-used-without-a-tag.md) 以暫存 Git repo 驗證 `version-check`：版號經 PR 進過 `main` 但沒有 tag 時，不同的殼層失敗，相同的殼層與升版後通過；完整與淺層 checkout、`main` 已 revert 時結果相同。workflow 測試執行 `verify.yml` 的實際腳本：缺 tag 或 Release 時要求發版；`release` 失敗後的文件 push 取得正式站的 commit，重跑舊的執行則不取得；Release 建立失敗後重跑會補上且 tag 不變。這些測試在修正前都會失敗。
+
 ## SPEC-178 合併後稽核回歸修正、備份防呆、查詢效能與無障礙強化
 
 [規格與具名案例](specs/178-post-audit-regressions-and-hardening.md) 以 pytest 驗證併發刪帳號後 Strava 匯入回 401、未補零日期正規化、備份拒收低於 0.01 目標與空白 `strava_id`，以及三條只讀索引冪等建立且 schema 維持 16；Node 回歸測試覆蓋 `pagehide` 草稿儲存、封鎖／滿載 `localStorage` 時 `pageshow` 不誤登出、`saveRaceGoal`／`loadSpendingData` 競態、登出清理、跨日重載跑鞋預估、無 Chart.js 時年份選單與年度回顧、帳號設定連點鎖，以及 Strava 匯入後重開解鎖。

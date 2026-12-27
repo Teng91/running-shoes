@@ -12,11 +12,12 @@ name: Verify and deploy
 #   are skipped and main deploys directly, after the app shell version check that always runs
 #   (SPEC-173); any direct push, untested merge or stale branch still runs the full harness
 #   before deploying. It deploys when anything the image is built from changed since the last
-#   commit that is live, not only in this push (SPEC-176).
+#   commit that is live, not only in this push (SPEC-176). A push that deploys nothing still
+#   publishes the tag or GitHub Release that the live version lacks (SPEC-179).
 # - workflow_dispatch: runs the full harness on the chosen ref; on main it then deploys.
 # Deploying is: database snapshot -> fly deploy -> anonymous release check -> tag and
-# GitHub Release only when package.json carries a new version. A commit message containing
-# [skip ci] skips the workflow.
+# GitHub Release only when package.json carries a version that lacks one of them. A commit
+# message containing [skip ci] skips the workflow.
 on:
   push:
     branches: [main]
@@ -47,6 +48,8 @@ jobs:
     outputs:
       browser_scope: ${{ steps.classify.outputs.browser_scope }}
       deploy_needed: ${{ steps.classify.outputs.deploy_needed }}
+      live_commit: ${{ steps.classify.outputs.live_commit }}
+      needs_release: ${{ steps.release_state.outputs.needs_release }}
       tree_verified: ${{ steps.tree_check.outputs.verified }}
     steps:
       # SPEC-159: classify changed files inside verify (no separate 1-minute job).
@@ -142,8 +145,10 @@ jobs:
             undeployed=$unknown
             if [ -n "$live" ]; then undeployed=$(changed_since "$live"); fi
             echo "Live commit: ${live:-unknown}"
-            # Production already has this commit or a newer one (an old run started again).
-            if [ "$undeployed" = "(nothing newer)" ]; then undeployed=$files; fi
+            # Production already has this commit or a newer one (an old run started again), so what
+            # is live says nothing about this commit's version: never release it without a deploy.
+            if [ "$undeployed" = "(nothing newer)" ]; then undeployed=$files; live=""; fi
+            echo "live_commit=$live" >> "$GITHUB_OUTPUT"
             classify "$undeployed"
             # What ships is tested as a whole; a push that ships nothing is tested for itself.
             if [ "$deploy_needed" = true ]; then
@@ -219,6 +224,26 @@ jobs:
       # stays offline.
       - name: Require a new version for a changed app shell
         run: python3 scripts/check_version.py
+      # SPEC-179: separate from the decision to deploy, so a version whose release job failed gets
+      # its tag and GitHub Release from the next push, whatever that push changes. Runs on main go
+      # one at a time, so the answer still holds after the deploy. A failed call counts as missing:
+      # the release job looks again and creates only what is not there.
+      - name: Check whether this version still lacks its tag or release
+        id: release_state
+        if: github.ref == 'refs/heads/main'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          version=$(jq -r '.version' package.json)
+          needs_release=false
+          for path in "git/ref/tags/v$version" "releases/tags/v$version"; do
+            if ! gh api "repos/$GITHUB_REPOSITORY/$path" >/dev/null 2>&1; then
+              needs_release=true
+              echo "v$version: $path was not found."
+            fi
+          done
+          echo "needs_release=$needs_release" >> "$GITHUB_OUTPUT"
+          echo "Release state: v$version, needs_release=$needs_release"
       - if: steps.tree_check.outputs.verified != 'true'
         uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
@@ -392,7 +417,6 @@ jobs:
     outputs:
       previous_image: ${{ steps.previous.outputs.image }}
       previous_schema: ${{ steps.previous.outputs.schema }}
-      needs_release: ${{ steps.previous.outputs.needs_release }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -406,14 +430,12 @@ jobs:
             echo "::error::Secret FLY_API_TOKEN is not set (README: 一次性設定：production environment 與 FLY_API_TOKEN)"
             exit 1
           fi
-      - name: Wake production, record running release and check version tag
+      - name: Wake production and record the running release
         # SPEC-144/159: wake the auto-stopped machine once, capture its schema from the same
-        # /health/ready response, record the running image for rollback, and check whether
-        # package.json introduces an untagged version so unchanged pushes skip `release`.
+        # /health/ready response and record the running image for rollback.
         id: previous
         env:
           FLY_API_TOKEN: ${{ secrets.FLY_API_TOKEN }}
-          GH_TOKEN: ${{ github.token }}
         run: |
           ready_json=""
           for attempt in $(seq 1 12); do
@@ -434,13 +456,6 @@ jobs:
           if [ "$version" != "$assets" ]; then
             echo "::error::package.json $version and frontend/assets.json $assets disagree"
             exit 1
-          fi
-          if gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/v$version" >/dev/null 2>&1; then
-            echo "needs_release=false" >> "$GITHUB_OUTPUT"
-            echo "v$version is already released; release job will be skipped."
-          else
-            echo "needs_release=true" >> "$GITHUB_OUTPUT"
-            echo "v$version is new; release job will tag and publish after release-check."
           fi
       - name: Snapshot the production database on its volume
         # A verified on-volume copy before every deploy; a failed snapshot stops the deploy.
@@ -546,11 +561,18 @@ jobs:
           echo "::error::release-check failed; production was rolled back to $PREVIOUS_IMAGE"
           echo "release-check failed; production was rolled back to \`$PREVIOUS_IMAGE\`." >> "$GITHUB_STEP_SUMMARY"
 
-  # The only job that can write to the repository: it tags a new version once the
-  # live site passed its release check. Unchanged versions skip this job completely.
+  # The only job that can write to the repository: it tags a version once the live site passed
+  # its release check, in this run or, when this push deploys nothing, in the run that deployed
+  # the live commit (SPEC-179). A version with both its tag and its release skips this job.
   release:
-    needs: [deploy, release-check]
-    if: ${{ !cancelled() && needs.release-check.result == 'success' && needs.deploy.outputs.needs_release == 'true' }}
+    needs: [verify, deploy, release-check]
+    if: >-
+      ${{ !cancelled() && github.ref == 'refs/heads/main'
+      && needs.verify.result == 'success'
+      && needs.verify.outputs.needs_release == 'true'
+      && (needs.release-check.result == 'success'
+      || (needs.verify.outputs.deploy_needed == 'false'
+      && needs.verify.outputs.live_commit != '')) }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
@@ -559,9 +581,13 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
-      - name: Tag and publish a new version
+      - name: Tag and publish the version
+        # The tag and the GitHub Release are looked up one by one, so running this again after a
+        # failure between them adds what is missing (SPEC-179).
         env:
           GH_TOKEN: ${{ github.token }}
+          # The commit whose deployment passed the release check.
+          COMMIT: ${{ needs.release-check.result == 'success' && github.sha || needs.verify.outputs.live_commit }}
         run: |
           VERSION=$(python3 -c "import json; print(json.load(open('package.json'))['version'])")
           ASSETS=$(python3 -c "import json; print(json.load(open('frontend/assets.json'))['version'])")
@@ -571,7 +597,16 @@ jobs:
           fi
           TAG="v$VERSION"
           if git rev-parse -q --verify "refs/tags/$TAG" >/dev/null; then
-            echo "$TAG was already released; this push only deployed."
+            echo "$TAG already exists."
+          else
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git tag -a "$TAG" -m "$TAG" "$COMMIT"
+            git push origin "$TAG"
+          fi
+          # A failed lookup also ends in `gh release create`, which refuses an existing release.
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            echo "$TAG already has a GitHub Release."
             exit 0
           fi
           python3 - "$VERSION" > release-notes.md <<'PY'
@@ -590,8 +625,4 @@ jobs:
                                    capture_output=True, text=True, encoding="utf-8", check=True).stdout
               print("## Changes\n\n" + log)
           PY
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git tag -a "$TAG" -m "$TAG" "$GITHUB_SHA"
-          git push origin "$TAG"
           gh release create "$TAG" --title "$TAG" --notes-file release-notes.md --verify-tag
