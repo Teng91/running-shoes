@@ -92,11 +92,11 @@ async function loadReportHistory() {
   const requestId = ++reportHistoryRequestId;
   const select = document.getElementById('report-history');
   try {
-    const res = await appApi.withRequestDeadline(signal =>
-      appApi.authenticatedFetch(appApi.API_BASE + '/reports', { headers: appApi.authHeaders(), signal }));
-    if (!res.ok) return;
-    const rows = await appApi.readAuthenticatedBody(res);
-    if (!isCurrentAuthSession(session) || requestId !== reportHistoryRequestId) return;
+    const rows = await appApi.withRequestDeadline(async signal => {
+      const res = await appApi.authenticatedFetch(appApi.API_BASE + '/reports', { headers: appApi.authHeaders(), signal });
+      return res.ok ? appApi.readAuthenticatedBody(res) : null;
+    });
+    if (!rows || !isCurrentAuthSession(session) || requestId !== reportHistoryRequestId) return;
     select.replaceChildren();
     const placeholder = document.createElement('option');
     placeholder.value = '';
@@ -138,23 +138,23 @@ async function loadSavedReport() {
   document.getElementById('report-title').textContent = '報告內容 — ' + reportMonthLabel(requestedMonth);
   content.textContent = '載入中…';
   try {
-    const res = await appApi.withRequestDeadline(signal =>
-      appApi.authenticatedFetch(appApi.API_BASE + '/reports/' + parts[0] + '/' + parts[1], {
+    const { ok, status, report } = await appApi.withRequestDeadline(async signal => {
+      const res = await appApi.authenticatedFetch(appApi.API_BASE + '/reports/' + parts[0] + '/' + parts[1], {
         headers: appApi.authHeaders(),
         signal,
-      }), { signal: controller.signal });
+      });
+      return { ok: res.ok, status: res.status, report: res.ok ? await appApi.readAuthenticatedBody(res) : null };
+    }, { signal: controller.signal });
     if (requestId !== reportLoadRequestId || selectedReportMonth() !== requestedMonth) return;
-    if (res.status === 404) {
+    if (status === 404) {
       content.textContent = '此月份尚無報告，按「產生報告」由 AI 生成。';
       return;
     }
-    if (!res.ok) {
+    if (!ok) {
       content.textContent = '尚未選擇報告。';
-      setReportStatus('讀取報告失敗（HTTP ' + res.status + '）');
+      setReportStatus('讀取報告失敗（HTTP ' + status + '）');
       return;
     }
-    const report = await appApi.readAuthenticatedBody(res);
-    if (requestId !== reportLoadRequestId || selectedReportMonth() !== requestedMonth) return;
     renderReport(report);
   } catch (e) {
     if (e.name === 'AbortError' || requestId !== reportLoadRequestId) return;

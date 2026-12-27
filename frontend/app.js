@@ -11,10 +11,11 @@ async function init() {
   if (captureAuthSession().token) {
     const session = captureAuthSession();
     try {
-      const response = await appApi.withRequestDeadline(signal =>
-        appApi.authenticatedFetch(appApi.API_BASE + '/auth/me', { headers: appApi.authHeaders(), signal }));
-      if (!response.ok) throw new Error('驗證服務暫時無法使用');
-      const me = await appApi.readAuthenticatedBody(response);
+      const me = await appApi.withRequestDeadline(async signal => {
+        const response = await appApi.authenticatedFetch(appApi.API_BASE + '/auth/me', { headers: appApi.authHeaders(), signal });
+        if (!response.ok) throw new Error('驗證服務暫時無法使用');
+        return appApi.readAuthenticatedBody(response);
+      });
       if (!isCurrentAuthSession(session)) return;
       showAppView({ keepBoot: true, me });
       await appShell.loadData();
