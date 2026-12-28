@@ -90,6 +90,7 @@ def isolate_app_database(db, monkeypatch):
 
     test_engine = db.get_bind()
     monkeypatch.setattr(app.state, "db_engine", test_engine)
+    monkeypatch.setattr(app.state, "rate_limit_engine", test_engine)
     monkeypatch.setattr(app.state, "session_factory", sessionmaker(
         autocommit=False, autoflush=False, bind=test_engine
     ))

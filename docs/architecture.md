@@ -408,7 +408,7 @@ ARIA 與 `agent-mode` 狀態，不以 inline style 決定 shell 幾何，因此�
 | `backend/dependencies.py`、`routers/errors.py` | app settings／request session（`get_db`）dependency 與 domain error 的 HTTP mapping | FastAPI、settings、service errors | 業務 transaction |
 | `backend/seeding.py` | 可選 seed | settings、models | `backend.main` |
 | `backend/middleware.py`、`observability.py` | 純 ASGI transport guard：安全標頭（SPEC-054）、未處理例外的中性 JSON 500（在安全標頭與 request ID 內層攔截，兩者都會帶上）、記憶體內每位址 API 請求上限（SPEC-073）、Strava／備份上傳各自的大小限制與其他 `/api/` 寫入的內容上限（`max_api_body_bytes`，SPEC-142）、上傳讀取前的 token 簽章檢查、同時名額與時限（SPEC-182）、request ID 與不含內容的結構化 log | ASGI、settings、credentials | routers、database、業務邏輯 |
-| `backend/rate_limits.py` | auth／AI／備份預覽／Strava 上傳的 SQLite 固定視窗限額，於 app engine 的獨立交易消耗；來源位址沿用 `middleware.client_address`（IPv6 取 `/64` 網段） | settings、SQLAlchemy engine、middleware | 請求 session、routers、`backend.main` |
+| `backend/rate_limits.py` | auth／AI／備份預覽／Strava 上傳的 SQLite 固定視窗限額，於 `app.state.rate_limit_engine`（自己的小型連線池）的獨立交易消耗；來源位址沿用 `middleware.client_address`（IPv6 取 `/64` 網段） | settings、SQLAlchemy engine、middleware | 請求 session、routers、`backend.main` |
 | `backend/routers/` | HTTP 參數、認證 dependency、response；`race_goal.py` 與 `race_results.py` 是目標賽事與比賽紀錄的 adapter；`workspace.py` 是回執、歷史與帳號還原的 adapter；`errors.py`、`password_notices.py`、`slots.py`（一次處理一份上傳，SPEC-184）是不定義 router 的共用 helper | auth、domain/service、read models、共用 helper | `backend.main`、資料庫 query、其他 route module |
 | `backend/services/` | 配額、版本、里程與 application transaction owner；`race_results.py` 記錄完賽時間並在目標換成別場或刪除時保留已結束的比賽（SPEC-155）；`accounts.py` 註冊／改密碼、`goals.py` 跑量目標、`errors.py` 不含 HTTP 的 domain error（由 `routers/errors.py` 轉成狀態碼）、`fingerprints.py` 回執與備份的 payload 指紋、`retention.py` 每帳號保留上限 | models、schemas、read models、persistence | FastAPI、routers、`backend.main` |
 | `backend/read_models/` | user-scoped native statistics：`account_clock.py`（帳號時區與「今天」，給只有 user id 的讀取模型、服務與 AI 工具）、`shoes.py`、`shoe_statistics.py`、`shoe_matching.py`（名稱消歧義）、`runs.py`、`run_statistics.py`、`mileage.py`、`spending.py`、`trends.py`、`pace.py`、`race_readiness.py`、`race_plan.py`（每週備賽課表）、`race_plan_runs.py`（把一週拆成每次跑步，SPEC-154）、`race_results.py`（比賽紀錄的差距與重算的課表，SPEC-155）、`personal_bests.py`（個人最佳）、`highlights.py`、`saved_reports.py`、`strava_preview.py`、`insights.py`（首頁洞察與單鞋分析）、`goal_progress.py`（目標進度）、`report_snapshot.py`（月報統計快照與提示詞） | models、純 domain（`rounding.py`、`forecasting.py`、`shoe_metrics.py`…）、SQLAlchemy | HTTP frameworks、routers、tools、services |
@@ -691,7 +691,7 @@ flowchart LR
     Main[main.py] --> Factory[create_app]
     Factory -->|runtime_settings| Settings[settings.py]
     Factory -->|create_database_engine| DB[database.py]
-    Factory --> State[app.state: settings / db_engine / session_factory]
+    Factory --> State[app.state: settings / db_engine / rate_limit_engine / session_factory]
     State --> GetDb[dependencies.get_db]
     State --> Limits[rate_limits.py 獨立交易]
     GetDb --> Routers[routers]
@@ -703,7 +703,7 @@ flowchart LR
 
 - **組合根**：`create_app()` 唯一驗證密鑰並建立預設 engine。匯入任何 backend 模組都不建立目錄、engine，也不結束程序。測試與 app 透過 `app.state.session_factory` 取得 session，清除 dependency override 後也不會落到預設資料庫。
 - **寫入交易**：`write_transaction` commit 前呼叫 `retention`，只清理該帳號超出上限的稽核、回執與墓碑。`run_tombstones` 由 `delete_run` 寫入（schema 8 起連同 Strava 活動 ID），備份匯入計畫（`run_identity`）與 Strava 預覽／匯入（`read_models/strava_preview.deleted_strava_ids`）讀取；稽核紀錄只負責歷史與復原。
-- **限流**：`rate_limits.consume()` 把同一請求的所有視窗放在一個交易，滿了就整筆回滾；限額來自 `app.state.settings`，不再保留記憶體桶。SPEC-071 再加上 AI 的每帳號與全站 24 小時視窗，限流桶保留 24 小時。
+- **限流**：`rate_limits.consume()` 把同一請求的所有視窗放在一個交易，滿了就整筆回滾；限額來自 `app.state.settings`，不再保留記憶體桶。SPEC-071 再加上 AI 的每帳號與全站 24 小時視窗，限流桶保留 24 小時。限流使用 `create_rate_limit_engine()` 另建的 5 條連線，不和請求 session 共用連線池：請求常在 session 還占著連線時計數，共用時足夠多的同時請求會互相等待（TENG-87）。請求也不得再向自己 session 的連線池取第二條；`services/accounts.py` 在 bcrypt 前先歸還連線。
 - **稽核 trigger**：每次啟動依目前欄位重建，避免舊欄位清單使快照不完整或使寫入失敗。
 - **Strava**：`strava_import.parse_activity_dates()` 把 UTC 時間戳轉為帳號時區的日期（SPEC-147，路由以 `clock.zone_for(current_user)` 傳入）。`date_corrections()` 只修正仍停在舊 UTC 日期的既有活動（只對 `Asia/Taipei` 帳號），`services/strava_imports.py` 在匯入交易中移動日期與月跑量。
 - **v5.8.1**：登入前切換主題與日期編輯修正（SPEC-185）。`runtime/strava-controller.mjs` 的 `schedulePreview()` 擁有改日期後的等待，新的預覽、匯入與關閉視窗會取消它；`app-core.js` 沒登入時只套用主題不重畫分頁；`app-dates.js` 只在日期上限改變時寫入。依賴方向不變。

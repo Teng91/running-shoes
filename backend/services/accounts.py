@@ -92,17 +92,28 @@ def register(db: Session, username: str, password: str, *, max_users: int,
     return user
 
 
+def _release_connection(db: Session) -> None:
+    """Return the session's connection to the pool before bcrypt runs (TENG-87).
+
+    bcrypt takes a good part of a second, and simultaneous password checks would otherwise hold
+    the whole pool. Only reads came before it, so there is nothing to lose, but loaded rows
+    expire: take plain snapshots of every needed column first. The session reconnects on demand.
+    """
+    db.rollback()
+
+
 def login(db: Session, username: str, password: str, *, secret_key: str):
     user = find_user(db, username)
     if user is None:
+        _release_connection(db)
         verify_password(password, _unknown_user_hash())
         raise Unauthorized("Incorrect username or password")
-    if not verify_password(password, user.hashed_password):
+    stored_hash = user.hashed_password
+    claims = {"sub": user.username, "token_version": user.token_version, "aid": user.backup_id}
+    _release_connection(db)
+    if not verify_password(password, stored_hash):
         raise Unauthorized("Incorrect username or password")
-    token = create_access_token(
-        {"sub": user.username, "token_version": user.token_version, "aid": user.backup_id},
-        secret_key=secret_key,
-    )
+    token = create_access_token(claims, secret_key=secret_key)
     return {"access_token": token, "token_type": "bearer"}
 
 
@@ -125,11 +136,13 @@ def change_password(db: Session, username: str, old_password: str, new_password:
         raise Invalid(f"Password must be at least {MIN_PASSWORD_LENGTH} characters")
     user = find_user(db, username)
     if user is None:
+        _release_connection(db)
         verify_password(old_password, _unknown_user_hash())
         raise Unauthorized("Incorrect username or old password")
-    if not verify_password(old_password, user.hashed_password):
-        raise Unauthorized("Incorrect username or old password")
     user_id, previous_hash, previous_version = user.id, user.hashed_password, user.token_version
+    _release_connection(db)
+    if not verify_password(old_password, previous_hash):
+        raise Unauthorized("Incorrect username or old password")
     # Hash before taking the SQLite writer; the conditional update detects a
     # concurrent change made after the password was verified.
     hashed_password = get_password_hash(new_password)
@@ -277,6 +290,7 @@ def delete_account(db: Session, user: models.User, password: str, *, is_admin: b
     # deletion below can prove it still removes that same account with the same credentials.
     user_id, backup_id = user.id, user.backup_id
     previous_hash, previous_version = user.hashed_password, user.token_version
+    _release_connection(db)
     if not verify_password(password, previous_hash):
         # 400, not 401: a mistyped password must not look like an expired session and sign out.
         raise Invalid(INCORRECT_PASSWORD)
@@ -297,6 +311,7 @@ def admin_reset_password(db: Session, username: str) -> dict:
     if user is None:
         raise NotFound("User not found")
     user_id, backup_id, stored_name = user.id, user.backup_id, user.username
+    _release_connection(db)
     temporary = secrets.token_urlsafe(9)
     hashed_password = get_password_hash(temporary)
     with write_transaction(db):

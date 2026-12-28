@@ -398,7 +398,7 @@ def test_throttled_account_does_not_consume_global_agent_budget(db, monkeypatch)
     request = SimpleNamespace(
         headers={}, client=SimpleNamespace(host="198.51.100.41"),
         app=SimpleNamespace(state=SimpleNamespace(
-            settings=replace(app.state.settings, agent_rate_limit_per_minute=1), db_engine=db.get_bind(),
+            settings=replace(app.state.settings, agent_rate_limit_per_minute=1), rate_limit_engine=db.get_bind(),
         )),
     )
     rate_limits.enforce_agent_request_limits(request, 4242)
@@ -677,7 +677,7 @@ def test_rate_limit_checks_never_commit_the_request_session(db, user_with_token)
     user, _ = user_with_token
     request = SimpleNamespace(
         headers={}, client=SimpleNamespace(host="198.51.100.51"),
-        app=SimpleNamespace(state=SimpleNamespace(settings=app.state.settings, db_engine=db.get_bind())),
+        app=SimpleNamespace(state=SimpleNamespace(settings=app.state.settings, rate_limit_engine=db.get_bind())),
     )
     db.add(Shoe(user_id=user.id, brand="Pending", model="Uncommitted", date="2026-01-01"))
     rate_limits.enforce_auth_rate_limit(request)
