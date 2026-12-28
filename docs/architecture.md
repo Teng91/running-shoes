@@ -706,6 +706,7 @@ flowchart LR
 - **限流**：`rate_limits.consume()` 把同一請求的所有視窗放在一個交易，滿了就整筆回滾；限額來自 `app.state.settings`，不再保留記憶體桶。SPEC-071 再加上 AI 的每帳號與全站 24 小時視窗，限流桶保留 24 小時。
 - **稽核 trigger**：每次啟動依目前欄位重建，避免舊欄位清單使快照不完整或使寫入失敗。
 - **Strava**：`strava_import.parse_activity_dates()` 把 UTC 時間戳轉為帳號時區的日期（SPEC-147，路由以 `clock.zone_for(current_user)` 傳入）。`date_corrections()` 只修正仍停在舊 UTC 日期的既有活動（只對 `Asia/Taipei` 帳號），`services/strava_imports.py` 在匯入交易中移動日期與月跑量。
+- **v5.8.1**：登入前切換主題與日期編輯修正（SPEC-185）。`runtime/strava-controller.mjs` 的 `schedulePreview()` 擁有改日期後的等待，新的預覽、匯入與關閉視窗會取消它；`app-core.js` 沒登入時只套用主題不重畫分頁；`app-dates.js` 只在日期上限改變時寫入。依賴方向不變。
 - **v5.8.0**：移除鞋款暱稱（SPEC-183）與總檢查修正（SPEC-184）。
   - Schema 17 移除 `shoes.nickname`，回滾腳本 `scripts/rollback_schema_seventeen.sql`。備份仍是 v7：`backup_contract.BackupShoe` 接受舊檔的 `nickname`，匯入時忽略，新檔不再輸出。
   - `rounding.py` 由 `read_models/` 移到 `backend/` 根目錄，`forecasting.py` 只留純規則，批次查詢移到 `read_models/shoe_statistics.py`。依賴方向固定為 services／read models → 根目錄規則，`architecture-check` 的 `root_read_model_imports()` 擋住反向 import（只有 `report_llm.py` 這個 adapter 例外）。

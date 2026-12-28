@@ -119,13 +119,15 @@ function applyTheme(theme) {
   });
 }
 
+// SPEC-185: signed out there are no charts to redraw. Drawing a panel anyway reads its data, gets
+// a 401 and signs out again, which clears a half-filled sign-in, sign-up or reset form. Signing in
+// draws every panel in the current theme.
 function setThemePreference(preference) {
   const previous = currentTheme;
   applyTheme(preference);
-  if (currentTheme !== previous) {
-    invalidatePanels();
-    renderActivePanel();
-  }
+  if (currentTheme === previous || !captureAuthSession().token) return;
+  invalidatePanels();
+  renderActivePanel();
 }
 
 // Following the system: redraw when the device switches between light and dark.

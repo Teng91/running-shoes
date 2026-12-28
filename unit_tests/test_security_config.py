@@ -234,7 +234,8 @@ def test_strava_frontend_discards_stale_preview_responses():
 
     assert "new AbortController()" in source
     assert "!stravaController.acceptPreview(operation, preview, inputKey)" in source
-    assert "stravaController.state.key !== stravaInputKey" in source
+    assert "key: stravaInputKey(file, startDate, endDate, includeWalks)" in source
+    assert "stravaController.state.key !== key" in source
     assert "file.size > 10 * 1024 * 1024" in source
 
 

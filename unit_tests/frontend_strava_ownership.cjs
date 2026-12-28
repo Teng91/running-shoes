@@ -10,7 +10,8 @@ async function fixture(browser, url, scenario) {
   const gate = deferred(), started = deferred();
   let km = 0, importCalls = 0, historyCalls = 0;
   let retired = false, size = '', shoeWrites = [], runWrites = [], runShoeId = scenario === 'deleted-run' ? 999 : 1;
-  if (['deleted-run', 'slow'].includes(scenario)) km = 5;
+  if (['deleted-run', 'slow', 'dates'].includes(scenario)) km = 5;
+  let previewCalls = 0;
   const shoe = { id: 1, version: 1, brand: 'Test', model: 'Runner', date: '2026-01-01', size: '', price: 800, orig_price: 1000,
     mileage: 0, expected_mileage: 800, monthly_km: 60, is_retired: false, categories: ['Daily'], discount_percent: 80,
     cost_per_km: null, expected_cost_per_km: 1, usage_percent: 0, remaining_mileage_km: 800 };
@@ -31,8 +32,11 @@ async function fixture(browser, url, scenario) {
       body = importCalls ? [{ id: 1, imported_at: '2026-10-23T00:00:00+00:00', start_date: '2026-09-01', end_date: '2026-09-30', latest_run_date: '2026-09-28', imported_count: 1, imported_km: 5, duplicate_count: 0, unmapped_count: 0, invalid_count: 0 }] : [];
       if (scenario === 'history' && historyCalls === 1) { started.resolve(); await gate.promise; }
     } else if (name === '/api/runs/import/strava/preview') {
+      previewCalls++;
+      // SPEC-185: enough shoes to make the window scroll.
       body = { run_count: 1, importable_count: 1, importable_km: 5, duplicate_count: 0,
-        gear_groups: [{ gear: 'Synthetic Shoe', suggested_shoe_id: 1, count: 1, km: 5 }] };
+        gear_groups: Array.from({ length: scenario === 'dates' ? 12 : 1 }, (_, index) => (
+          { gear: 'Synthetic Shoe' + (index || ''), suggested_shoe_id: 1, count: 1, km: 5 })) };
     } else if (name === '/api/runs/import/strava' && request.method() === 'POST') {
       importCalls++;
       if (['strava', 'strava-error', 'strava-input'].includes(scenario)) { started.resolve(); await gate.promise; }
@@ -93,6 +97,8 @@ async function fixture(browser, url, scenario) {
       await page.locator('#modal').waitFor({ state: 'hidden' });
       assert.deepEqual(shoeWrites[1], { size: 'unsaved size before move', expected_version: 2 });
       assert.equal(retired, true);
+    } else if (scenario === 'dates') {
+      await checkDateEdits(page, () => previewCalls);
     } else {
       const chooseFile = async name => {
         await page.locator('#strava-file').setInputFiles({ name, mimeType: 'text/csv', buffer: Buffer.from('Activity ID,Activity Date,Activity Type,Distance,Gear\n1,2026-09-01,Run,5,Synthetic Shoe\n') });
@@ -139,6 +145,64 @@ async function fixture(browser, url, scenario) {
   finally { gate.resolve(); await closeBrowser(context); }
 }
 
+// A person's press lasts long enough for the page to move the button away before the release.
+async function press(page, locator) {
+  await locator.evaluate(node => node.scrollIntoView({ block: 'center' }));
+  await page.waitForTimeout(100);
+  const box = await locator.boundingBox();
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+  await page.mouse.down(); await page.waitForTimeout(80); await page.mouse.up();
+}
+
+// Moves a date by one key press. WebKit on Linux (the CI container) draws a date as one piece
+// without parts to edit, so keys do nothing there: the next day is set instead, and reported at
+// once like a picker, or on blur, when Safari on a Mac reports a typed date.
+async function stepDate(page, input, key, { reportOnBlur = false } = {}) {
+  await input.focus();
+  const before = await input.inputValue();
+  await page.keyboard.press(key);
+  if (await input.inputValue() !== before) return;
+  await input.evaluate((node, { days, onBlur }) => {
+    const day = new Date(node.value + 'T00:00:00Z');
+    day.setUTCDate(day.getUTCDate() + days);
+    node.value = day.toISOString().slice(0, 10);
+    const report = () => node.dispatchEvent(new Event('change', { bubbles: true }));
+    if (onBlur) node.addEventListener('blur', report, { once: true }); else report();
+  }, { days: key === 'ArrowUp' ? 1 : -1, onBlur: reportOnBlur });
+}
+
+// SPEC-185: Chromium reports a typed date at every key, WebKit when the field loses the focus.
+async function checkDateEdits(page, previewCalls) {
+  const start = page.locator('#strava-start-date'), modal = page.locator('#strava-modal');
+  const previewed = () => page.waitForFunction(() => stravaController.state.preview
+    && stravaController.state.key === readStravaInputs().key);
+  const open = async () => {
+    await page.getByRole('button', { name: /匯入 Strava/ }).click();
+    await page.locator('#strava-file').setInputFiles({ name: 'dates.csv', mimeType: 'text/csv', buffer: Buffer.from('synthetic') });
+    await previewed();
+  };
+  await open();
+  const before = previewCalls(), original = await start.inputValue();
+  for (let key = 0; key < 8; key++) { await stepDate(page, start, 'ArrowUp'); await page.waitForTimeout(60); }
+  await start.evaluate(node => node.blur());
+  assert.notEqual(await start.inputValue(), original);
+  await previewed();
+  assert.equal(previewCalls() - before, 1, 'typing a date uploads the file once');
+
+  await stepDate(page, start, 'ArrowUp', { reportOnBlur: true });
+  await press(page, modal.getByRole('button', { name: '取消', exact: true }));
+  await modal.waitFor({ state: 'hidden', timeout: 2000 });
+  const closed = previewCalls();
+  await page.waitForTimeout(1000);
+  assert.equal(previewCalls(), closed, 'a closed window starts no preview');
+
+  // The same press after editing the date of a new run, with its form scrolled out of view.
+  await page.setViewportSize({ width: 1280, height: 420 });
+  await stepDate(page, page.locator('#run-date'), 'ArrowDown', { reportOnBlur: true });
+  await press(page, page.locator('#run-table .btn-edit').first());
+  await page.locator('#run-modal').waitFor({ state: 'visible', timeout: 2000 });
+}
+
 module.exports = async function checkStravaOwnership(browser, baseUrl) {
-  for (const scenario of ['deleted-run', 'move', 'strava', 'strava-error', 'strava-input', 'history', 'slow']) await fixture(browser, baseUrl, scenario);
+  for (const scenario of ['dates', 'deleted-run', 'move', 'strava', 'strava-error', 'strava-input', 'history', 'slow']) await fixture(browser, baseUrl, scenario);
 };

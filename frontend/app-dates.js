@@ -27,7 +27,10 @@ function refreshDateLimits() {
     if (!input) return;
     // SPEC-184: an edited run may keep the date it has, also after the account moved to an earlier zone.
     const saved = input.dataset?.savedDate || '';
-    input.max = saved > today ? saved : today;
+    const limit = saved > today ? saved : today;
+    // SPEC-185: this runs on every press. Chromium scrolls back to a focused date field whenever
+    // its limit is written, even with the same day, and the pressed button misses its click.
+    if (input.max !== limit) input.max = limit;
   });
   const changed = lastCalendarDay !== null && lastCalendarDay !== today;
   lastCalendarDay = today;

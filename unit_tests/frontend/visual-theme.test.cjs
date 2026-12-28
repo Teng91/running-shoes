@@ -1,4 +1,4 @@
-const { test, assert, fs, vm, htmlSource, styleSource, scriptSource, extract } = require('./helpers.cjs');
+const { test, assert, fs, vm, htmlSource, styleSource, scriptSource, source, extract } = require('./helpers.cjs');
 
 // SPEC-051: the sports-tech theme is a token contract between CSS and the chart code.
 function block(selector) {
@@ -135,6 +135,7 @@ test('SPEC-082 the theme follows the system by default and remembers light, dark
       querySelector: () => ({ setAttribute: (_, value) => { meta = value; } }),
       querySelectorAll: () => buttons,
     },
+    authToken: 'synthetic', // SPEC-185: only a signed-in page has charts to redraw
     invalidatePanels: () => redraws.push('invalidate'), renderActivePanel: () => redraws.push('render'),
   });
   vm.runInContext(['resolveTheme', 'applyTheme', 'setThemePreference'].map(extract).join('\n'), context);
@@ -161,4 +162,31 @@ test('SPEC-082 the theme follows the system by default and remembers light, dark
   assert.equal((htmlSource.match(/data-click="set-theme"/g) || []).length, 6, 'sidebar and sign-in page');
   assert.match(htmlSource, /<div class="theme-choice auth-theme-choice" role="group" aria-label="外觀主題">/);
   assert.doesNotMatch(htmlSource, /id="theme-toggle-btn"/);
+});
+
+test('SPEC-185 changing the theme while signed out draws no panel, so a half-filled form survives', () => {
+  const redraws = [], listeners = [];
+  const media = { matches: true, addEventListener: (_type, listener) => listeners.push(listener) };
+  const context = vm.createContext({
+    THEME_PREFERENCES: ['light', 'dark', 'system'], themePreference: 'system', currentTheme: 'light', authToken: null,
+    localStorage: { setItem() {} }, systemLightQuery: media,
+    document: { body: { classList: { toggle() {} } }, querySelector: () => null, querySelectorAll: () => [] },
+    invalidatePanels: () => redraws.push('invalidate'), renderActivePanel: () => redraws.push('render'),
+  });
+  const follow = source.match(/systemLightQuery\?\.addEventListener\?\.\('change', \(\) => \{[\s\S]*?\n\}\);/)[0];
+  vm.runInContext(['resolveTheme', 'applyTheme', 'setThemePreference'].map(extract).join('\n') + '\n' + follow, context);
+  const shown = () => vm.runInContext('currentTheme', context);
+
+  context.setThemePreference('dark');
+  assert.equal(shown(), 'dark', 'the sign-in page still changes its theme');
+  context.setThemePreference('system');
+  assert.equal(shown(), 'light');
+  media.matches = false;
+  listeners.forEach(listener => listener());
+  assert.equal(shown(), 'dark', 'the device switched to dark');
+  assert.deepEqual(redraws, [], 'nothing reads account data without a session');
+
+  vm.runInContext("authToken = 'synthetic'", context);
+  context.setThemePreference('light');
+  assert.deepEqual(redraws, ['invalidate', 'render'], 'a signed-in page redraws its charts');
 });
