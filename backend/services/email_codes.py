@@ -11,6 +11,8 @@ import re
 import secrets
 from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
+from email.message import EmailMessage
+from email.utils import getaddresses
 
 from sqlalchemy import delete, func
 from sqlalchemy.orm import Session
@@ -34,7 +36,9 @@ RESET_PASSWORD = "reset_password"
 BAD_CODE = "Incorrect or expired code"
 BAD_EMAIL = "Invalid email address"
 EMAIL_TAKEN = "Email already in use"
-EMAIL_PATTERN = re.compile(r"[^@\s]+@[^@\s]+\.[^@\s]+")
+# TENG-84: no whitespace, control characters or characters with a meaning in a mail header.
+_EMAIL_PART = r"[^@\s\x00-\x1f\x7f-\x9f,;:<>()\[\]\"\\]+"
+EMAIL_PATTERN = re.compile(rf"{_EMAIL_PART}@{_EMAIL_PART}\.{_EMAIL_PART}")
 PURPOSE_TEXT = {VERIFY_EMAIL: "綁定 email", RESET_PASSWORD: "重設密碼"}
 # SPEC-083: how the password changed, as told in the notice.
 CHANGED_BY_USER = "changed"
@@ -53,9 +57,24 @@ def _now() -> datetime:
     return datetime.now(UTC).replace(tzinfo=None)
 
 
+def _recipients(address: str) -> list[str]:
+    """Who a mail to `address` really goes to: smtplib reads them back from the parsed header."""
+    message = EmailMessage()
+    try:
+        message["To"] = address
+        return [recipient for _name, recipient in getaddresses([str(message["To"])])]
+    except (IndexError, ValueError):  # the standard library's parser fails on some malformed input
+        return []
+
+
 def normalize_email(email: str) -> str:
+    """The address to bind, only if mail to it reaches exactly that address (TENG-84).
+
+    Otherwise the code arrives although the stored text is not the runner's address, and a
+    later password reset by the real address finds no account.
+    """
     value = email.strip().lower()
-    if len(value) > 254 or not EMAIL_PATTERN.fullmatch(value):
+    if len(value) > 254 or not EMAIL_PATTERN.fullmatch(value) or _recipients(value) != [value]:
         raise Invalid(BAD_EMAIL)
     return value
 
@@ -203,10 +222,8 @@ def _account(db: Session, identifier: str) -> models.User | None:
     """
     value = identifier.strip()
     if "@" in value:
-        try:
-            owner = _email_owner(db, normalize_email(value))
-        except Invalid:
-            owner = None
+        # Not `normalize_email`: an address bound before TENG-84 may break today's rules.
+        owner = _email_owner(db, value.lower())
         if owner is not None:
             return owner
     return find_user(db, value)

@@ -2,7 +2,7 @@
 const { runContext, test, assert, vm, extract, htmlSource } = require('./helpers.cjs');
 
 function nodes() {
-  return new Proxy({}, { get: (target, id) => target[id] ||= { id, value: '', textContent: '', innerHTML: '', hidden: false, style: {}, dataset: {} } });
+  return new Proxy({}, { get: (target, id) => target[id] ||= { id, value: '', textContent: '', innerHTML: '', hidden: false, style: {}, dataset: {}, checkValidity: () => true } });
 }
 
 function emailContext(elements, globals = {}) {
@@ -104,6 +104,24 @@ test('SPEC-079 the email section binds only after the code and can remove the ad
   });
   await disabled.renderEmailSection();
   assert.equal(off['email-section'].hidden, true, 'hidden while email is not configured');
+});
+
+test('TENG-84 a malformed address is explained at once and nothing is sent', async () => {
+  const elements = nodes();
+  const posts = [];
+  const context = emailContext(elements, { apiPost: async (url, body) => { posts.push(body.email); return { ok: true }; } });
+  elements['email-address'].value = 'me@example.com,';
+  elements['email-address'].checkValidity = () => false;
+  await context.sendEmailCode();
+  assert.match(elements['email-status'].textContent, /Email 格式不正確/);
+  assert.deepEqual(posts, []);
+
+  elements['email-address'].value = 'me@example.com';
+  elements['email-address'].checkValidity = () => true;
+  await context.sendEmailCode();
+  assert.deepEqual(posts, ['me@example.com'], 'the corrected address can be sent right away');
+  // The browser's own check only looks at the format of an email field.
+  assert.match(htmlSource, /<input id="email-address" type="email"/);
 });
 
 test('SPEC-080 the login page has no change-password form; signed-in users change it in「資料與同步」', async () => {

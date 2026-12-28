@@ -727,3 +727,34 @@ def test_codes_of_the_account_reusing_an_id_are_never_counted_or_spent_by_the_ol
     assert len(after) == 1 and after[0][3] == 0, "no attempt of the new account is spent"
     if before is not None:
         assert after == before
+
+
+@pytest.mark.parametrize("address", [
+    "runner@example.com,", "runner@example.com;", "<runner@example.com>", "x,runner@example.com",
+    "(@):.com", '"runner"@example.com', "runner@[example.com]", "runner\\@example.com", "runner\x00@example.com",
+    # Mail to an encoded word goes to the decoded address; an empty domain label leaves no recipient.
+    "=?utf-8?q?runner?=@example.com", "runner@example..com",
+])
+def test_an_address_that_mail_would_not_reach_as_typed_is_refused(client, db, outbox, address):
+    """TENG-84: such text used to be bound, and a reset by the real address then found no account."""
+    headers = _account(client, "Typo")
+    answer = client.post("/api/auth/email/request", headers=headers, json={"email": address})
+    assert (answer.status_code, answer.json()["detail"]) == (400, "Invalid email address")
+    assert outbox.messages == [] and db.query(models.EmailCode).count() == 0
+
+
+@pytest.mark.parametrize("address", ["runner@example.com", "name+tag@example.com", "o'brien.a_b-c@sub.example.co.uk"])
+def test_ordinary_addresses_can_still_be_bound(client, outbox, address):
+    assert _bind(client, outbox, _account(client, "Typist"), address).json() == {"email": address}
+    assert outbox.messages[-1][0] == address
+
+
+def test_an_account_already_bound_to_a_malformed_address_can_still_reset(client, db, outbox):
+    """TENG-84: only new bindings are checked; an address stored earlier still names its account."""
+    _account(client, "Early")
+    db.query(models.User).filter(models.User.username == "Early").update({models.User.email: "early@example.com,"})
+    db.commit()
+    for identifier in ("Early", "Early@example.com,"):
+        outbox.messages.clear()
+        assert client.post("/api/auth/password-reset/request", json={"identifier": identifier}).json() == {"ok": True}
+        assert [message[0] for message in outbox.messages] == ["early@example.com,"]

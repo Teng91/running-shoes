@@ -523,8 +523,11 @@ async function sendEmailCode() {
   const operations = accountOperations();
   if (operations.busy('send-email-code')) return;
   const status = document.getElementById('email-status');
-  const email = document.getElementById('email-address').value.trim();
+  const input = document.getElementById('email-address');
+  const email = input.value.trim();
   if (!email) { status.textContent = '請輸入 email。'; return; }
+  // TENG-84: a mistyped address (`me@example.com,`) is refused here, before anything is sent.
+  if (!input.checkValidity()) { status.textContent = 'Email 格式不正確，請檢查有沒有多餘的符號。'; return; }
   const operation = operations.begin('send-email-code');
   status.textContent = '寄送中…';
   try {
