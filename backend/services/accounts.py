@@ -156,6 +156,21 @@ def _void_email_codes(db: Session, user_id: int) -> None:
     db.execute(delete(models.EmailCode).where(models.EmailCode.user_id == user_id))
 
 
+def clear_login_failures(db: Session, username: str) -> None:
+    """A reset password starts with no failed logins: they were guesses at the old one (TENG-88).
+
+    Call it only in the transaction that stores the reset password, so nothing else lifts a
+    lockout. `auth-failure-client` keys are `address|account`; an address holds no "|" but a
+    username may, so the account is all that follows the first one, compared exactly.
+    """
+    account, key = username_key(username), models.RateLimitBucket.bucket_key
+    db.execute(delete(models.RateLimitBucket).where(or_(
+        and_(models.RateLimitBucket.scope == "auth-failure-account", key == account),
+        and_(models.RateLimitBucket.scope == "auth-failure-client",
+             func.substr(key, func.instr(key, "|") + 1) == account),
+    )))
+
+
 def _update_same_account(db: Session, user: models.User, values: dict) -> None:
     """Write ``values`` only to the account and session state the request verified (TENG-46).
 
@@ -296,4 +311,5 @@ def admin_reset_password(db: Session, username: str) -> dict:
         if not changed:
             raise NotFound("User not found")
         _void_email_codes(db, user_id)
+        clear_login_failures(db, stored_name)
     return {"username": stored_name, "temporary_password": temporary}

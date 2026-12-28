@@ -23,6 +23,7 @@ from backend.credentials import get_password_hash
 from backend.services.accounts import (
     CREDENTIALS_CHANGED,
     MIN_PASSWORD_LENGTH,
+    clear_login_failures,
     find_user,
     username_key,
 )
@@ -267,7 +268,7 @@ def redeem_password_reset(db: Session, identifier: str, code: str, new_password:
     user = _account(db, identifier)
     if user is None:
         raise Invalid(BAD_CODE)
-    user_id, backup_id = user.id, user.backup_id
+    user_id, backup_id, username = user.id, user.backup_id, user.username
     account = (models.User.id == user_id, models.User.backup_id == backup_id)
     redeemed_email = _redeem(db, account, user_id, RESET_PASSWORD, code, secret_key, mismatch=Invalid(BAD_CODE))
     hashed_password = get_password_hash(new_password)
@@ -283,6 +284,7 @@ def redeem_password_reset(db: Session, identifier: str, code: str, new_password:
             synchronize_session=False)
         if changed:
             db.execute(delete(models.EmailCode).where(models.EmailCode.user_id == user_id))
+            clear_login_failures(db, username)
     if not changed:
         raise Invalid(BAD_CODE)
     return user_id
