@@ -69,6 +69,26 @@ def test_client_ip_header_is_only_trusted_on_fly():
     assert rate_limits.client_key(request, fly) == "203.0.113.7"
 
 
+@pytest.mark.parametrize(("address", "key"), [
+    ("198.51.100.9", "198.51.100.9"),
+    ("::ffff:198.51.100.9", "198.51.100.9"),
+    ("2001:db8:0:1::1", "2001:db8:0:1::/64"),
+    ("2001:0DB8:0:1:ffff:ffff:ffff:ffff", "2001:db8:0:1::/64"),
+    ("2001:db8:0:2::1", "2001:db8:0:2::/64"),
+    ("fe80::1%eth0", "fe80::/64"),
+])
+def test_ipv6_clients_are_keyed_by_their_64_prefix(address, key):
+    """TENG-82: one IPv6 host picks any address in its /64; mapped IPv4 stays that IPv4 address."""
+    from dataclasses import replace
+
+    from backend.middleware import client_address
+    from backend.settings import settings
+
+    local, fly = replace(settings, fly_app_name=None), replace(settings, fly_app_name="running-shoes")
+    assert client_address(address, "203.0.113.7", fly) == key
+    assert client_address(None, address, local) == key, "a directly connected peer follows the same rule"
+
+
 def test_docker_enables_production_secret_checks():
     source = (PROJECT_ROOT / "Dockerfile").read_text(encoding="utf-8")
     assert "ENV ENVIRONMENT=production" in source

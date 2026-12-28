@@ -23,6 +23,7 @@ from backend.settings import DAILY_WINDOW_SECONDS, RATE_LIMIT_BUCKET_RETENTION_S
 # guessing, and a per-account lock alone lets anyone lock a known username out.
 # Lock one address after LOGIN_FAILURE_LIMIT failures for an account, and the
 # account everywhere only after ACCOUNT_FAILURE_LIMIT failures from many addresses.
+# An IPv6 "address" here is its /64 prefix (``client_address``, TENG-82).
 LOGIN_FAILURE_WINDOW_SECONDS = 15 * 60
 LOGIN_FAILURE_LIMIT = 10
 ACCOUNT_FAILURE_LIMIT = 100

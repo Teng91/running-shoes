@@ -3,7 +3,7 @@
 import threading
 import time
 from collections import OrderedDict
-from ipaddress import ip_address
+from ipaddress import IPv6Address, IPv6Network, ip_address
 from typing import ClassVar
 
 from fastapi.responses import JSONResponse
@@ -48,16 +48,29 @@ class SecurityHeadersMiddleware:
         await self.app(scope, receive, send_with_security_headers)
 
 
-def client_address(fly_client_ip: str | None, peer_host: str | None, settings: Settings) -> str:
-    """Trust Fly's client-IP header only when running behind Fly's proxy."""
-    fly_ip = (fly_client_ip or "").strip()
-    if settings.is_fly_runtime and fly_ip:
-        try:
-            return str(ip_address(fly_ip))
-        except ValueError:
-            pass
-    return (peer_host or "unknown")[:64]
+def _client_network(value: str) -> str | None:
+    """The part of an address its user cannot change at will; None when it is not an IP address.
 
+    An IPv6 customer gets at least a /64 and may use any address in it, so the whole prefix is
+    one client (TENG-82). IPv4-mapped addresses stay the IPv4 address they carry; otherwise
+    every IPv4 client would share one prefix.
+    """
+    try:
+        address = ip_address(value)
+    except ValueError:
+        return None
+    if not isinstance(address, IPv6Address):
+        return str(address)
+    if address.ipv4_mapped is not None:
+        return str(address.ipv4_mapped)
+    return str(IPv6Network((int(address), 64), strict=False))
+
+
+def client_address(fly_client_ip: str | None, peer_host: str | None, settings: Settings) -> str:
+    """The key of every per-address limit; trusts Fly's client-IP header only behind Fly's proxy."""
+    fly_client = _client_network((fly_client_ip or "").strip()) if settings.is_fly_runtime else None
+    peer = peer_host or "unknown"
+    return fly_client or _client_network(peer) or peer[:64]
 
 
 class ApiRequestLimiter:
