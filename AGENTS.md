@@ -136,7 +136,7 @@
 - `frontend/app-runs.js`: run CRUD, paging, and shoe selection; run formatting lives in `app-format.js`. Other features read the run log only through the frozen `runLog` (`runPage()` is a frozen snapshot of the shown page, plus `selectedRunMonth`, `runShoe`, `allRunShoes`, `RUN_PAGE_SIZE`), never the run controller (SPEC-154).
 - `frontend/app-strava.js`: Strava preview, mapping, and import UI.
 - `frontend/app-run-insights.js`: run cards, calendar, charts, and shoe analytics UI; it alone counts dashboard analytics requests (`dashboardAnalyticsRequest`, SPEC-156).
-- `frontend/app-shoes.js`: shoe editing and modal interactions; the shoe dialog is a `<form>` (Enter saves) whose buttons and closing go through `registerUiActions`/`registerDialog` (SPEC-137).
+- `frontend/app-shoes.js`: shoe editing and modal interactions; the shoe dialog is a `<form>` (Enter saves) whose buttons and closing go through `registerUiActions`/`registerDialog` (SPEC-137); every shoe update, move and delete is sent through `sendShoeEdit`, which waits for this page's own inline save of that shoe and continues from its version (SPEC-187).
 - `unit_tests/frontend/`: feature-oriented Node regressions through `frontend_regressions.cjs`.
 - `unit_tests/browser_waits.cjs`: `press` (a click held as long as a person's, SPEC-186) and `waitForAsync` for page conditions that need `await`; never pass async predicates to Playwright `waitForFunction` (it does not await them).
 - `unit_tests/offline_origin.cjs`: `startOrigin(server)`, how the workspace and PWA suites go offline: the local origin refuses connections; never accept and then drop them, which WebKit keeps retrying (SPEC-173).

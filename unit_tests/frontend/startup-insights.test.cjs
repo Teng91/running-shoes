@@ -121,7 +121,7 @@ test('run edits send an optimistic concurrency version', () => {
 
 test('run and shoe deletes carry optimistic versions', () => {
   const modal = source.slice(source.indexOf('class ShoeModal {'), source.indexOf('// 初始化一次'));
-  assert.match(modal, /expected_version=' \+ \(shoe\.version \|\| 0\)/);
+  assert.match(modal, /sendShoeEdit\(shoe, version => appApi\.apiDelete\('\/shoes\/' \+ shoe\.id \+ '\?expected_version=' \+ \(version \|\| 0\)\)\)/);
 });
 
 test('report history model labels are inserted as text, not HTML', () => {
