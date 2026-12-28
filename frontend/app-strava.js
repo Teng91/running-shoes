@@ -121,11 +121,27 @@ function renderStravaWalkHike(preview) {
     : `這段期間有 ${count} 筆健行／步行（${km} km）未匯入。勾選後只計入鞋子里程；如果已經手動加在鞋子上，請不要勾選，避免重複計算。`;
 }
 
-async function previewStravaFile() {
+function readStravaInputs() {
   const file = document.getElementById('strava-file').files[0];
   const startDate = document.getElementById('strava-start-date').value;
   const endDate = document.getElementById('strava-end-date').value;
   const includeWalks = stravaIncludesWalks();
+  return { file, startDate, endDate, includeWalks, key: stravaInputKey(file, startDate, endDate, includeWalks) };
+}
+
+// SPEC-185: a new date waits until the user stops typing, and the window keeps still until then:
+// Safari reports the change while a button is being pressed, and moving that button away loses the
+// click. Importing before the new preview is safe, because importStrava() compares the input key.
+function onStravaInputChange(element) {
+  if (element.type !== 'date') { void previewStravaFile(); return; }
+  stravaController.schedulePreview(() => {
+    const { preview, key } = stravaController.state;
+    if (!preview || key !== readStravaInputs().key) void previewStravaFile();
+  });
+}
+
+async function previewStravaFile() {
+  const { file, startDate, endDate, includeWalks, key: inputKey } = readStravaInputs();
   const summary = document.getElementById('strava-summary');
   const error = document.getElementById('strava-error');
   const mapping = document.getElementById('strava-mapping');
@@ -145,7 +161,6 @@ async function previewStravaFile() {
     return;
   }
   summary.textContent = '正在分析 CSV…';
-  const inputKey = stravaInputKey(file, startDate, endDate, includeWalks);
   try {
     const fields = { start_date: startDate, end_date: endDate };
     if (includeWalks) fields.include_walks_hikes = 'true';
@@ -299,13 +314,10 @@ function updateStravaDateWarning(index) {
 
 async function importStrava() {
   if (!stravaController.state.preview) return;
-  const file = document.getElementById('strava-file').files[0];
+  const { file, startDate, endDate, includeWalks, key } = readStravaInputs();
   const mapping = {};
-  const startDate = document.getElementById('strava-start-date').value;
-  const endDate = document.getElementById('strava-end-date').value;
-  const includeWalks = stravaIncludesWalks();
   const error = document.getElementById('strava-error');
-  if (stravaController.state.key !== stravaInputKey(file, startDate, endDate, includeWalks)) {
+  if (stravaController.state.key !== key) {
     error.textContent = '檔案或日期範圍已變更，請等待最新預覽完成。';
     error.style.display = 'block';
     await previewStravaFile();
@@ -315,7 +327,7 @@ async function importStrava() {
     const value = document.getElementById(`strava-map-${index}`).value;
     mapping[group.gear] = value ? Number(value) : null;
   });
-  const operation = stravaController.beginImport(stravaInputKey(file, startDate, endDate, includeWalks));
+  const operation = stravaController.beginImport(key);
   if (!operation) return;
   const button = document.getElementById('strava-import-btn');
   button.disabled = true;
@@ -370,7 +382,7 @@ registerUiActions({
     'import-strava': () => importStrava(),
   },
   change: {
-    'preview-strava': () => previewStravaFile(),
+    'preview-strava': element => onStravaInputChange(element),
     'strava-date-warning': element => updateStravaDateWarning(Number(element.dataset.index)),
     'strava-conflict-choice': () => updateStravaImportButton(),
   },

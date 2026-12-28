@@ -3,7 +3,48 @@
 const assert = require('node:assert/strict');
 const { startArtifacts, saveFailure, closeBrowser } = require('../scripts/browser_artifacts.cjs');
 
+// SPEC-185: the sign-in page has theme buttons too, and follows the device at dusk. Neither may read
+// account data: the 401 signs out again and clears what the visitor has typed. Nothing is submitted.
+async function checkSignedOutTheme(browser, baseUrl) {
+  const context = await browser.newContext({ serviceWorkers: 'block', colorScheme: 'light' });
+  await startArtifacts(context);
+  const page = await context.newPage(), requests = [];
+  page.on('request', request => {
+    const { pathname } = new URL(request.url());
+    if (pathname.startsWith('/api/') && pathname !== '/api/auth/registration') requests.push(pathname);
+  });
+  try {
+    await page.goto(baseUrl, { waitUntil: 'networkidle' });
+    for (const [opener, form, field] of [[null, '#login-form', '#login-username'],
+      ['show-register-form', '#register-form', '#reg-username'], ['show-reset-form', '#reset-form', '#reset-identifier']]) {
+      if (opener) await page.locator(`#login-form [data-click="${opener}"]`).click();
+      await page.locator(field).fill('half-typed');
+      for (const [change, light] of [
+        [() => page.locator('.auth-theme-choice [data-theme-choice="dark"]').click(), false],
+        [() => page.locator('.auth-theme-choice [data-theme-choice="system"]').click(), true],
+        [() => page.emulateMedia({ colorScheme: 'dark' }), false],
+        [() => page.emulateMedia({ colorScheme: 'light' }), true],
+      ]) {
+        await change();
+        await page.waitForFunction(expected => document.body.classList.contains('light-theme') === expected, light);
+        await page.waitForTimeout(100);
+        assert.equal(await page.locator(form).isVisible(), true, form + ' stays open');
+        assert.equal(await page.locator(field).inputValue(), 'half-typed', form + ' keeps its text');
+      }
+      if (opener) await page.locator(form).locator('[data-click="show-login-form"]').click();
+    }
+    assert.deepEqual(requests, [], 'a signed-out page reads no account data');
+    console.log(`PASS ${browser.browserType().name()} SPEC-185 signed-out theme changes keep every form`);
+  } catch (error) {
+    await saveFailure(context, page, 'signed-out-theme-' + browser.browserType().name(), error);
+    throw error;
+  } finally {
+    await closeBrowser(context);
+  }
+}
+
 module.exports = async function checkSessionIsolation(browser, baseUrl) {
+  await checkSignedOutTheme(browser, baseUrl);
   const context = await browser.newContext({ serviceWorkers: 'block' });
   await startArtifacts(context);
   const page = await context.newPage();

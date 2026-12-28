@@ -241,7 +241,7 @@ test('SPEC-171 previewing a broken or empty Strava file clears the previous walk
     captureAuthSession: () => ({ account: 'aid-1' }), writeStoredValue() {},
     allRunShoes: () => [],
   });
-  vm.runInContext(['stravaRangeKey', 'stravaInputKey', 'stravaIncludesWalks', 'renderStravaWalkHike',
+  vm.runInContext(['stravaRangeKey', 'stravaInputKey', 'stravaIncludesWalks', 'readStravaInputs', 'renderStravaWalkHike',
     'stravaDeletedText', 'stravaDateCorrectionText', 'stravaDurationBackfillText', 'stravaManualMatchText',
     'stravaOutsideText', 'stravaConflictsHtml', 'stravaConflictChoices', 'stravaConflictProblem',
     'stravaConflictSummary', 'stravaHasChanges', 'updateStravaImportButton', 'setStravaMappingDisabled',
@@ -273,4 +273,52 @@ test('SPEC-171 previewing a broken or empty Strava file clears the previous walk
   assert.equal(sent[0].include_walks_hikes, 'true');
   assert.equal(elements['strava-walk-hike'].hidden, false);
   assert.match(elements['strava-walk-hike-note'].textContent, /已包含 1 筆健行／步行/);
+});
+
+test('SPEC-185 typed dates preview once after a pause; a preview, an import or closing drops the wait', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const { createStravaController, PREVIEW_DELAY_MS } = await import('../../frontend/runtime/strava-controller.mjs');
+  const controller = createStravaController({ session: { capture: () => ({}), current: () => true }, transport: {} });
+  const starts = [], schedule = name => controller.schedulePreview(() => starts.push(name));
+  controller.open();
+  for (const digit of '01012026') { schedule(digit); t.mock.timers.tick(PREVIEW_DELAY_MS - 1); }
+  assert.deepEqual(starts, [], 'no upload while the user is still typing');
+  t.mock.timers.tick(1);
+  assert.deepEqual(starts, ['6'], 'only the last date is previewed');
+
+  schedule('then a file'); const preview = controller.beginPreview();
+  t.mock.timers.tick(PREVIEW_DELAY_MS);
+  controller.acceptPreview(preview, { run_count: 1 }, 'key');
+  schedule('then an import');
+  assert.equal(controller.beginImport('other key'), null, 'an import of older inputs is refused');
+  assert.ok(controller.beginImport('key'));
+  t.mock.timers.tick(PREVIEW_DELAY_MS);
+  schedule('then closing'); controller.close();
+  t.mock.timers.tick(PREVIEW_DELAY_MS);
+  assert.deepEqual(starts, ['6'], 'a dropped preview never replaces a running import or a closed window');
+});
+
+test('SPEC-185 a new date leaves the Strava window untouched until its preview starts', () => {
+  const calls = [], waiting = [];
+  const elements = { 'strava-file': { files: [{ name: 'a.csv', size: 1, lastModified: 1 }] },
+    'strava-start-date': { value: '2026-12-01' }, 'strava-end-date': { value: '2026-12-28' }, 'strava-include-walks': { checked: false } };
+  const context = vm.createContext({ document: { getElementById: id => elements[id] },
+    stravaController: { state: { preview: null, key: '' }, schedulePreview: start => waiting.push(start) },
+    previewStravaFile: () => calls.push('preview') });
+  vm.runInContext(['stravaInputKey', 'stravaIncludesWalks', 'readStravaInputs', 'onStravaInputChange'].map(extract).join('\n'), context);
+
+  context.onStravaInputChange({ type: 'file' }); context.onStravaInputChange({ type: 'checkbox' });
+  assert.deepEqual(calls.splice(0), ['preview', 'preview'], 'a file or the walk box previews at once');
+  context.onStravaInputChange({ type: 'date' });
+  assert.deepEqual(calls, [], 'the pressed button stays where it is');
+  waiting.pop()();
+  assert.deepEqual(calls.splice(0), ['preview']);
+
+  context.stravaController.state.preview = { gear_groups: [] };
+  context.stravaController.state.key = context.readStravaInputs().key;
+  context.onStravaInputChange({ type: 'date' }); waiting.pop()();
+  assert.deepEqual(calls, [], 'a date changed back keeps the shown preview and its shoe choices');
+  elements['strava-end-date'].value = '2026-12-27';
+  context.onStravaInputChange({ type: 'date' }); waiting.pop()();
+  assert.deepEqual(calls, ['preview']);
 });

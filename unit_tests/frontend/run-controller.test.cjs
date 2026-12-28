@@ -138,3 +138,20 @@ test('SPEC-184 an edited run keeps its date after the account moves west, but ta
   await context.saveRun();
   assert.equal(puts.length, 1); assert.match(elements['edit-run-error'].textContent, /不可晚於今天/);
 });
+
+test('SPEC-185 a press writes a date limit only when the day changed', () => {
+  let today = '2026-12-28';
+  const writes = [];
+  const field = id => { let max = ''; return { dataset: {}, get max() { return max; }, set max(value) { max = value; writes.push(id); } }; };
+  const elements = Object.fromEntries(['run-date', 'edit-run-date', 'strava-start-date', 'strava-end-date'].map(id => [id, field(id)]));
+  const context = vm.createContext({ localDateISO: () => today, document: { getElementById: id => elements[id] } });
+  vm.runInContext('let lastCalendarDay = null, lastResultsDay = null;\n' + extract('refreshDateLimits'), context);
+  context.refreshDateLimits();
+  assert.equal(writes.splice(0).length, 4);
+  context.refreshDateLimits();
+  assert.deepEqual(writes, [], 'writing the same limit makes Chromium scroll back to the focused date field');
+  today = '2026-12-29';
+  context.refreshDateLimits();
+  assert.equal(writes.length, 4, 'a new day still moves every limit');
+  assert.equal(elements['run-date'].max, '2026-12-29');
+});
