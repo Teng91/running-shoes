@@ -8,6 +8,7 @@ Python 3.13 · FastAPI · SQLAlchemy · SQLite · 原生 JavaScript（不需要�
 - 版本紀錄：[`CHANGELOG.md`](CHANGELOG.md)、相容性與回滾細節 [`docs/release-notes.md`](docs/release-notes.md)
 - 授權：[MIT](LICENSE)；內建的 Chart.js 與 marked 也是 MIT，授權全文在 `frontend/vendor/`
 - 資安回報：請依 [SECURITY.md](SECURITY.md) 用 GitHub 私下回報，不要開公開 issue
+- 維運手冊：[`docs/operations.md`](docs/operations.md)（部署、發版、備份與還原）
 - 設計文件：[`docs/architecture.md`](docs/architecture.md)（SDD）、[`docs/testing-strategy.md`](docs/testing-strategy.md)、[`docs/specs/`](docs/specs/)（每個功能一份規格）、[`docs/adr/`](docs/adr/)
 
 ---
@@ -27,12 +28,12 @@ Python 3.13 · FastAPI · SQLAlchemy · SQLite · 原生 JavaScript（不需要�
 - [CI/CD 與維運](#cicd-與維運)
 - [開發歷程](#開發歷程)
 
-**使用與維運手冊**
+**使用與開發手冊**
 
 - [使用方式](#使用方式)、[目錄結構](#目錄結構)、[快速開始（本機開發）](#快速開始本機開發)
 - [功能細節](#功能細節)、[跑步日誌](#跑步日誌)、[AI 教練：對話](#ai-教練對話)、[AI 教練：月度報告](#ai-教練月度報告)
 - [開發與測試](#開發與測試)、[統計與操作規則](#統計與操作規則)
-- [Docker 部署](#docker-部署)、[Fly.io 部署流程](#flyio-部署流程)、[API 一覽](#api-一覽)
+- [部署與維運](#部署與維運)、[API 一覽](#api-一覽)
 
 ---
 
@@ -55,11 +56,11 @@ Python 3.13 · FastAPI · SQLAlchemy · SQLite · 原生 JavaScript（不需要�
 
 | 項目 | 數量 |
 | --- | --- |
-| 正式版本 | 2026-06 開始，目前 v5.7；每個版本都有 tag 與 GitHub Release |
-| 自動化測試 | Python 1275 項、前端 Node 回歸 385 項、26 組版面設定（WebKit／Chromium × 亮色 10 種、暗色 3 種尺寸）、真實 CRUD E2E 與 PWA 升級／離線測試 |
-| 功能規格 | 181 份 SPEC，每份含 Goals、帳號隔離、migration／rollback 與 AC 追蹤 |
+| 正式版本 | 2026-06 開始，目前 v5.8；每個版本都有 tag 與 GitHub Release |
+| 自動化測試 | Python 1283 項、前端 Node 回歸 389 項、26 組版面設定（WebKit／Chromium × 亮色 10 種、暗色 3 種尺寸）、真實 CRUD E2E 與 PWA 升級／離線測試 |
+| 功能規格 | 183 份 SPEC，每份含 Goals、帳號隔離、migration／rollback 與 AC 追蹤 |
 | API | 76 個端點，與 `unit_tests/api_contract.json` 及下方 API 表自動比對 |
-| 資料庫 | SQLite schema 16，每一版都有守衛的回滾腳本 |
+| 資料庫 | SQLite schema 17，每一版都有守衛的回滾腳本 |
 | 部署 | Fly.io 1 台 256MB 機器＋加密 volume，閒置自動休眠 |
 
 ---
@@ -103,7 +104,7 @@ flowchart LR
   subgraph Fly["Fly.io · 1 台機器"]
     R["routers<br/>只做 HTTP 轉換"] --> S["services<br/>交易、版本、冪等"]
     R --> RM["read_models<br/>里程・目標・趨勢・配速"]
-    S --> DB[("SQLite /data<br/>schema 16＋稽核 trigger")]
+    S --> DB[("SQLite /data<br/>schema 17＋稽核 trigger")]
     RM --> DB
     A["agent<br/>規劃・工具・SSE"] --> RM
   end
@@ -200,8 +201,8 @@ flowchart LR
 
 ## 品質：測試與規格
 
-- **Python 1275 項**：API、交易與並行、migration 與回滾、備份往返、帳號隔離、Agent 規劃與工具（外部 LLM 與搜尋一律 mock），一律使用暫存或記憶體資料庫，不碰正式 `shoes.db`。
-- **前端 Node 回歸 385 項**：以 `vm` 載入實際前端程式，驗證狀態、競態、草稿、串流與圖表資料。
+- **Python 1283 項**：API、交易與並行、migration 與回滾、備份往返、帳號隔離、Agent 規劃與工具（外部 LLM 與搜尋一律 mock），一律使用暫存或記憶體資料庫，不碰正式 `shoes.db`。
+- **前端 Node 回歸 389 項**：以 `vm` 載入實際前端程式，驗證狀態、競態、草稿、串流與圖表資料。
 - **瀏覽器**：Playwright 在 WebKit 與 Chromium 跑 26 組版面設定（含幾何對齊與無溢出）、真實 FastAPI＋暫存 SQLite 的 CRUD E2E、Service Worker 升級與離線；失敗時保存截圖與 trace。
 - **修 bug 先寫重現測試**：例如 v4.17.0 的 CI 抓到新圖表檔案重複宣告全域常數，修正時同時加上掃描所有 script 的測試。
 - **文件也被測**：`docs-check` 比對 README 的測試數、工具數、API 表、目錄樹與規格的 AC 追蹤，數字對不上 CI 就失敗。
@@ -220,9 +221,9 @@ merge 到 main ─▶ 精確 tree SHA 已在 PR 全綠時跳過重複測試 → 
 
 - CI 盡量少跑（SPEC-158、SPEC-159，repo 私人時為了省 Actions 額度而訂，公開後沿用以縮短等待）：分支 push 與 draft PR 不跑、變更分類併入 `verify`、三個瀏覽器套件合併成單一容器、`main` 驗證精確 tree SHA 免重測、無新版號跳過 `release`，沒有排程。
 
-- 只有部署、回滾與異地備份 job 引用 `FLY_API_TOKEN`，它們在只允許 `main` 的 `production` environment 中執行；測試 job 沒有任何 secret，fork 的 PR 也拿不到。token 是 `production` environment secret，分支上改過的 workflow 也拿不到（見維運手冊「一次性設定」）。
+- 只有部署、回滾與異地備份 job 引用 `FLY_API_TOKEN`，它們在只允許 `main` 的 `production` environment 中執行；測試 job 沒有任何 secret，fork 的 PR 也拿不到。token 是 `production` environment secret，分支上改過的 workflow 也拿不到（見維運手冊「[一次性設定](docs/operations.md#一次性設定production-environment-與-fly_api_token)」）。
 - 瀏覽器 job 失敗會重跑一次；重跑後通過時仍留下警告、run summary 的一行說明與第一次的診斷 artifact，不穩定的測試不會被藏起來（SPEC-144）。
-- 資料庫：每次部署前在 volume 上快照；另有異地備份、checksum 驗證與隔離還原演練工具（見下方維運手冊）。
+- 資料庫：每次部署前在 volume 上快照；另有異地備份、checksum 驗證與隔離還原演練工具（見[維運手冊](docs/operations.md)）。
 - 每次 schema 升級都有守衛的回滾腳本，回到舊映像時舊程式仍能讀資料。
 
 ---
@@ -290,12 +291,13 @@ merge 到 main ─▶ 精確 tree SHA 已在 PR 全綠時跳過重複測試 → 
 | 2026-12-27 | v5.7.22 | Strava 匯入遇到極端日期只略過那一列；Strava 距離與每公里成本統一四捨五入；表單錯誤以中文說明欄位與限制；品牌配色不分大小寫（SPEC-180） |
 | 2026-12-27 | v5.7.23 | 整理重複的程式碼：圖表讀取、防連點、登入流程與鞋款統計各只留一份，畫面與數字不變；換帳號後，前一個帳號晚到的請求不再影響防連點（SPEC-181） |
 | 2026-12-28 | v5.7.24 | 綁定 email 時拒絕多了逗號、分號或角括號等符號的地址並立即提示，避免綁定後用正確的 email 找不回密碼 |
+| 2026-12-28 | v5.8.0 | 移除沒有人使用的鞋款暱稱（SPEC-183，schema 17）；圖表載入失敗會顯示提示、換到較西的時區後仍可修改跑步、刪除的邀請碼 ID 不重用、AI 看得懂沒有「我」的年份問句；維運手冊獨立成 `docs/operations.md`（SPEC-184） |
 
 ---
 
-# 使用與維運手冊
+# 使用與開發手冊
 
-以下是目前功能的完整說明、本機開發、部署、備份與 API 參考。
+以下是目前功能的完整說明、本機開發與 API 參考；部署、備份與還原在[維運手冊](docs/operations.md)。
 
 ## 使用方式
 
@@ -324,7 +326,7 @@ merge 到 main ─▶ 精確 tree SHA 已在 PR 全綠時跳過重複測試 → 
 ### 自己部署
 
 開源專案，可依照下方「快速開始」在本機執行，也可以部署到自己的
-Fly.io 帳號或其他支援 Docker 的平台。註冊預設需要邀請碼，而邀請碼只有管理員能產生，所以全新部署要先照下方「[第一次建立管理員帳號](#第一次建立管理員帳號)」建立第一個帳號。
+Fly.io 帳號或其他支援 Docker 的平台。註冊預設需要邀請碼，而邀請碼只有管理員能產生，所以全新部署要先照維運手冊「[第一次建立管理員帳號](docs/operations.md#第一次建立管理員帳號)」建立第一個帳號。
 
 ## 目錄結構
 
@@ -368,6 +370,7 @@ running-shoes/
 │   │   ├── runs.py       # 跑步日誌 CRUD routes
 │   │   ├── shoes.py      # 跑鞋 CRUD HTTP routes
 │   │   ├── password_notices.py # 改密碼通知信（auth 與 admin 共用，不定義 router）
+│   │   ├── slots.py      # 一次只處理一份上傳，忙碌時回 429（Strava 與備份還原共用，不定義 router）
 │   │   └── errors.py     # Service domain error 對應 HTTP 狀態碼
 │   ├── services/
 │   │   ├── errors.py      # Transport 無關的 application errors
@@ -412,14 +415,15 @@ running-shoes/
 │   ├── agent_protocol.py # SSE 與搜尋來源摘要 contract
 │   ├── report_llm.py     # One-shot LLM adapter
 │   ├── report_protocol.py # 月報 domain events 的 SSE 序列化
-│   ├── forecasting.py    # 共用退役預估與 user-scoped 批次查詢
+│   ├── rounding.py       # 共用彙總四捨五入 round_metric
+│   ├── forecasting.py    # 共用退役預估規則（純計算，不查資料庫）
 │   ├── shoe_metrics.py   # 共用折數、成本與壽命算術
 │   ├── run_metrics.py    # 跑步時間合理範圍與配速推導
 │   ├── race_result_rules.py # 比賽紀錄的純規則：同一天修改目標時寫進那天比賽的欄位
 │   ├── read_models/      # API／月報／AI 共用的 user-scoped native statistics 與清單查詢
 │   │   ├── account_clock.py # 帳號的時區與「今天」（只有 user id 的讀取模型與 AI 工具使用）
 │   │   ├── shoes.py      # 鞋櫃、生命週期與名稱身分查詢
-│   │   ├── shoe_statistics.py # 現役／退役鞋款、每雙鞋的 SQL 聚合、12 筆 recent window 與月里程
+│   │   ├── shoe_statistics.py # 現役／退役鞋款、每雙鞋的 SQL 聚合、12 筆 recent window、月里程與批次退役預估
 │   │   ├── shoe_matching.py # 名稱消歧義；有歧義時絕不自動選一筆
 │   │   ├── runs.py       # 跑步清單、月曆摘要與匯入紀錄
 │   │   ├── run_statistics.py # 目標／首頁／月報共用的日曆範圍與距離彙總
@@ -437,8 +441,7 @@ running-shoes/
 │   │   ├── strava_preview.py # Strava CSV 配對預覽
 │   │   ├── insights.py   # 首頁洞察與單鞋使用分析
 │   │   ├── goal_progress.py # 個人月／年跑量目標與達成率計算
-│   │   ├── report_snapshot.py # 月報唯讀統計快照與提示詞
-│   │   └── rounding.py   # 共用彙總四捨五入 round_metric
+│   │   └── report_snapshot.py # 月報唯讀統計快照與提示詞
 │   ├── strava_import.py  # 純 Strava CSV 解析、篩選與領域錯誤
 │   ├── exporting.py      # CSV／XLSX 安全匯出列與檔名
 │   ├── llm.py            # LLM 抽象層（OpenRouter）
@@ -516,6 +519,7 @@ running-shoes/
 │   ├── testing-strategy.md # TDD：測試層級、追蹤矩陣與完成條件
 │   ├── release-notes.md  # 各版本的行為變更、相容性與回滾說明（新到舊）
 │   ├── user-guide.md     # 給使用者的操作說明
+│   ├── operations.md     # 維運手冊：部署、發版、備份與還原、雲端資料同步到本機
 │   ├── specs/            # Feature spec 範本與 acceptance criteria
 │   └── adr/              # 重要架構決策與取捨紀錄
 ├── scripts/
@@ -538,6 +542,7 @@ running-shoes/
 │   ├── diagnostics_drill.cjs # 產生合成瀏覽器失敗，演練診斷落檔
 │   ├── verify_diagnostics.py # 只用標準函式庫驗證下載的合成診斷
 │   ├── render_icons.cjs  # 本機由 icons/app-icon.svg 產生 PNG 圖示（不在 CI 執行）
+│   ├── rollback_schema_seventeen.sql # Schema 17 → 16 的文件化回滾（加回空白的鞋款暱稱欄位）
 │   ├── rollback_schema_sixteen.sql # Schema 16 → 15 的文件化回滾（移除比賽紀錄資料表）
 │   ├── rollback_schema_fifteen.sql # Schema 15 → 14 的文件化回滾（保留帳號時區欄位）
 │   ├── rollback_schema_fourteen.sql # Schema 14 → 13 的文件化回滾（保留比賽目標與課表週數欄位）
@@ -603,7 +608,7 @@ open http://localhost:8000
 
 Windows 把 `python3` 換成 `py -3`、`venv/bin/python` 換成 `venv\Scripts\python`，例如
 `py -3 -m venv venv`、`venv\Scripts\python -m backend.run`；本文件其他 `python3 scripts/task.py ...` 指令同理。
-本機註冊同樣預設需要邀請碼，第一個帳號請照「[第一次建立管理員帳號](#第一次建立管理員帳號)」建立。
+本機註冊同樣預設需要邀請碼，第一個帳號請照維運手冊「[第一次建立管理員帳號](docs/operations.md#第一次建立管理員帳號)」建立。
 
 建議直接使用 `venv/bin/python`，因為指令本身就明確指定虛擬環境，不會因為換了
 Terminal、忘記 activate，或 IDE 使用另一個 shell 而誤用系統 Python。
@@ -720,7 +725,7 @@ LLM_MAX_OUTPUT_TOKENS=4096
 - **跑鞋全生命週期追蹤**：記錄品牌、鞋款、用途類別 (Daily / Speed / Tempo / Race，可多選)、購買日期、尺寸、價格、里程、預期壽命
 - **購鞋資訊集中管理**：現役／退役跑鞋清單聚焦使用狀態；尺寸、買價、原價、折數統一在「跑鞋 → 支出明細」查看。新增／編輯跑鞋仍保留原有尺寸與價格欄位，不刪除既有資料
 - **鞋櫃類別覆蓋分析**：判斷某雙鞋退役後其所有用途是否仍有其他現役鞋覆蓋，避免不必要地補鞋 (支援多用途鞋款)
-- **智慧試算**：自動計算每 km／每次穿著成本、折數、生命進度，並依近 90 天實際使用預估退役日期（開穿不到 90 天的鞋以開穿以來的天數計算月均，至少 14 天，SPEC-142；不到 14 天時標明「穿著未滿兩週，以 14 天估算」，SPEC-167）；還沒穿過的新鞋與穿過但近 90 天沒穿的鞋（比賽鞋、健行鞋）都不預估、顯示「—」（跑過後改依近 90 天實際里程預估），已退役的鞋也不再預估，退役表格的「預估退役」欄顯示「已退役」，與現役表格欄位對齊（SPEC-069、SPEC-117、SPEC-138）
+- **智慧試算**：自動計算每 km 成本、折數、生命進度，並依近 90 天實際使用預估退役日期（開穿不到 90 天的鞋以開穿以來的天數計算月均，至少 14 天，SPEC-142；不到 14 天時標明「穿著未滿兩週，以 14 天估算」，SPEC-167）；還沒穿過的新鞋與穿過但近 90 天沒穿的鞋（比賽鞋、健行鞋）都不預估、顯示「—」（跑過後改依近 90 天實際里程預估），已退役的鞋也不再預估，退役表格的「預估退役」欄顯示「已退役」，與現役表格欄位對齊（SPEC-069、SPEC-117、SPEC-138）
 - **一致的換鞋提醒**：所有頁面、提醒與 AI 工具共用同一套門檻：達預期壽命 80% 開始注意、90% 可以準備換鞋（標紅）
 - **一致的退役預估**：跑鞋清單、時間軸、單鞋分析及 AI 助理共用後端預估；只依近 90 天實際月均計算，尚未有近 90 天紀錄（從未穿過或近 90 天沒穿）時不預估。清單日期提示、分析卡片與 AI 回答會標示依據（開穿未滿兩週說明以 14 天估算，SPEC-168）；無法預估或已達壽命時不虛構日期
 - **圖表視覺化**：生命進度條、每 km 成本比較（X 軸只寫鞋款、長名稱換行，品牌在提示中，SPEC-169）、退役時間軸、近 90 天月均里程佔比（各現役鞋近 90 天實際月均，圓餅圖直接標示公里數與百分比，中間為合計；開穿未滿兩週的鞋在提示中標明以 14 天估算，SPEC-168，Chart.js）
@@ -881,7 +886,7 @@ App 的主要資料來源是 Strava 匯入，所以鞋子里程刻意採用和 S
 個人使用、展示與低流量情境，不保證每次請求都成功。
 
 登入後，前端下拉選單會先依當日 token 使用量排列所有模型、取前 50 名，再顯示其中免費且
-支援工具呼叫的模型；點擊 🔄 可強制刷新。只有前 50 名完全沒有這類模型時，才改從整份當日排行榜
+支援工具呼叫的模型；按「↻ 刷新模型列表」可強制刷新。只有前 50 名完全沒有這類模型時，才改從整份當日排行榜
 依用量取前 5 個（SPEC-118）；不在當日排行榜上的免費模型不會列入，也不使用固定
 過期名單；更新失敗時最多短暫沿用一小時內曾驗證過的免費清單，超過後會停止 AI 呼叫，避免舊模型轉為付費仍被使用。所有模型都必須支援
 OpenRouter 的 `tools` 參數。
@@ -1030,9 +1035,9 @@ Playwright／Chromium／WebKit 齊全、且共用總預算（570 秒，低於 60
 驗證失敗會把指令輸出送回 Claude 繼續修正。同一個 session 的同一份 diff 會重用本機快取，
 避免每次停止都重跑。Hook 不會呼叫其他模型，也不會傳送提示、diff、原始碼與測試輸出；
 但依賴弱點稽核（`pip-audit`、`npm audit`）會把鎖定檔裡的套件名稱與版本送到 PyPI 與 npm registry，因此需要網路，連不上時會視為驗證失敗。
-GitHub Actions 會在 pull request 執行 `verify`，並以單一 `frontend-browser` job 依序執行完整版面矩陣、真實 CRUD E2E、PWA 升級／離線與 diagnostics 往返測試（各瀏覽器套件各自保留重跑與診斷；純後端改動只跑 E2E，純文件／Python 測試跳過）；push 到 main 時再依序快照、部署、檢查並發版（見「日常開發流程、自動部署與發版」）；Dependabot 每月以單一 PR 合併 GitHub Actions 更新；Python 只接收安全性更新 PR，例行升級依下方 `uv pip compile --universal` 步驟手動重編鎖定檔（Dependabot 產生的鎖定檔會遺失 Windows 條件）。
+GitHub Actions 會在 pull request 執行 `verify`，並以單一 `frontend-browser` job 依序執行完整版面矩陣、真實 CRUD E2E、PWA 升級／離線與 diagnostics 往返測試（各瀏覽器套件各自保留重跑與診斷；純後端改動只跑 E2E，純文件／Python 測試跳過）；push 到 main 時再依序快照、部署、檢查並發版（見維運手冊「[日常開發流程、自動部署與發版](docs/operations.md#日常開發流程自動部署與發版spec-048)」）；Dependabot 每月以單一 PR 合併 GitHub Actions 更新；Python 只接收安全性更新 PR，例行升級依下方 `uv pip compile --universal` 步驟手動重編鎖定檔（Dependabot 產生的鎖定檔會遺失 Windows 條件）。
 
-本次驗證基線為 Python **1275 passed**、前端回歸測試 **385 passed**；測試數量會隨功能與修正持續增加，實際結果以 `python3 scripts/task.py verify` 與 CI 當次輸出為準。
+本次驗證基線為 Python **1283 passed**、前端回歸測試 **389 passed**；測試數量會隨功能與修正持續增加，實際結果以 `python3 scripts/task.py verify` 與 CI 當次輸出為準。
 版面檢查涵蓋 WebKit／Chromium、亮色模式的 10 組直橫向尺寸與暗色模式的 3 組（320、768、1440 寬；暗色只換顏色、不改版面），共 26 組設定，檢查四個功能分頁與月報、三個認證表單、圖表、全部彈窗、行內編輯、停用／錯誤及空資料狀態。
 
 主要表單、工具列與彈窗操作統一為 44px 控制項；桌面表格內的緊湊操作為 36px，手機至少 44px。
@@ -1075,7 +1080,7 @@ Software Design Description（含 Mermaid 架構圖與拆分順序），
 
 ### 請求、重試與跨分頁（SPEC-019）
 
-- 月份／分頁載入錯誤有自己的提示，重試成功不掩蓋其他區塊的載入錯誤。
+- 跑步清單翻頁、跑步總里程、目標進度、首頁洞察、支出與異動紀錄的載入錯誤顯示在自己的區塊；其他資料（包括圖表）載入失敗時，頁面上方顯示「部分資料載入失敗，畫面可能不是最新的」與「重新載入」，直到失敗的資料重新讀到為止（SPEC-184）。
 - 同源其他分頁登入、登出或換帳號時，本頁立即清理舊資料及取消未完成普通請求，回登入畫面；不刪除其他分頁的新憑證。這只同步同一台裝置的分頁；要讓其他裝置也登出，請用「資料與同步」的「登出所有裝置」。
 - JSON CRUD／登入讀取有 20 秒 deadline（涵蓋 headers 與 body）；CSV upload 為 90 秒。GET 在 timeout／network／502–504 最多重試一次；寫入不自動重試。SSE 維持原串流取消流程，不套用 JSON deadline。
 - `POST /api/runs` 支援可選 `Idempotency-Key`（16–128 字元，英數及 `._:-`），同帳號、同 key／內容會重播原始回應，不重複寫入日誌及里程；內容不一致回 409。無 key 的舊客戶端維持相容。
@@ -1111,342 +1116,9 @@ Software Design Description（含 Mermaid 架構圖與拆分順序），
 先不要修改程式。請分析需求會影響哪些檔案、資料表和測試，並列出風險與建議方案。
 ```
 
-## Docker 部署
+## 部署與維運
 
-Docker build context 排除 SQLite 主檔、WAL／SHM、DB 備份、backups 目錄與 `.env`；正式資料只保留在掛載 volume。
-
-```bash
-# 1. Build image
-docker build -t running-shoes .
-
-# 2. 啟動 container（資料持久化）
-#    SECRET_KEY 必要，請產生一次後保存（例如 openssl rand -hex 32）：換新值會讓所有人重新登入、email 驗證碼失效
-#    ADMIN_USERNAMES 是之後能產生邀請碼的帳號；要用 AI 功能再加 -e OPENROUTER_API_KEY=...
-docker run -d -p 8000:8000 -v shoes-data:/data \
-  -e SECRET_KEY="<保存好的 64 字元密鑰>" \
-  -e ADMIN_USERNAMES="<你的帳號>" \
-  --name running-shoes running-shoes
-
-# 3. 在任何裝置瀏覽器開啟
-open http://你的IP:8000
-```
-
-## Fly.io 部署流程
-
-第一次部署至少需要設定 JWT 簽章密鑰；AI 功能另需 OpenRouter 金鑰：
-
-正式環境的 `SECRET_KEY` 至少要 32 bytes，缺少或太短時服務會拒絕啟動；下方指令產生 64 個字元。
-
-```bash
-# 必要：自動產生 256-bit JWT 簽章密鑰
-fly secrets set SECRET_KEY="$(openssl rand -hex 32)"
-
-# 必要：AI 助手功能需要 OpenRouter API 金鑰
-# 取得: https://openrouter.ai/keys
-read -rsp 'OPENROUTER_API_KEY: ' OPENROUTER_KEY_VALUE && echo
-fly secrets set OPENROUTER_API_KEY="$OPENROUTER_KEY_VALUE"
-unset OPENROUTER_KEY_VALUE
-
-# 建議：管理員帳號（產生邀請碼、替忘記密碼的人產生臨時密碼）；註冊預設需要邀請碼
-fly secrets set ADMIN_USERNAMES="<你的帳號>"
-
-# 選填：寄送驗證碼的 Gmail（先開兩步驟驗證，再到 https://myaccount.google.com/apppasswords 建立應用程式密碼）
-# 也可以在 Fly 網頁的 Secrets 頁面設定，密碼就不會留在終端機紀錄
-fly secrets set SMTP_USERNAME="<專用 Gmail>" SMTP_PASSWORD="<應用程式密碼>"
-```
-
-### 第一次建立管理員帳號
-
-註冊預設是邀請制（`REGISTRATION_MODE=invite`），邀請碼只有 `ADMIN_USERNAMES` 裡的帳號能產生，但全新的資料庫一個帳號都沒有。尚未註冊的管理員名稱只有全新部署的**第一個帳號**能在開放註冊時取得（SPEC-093）。第一次請暫時開放註冊，自己註冊完再關掉：
-
-```bash
-# Fly.io：設定管理員名稱並暫時開放註冊（設定 secret 會自動重新部署）
-fly secrets set ADMIN_USERNAMES="<你的帳號>" REGISTRATION_MODE=open
-# 打開網站，用上面那個名稱註冊；側邊欄出現「邀請碼管理」就代表是管理員
-# 註冊完立刻改回預設的邀請制
-fly secrets unset REGISTRATION_MODE
-```
-
-本機或 Docker 一樣：在 `.env` 或 `-e` 加上 `REGISTRATION_MODE=open`，註冊完移除並重新啟動。開放期間任何知道網址的人都能註冊，第一個註冊的人可能搶先取得管理員名稱，所以請部署後立刻完成，並確認自己看得到「邀請碼管理」。之後其他人用你在「邀請碼管理」產生的邀請碼註冊；要增加管理員時，請對方先用一般名稱註冊，再把那個名稱加入 `ADMIN_USERNAMES`。
-
-全新空資料庫不需要 `MIGRATION_PASSWORD`。只有升級尚未綁定使用者的舊版資料庫，或明確啟用 `SEED_DATA=true` 範例資料時才需要設定：
-
-```bash
-read -rsp 'MIGRATION_PASSWORD: ' MIGRATION_PASSWORD_VALUE && echo
-fly secrets set MIGRATION_PASSWORD="$MIGRATION_PASSWORD_VALUE"
-unset MIGRATION_PASSWORD_VALUE
-```
-
-### 日常開發流程、自動部署與發版（SPEC-048）
-
-之後不必在本機執行 `fly deploy`：**PR 合併進 `main` 就會自動部署**。repo 是公開的，`main` 受 ruleset `Protect main`（`.github/rulesets/main.json`）保護：只能透過 PR 合併，PR 要跟上 `main`，且 `verify` 與 `frontend-browser` 都通過（被跳過也算通過）；不能 force push 或刪除 `main`。合併後 `main` 會檢查精確 Git tree SHA 是否已在 PR 通過所有必要步驟，通過才省略重複測試直接部署；未測過或落後 `main` 仍會完整重測。`.github/workflows/verify.yml` 依序執行，前一步沒過，後面就不跑：
-
-1. **測試**：`verify`（變更分類、後端、前端、文件與安全檢查）通過後跑 `frontend-browser`（合併版面矩陣、CRUD E2E、PWA 與 diagnostics 往返）。三個瀏覽器套件與部署後檢查遇到失敗會自動重跑一次，因為 CI 的 WebKit 偶爾回報內部錯誤；重跑通過仍會留下黃色警告，真正的錯誤兩次都會失敗。
-2. **部署前快照**：在 Fly 主機上用 `scripts/database_backup.py create` 建立並驗證一份資料庫快照（`/data/backups/predeploy`，保留最新 10 份）。快照失敗就不部署。快照留在 Fly 的 volume 上，不會下載到 GitHub。
-3. **部署**：`flyctl deploy --remote-only --ha=false`（SQLite 只能跑一台機器）。
-4. **部署後檢查**：匿名、唯讀的 `release-check`（跳過 pip 安裝），比對正式站與這個 commit 的資產、API 與離線 shell。
-5. **發版**：只有 `package.json`（須與 `frontend/assets.json` 相同）的版號缺 tag 或 GitHub Release 時，才啟動 `release` job 補上缺少的部分，Release 內容取自 `CHANGELOG.md` 對應段落；兩者都有時直接跳過。上一次部署與檢查成功但發版失敗時，下一次合併即使不部署也會補發（SPEC-179）。
-
-部署後，開著 App 的裝置會在回到前景、取得焦點或 30 分鐘內偵測到新版，並在安全時自動換上（SPEC-059）；使用中的畫面會顯示「有新版本」提示，想馬上換可以按「立即更新」。
-
-其他行為：
-
-- 只有 pull request 跑完整測試，測的是「分支合併進目前 `main`」後的結果，不部署；推到分支但還沒開 PR 時不跑；draft PR 也不跑，按「Ready for review」才跑，改到一半先開 draft 不花分鐘數。同一個 PR 有更新的 push 時，舊的那次會被取消。
-- 合併到 `main` 後先比對精確 Git `tree.sha` 是否已在近期成功的 PR run 通過所有必要步驟（SPEC-159）：吻合才略過重複測試直接部署；直接 push、草稿 PR、落後 `main` 或手動執行仍會完整重測。只有正式映像與部署流程的輸入（`backend/`、`frontend/`、`Dockerfile`、`.dockerignore`、`fly.toml`、`requirements.txt`、版號、`unit_tests/api_contract.json`、映像內的備份與回滾腳本、release-check 腳本、`verify.yml` 與 `.github/actions/`）改動才部署；清單外的改動不部署，檔案清單取不到或被截斷時照常部署（SPEC-165）。比對的起點是正式站目前的 commit，不是這次 push 之前的 commit（SPEC-176）：前一次執行被取代、失敗或因 `[skip ci]` 沒跑時，下一次合併即使只改文件也會把它補部署，並補跑需要的瀏覽器測試。
-- 改到 App 殼層（`index.html`、`styles.css`、script、模組、圖示等）的 PR 必須升版號，否則 `verify` job 的版號檢查會失敗。合併到 `main` 時即使略過重複測試也會再查一次，因為同一個版號可能剛被另一個 PR 發佈；失敗就不部署：版號不變時 service worker 不變，已安裝的 App 收不到修改（SPEC-173）。版號進過 `main` 就算用過：部署後回滾、沒有 tag 的版號也不能換內容再用，修正時要再升一版（SPEC-179）。升版要改 `package.json`、`package-lock.json` 與 `frontend/assets.json`（含 `cache_name`），再執行 `build_frontend.py --write`。
-- `verify` 內建檔案變更分類（不另開 job）：純 Markdown／`docs/`／Python 測試／開發依賴（`requirements-dev.*`、`pyproject.toml`）／只在 `verify` 跑的腳本（架構、文件、密鑰、版號檢查、ratchet、stop hook、備份與回滾 SQL）跳過 `frontend-browser`；純後端改動只跑 `frontend-e2e`；其他改動或分類異常時跑完整瀏覽器測試。
-- 公開 repo 的 Actions 分鐘數不計費；實測（v5.6.3）完整 PR 測試約 12–13 分鐘（`verify` 約 2.5 分鐘，`frontend-browser` 約 10 分鐘：版面矩陣 5 分鐘、E2E 3.5 分鐘、PWA 與診斷約 1 分鐘，瀏覽器套件依序跑），E2E 重跑一次再加約 3.5 分鐘；純後端約 7 分鐘、純文件或只改檢查腳本約 2.5 分鐘；已綠燈 PR 合併後 `main` 部署約 3–4 分鐘。
-- 沒有排程執行；依賴弱點掃描在每個 PR 的 `verify` 裡執行，Dependabot 另外會開升級 PR。
-- commit 訊息含 `[skip ci]` 時整個 workflow 都不跑；PR 會因為缺少必要檢查而無法合併。
-- main 的執行一次跑一個，正在部署的不會被取消；排隊時 GitHub 只保留最新的一個，中間那次會被跳過，它的修改由最新的那次一起部署（SPEC-176）。上一次部署失敗、部署後檢查沒過或已回滾時，下一次合併一定會再部署；若問題出在程式本身，請先合併修正或 revert，再合併其他 PR。
-- 想手動重新部署：GitHub → Actions → Verify and deploy → Run workflow（選 `main`）。偶發失敗時用 **Re-run failed jobs**，後面被跳過的部署與發版會跟著重跑。
-- 權限分開：只有部署、回滾與異地備份 job 引用 `FLY_API_TOKEN`，它們在只允許 `main` 的 `production` environment 中執行，而且不安裝專案依賴；只有發版 job 能寫入 repo；測試與部署後檢查都沒有任何 secret。
-
-發新版時：修 bug 加第三碼、加功能加第二碼，同時改 `package.json`、`package-lock.json`（根目錄兩處）與 `frontend/assets.json`（含 `cache_name`），然後執行 `python3 scripts/build_frontend.py --write`，並在 `CHANGELOG.md` 寫好 `## [版號] - 日期` 段落。
-
-#### 一次性設定：production environment 與 FLY_API_TOKEN
-
-部署、回滾與異地備份 job 宣告 `environment: production`，這個 environment 只允許 `main`，所以它們只能在 `main` 上執行（SPEC-148）。`FLY_API_TOKEN` 是這個 environment 的 **environment secret**，沒有 repository 層級的同名 secret：GitHub 只把它交給宣告 `production` 且 ref 符合分支規則的 job，分支上改過的 workflow 宣告 `production` 也會在開始前被拒絕，所以能推分支的人讀不到它。
-
-1. 建立 environment：GitHub repo → **Settings → Environments → New environment**，名稱 `production`；**Deployment branches and tags** 選 **Selected branches and tags**，只加 `main`。用 GitHub CLI 也可以：
-
-   ```bash
-   gh api -X PUT repos/Teng91/running-shoes/environments/production \
-     -F 'deployment_branch_policy[protected_branches]=false' \
-     -F 'deployment_branch_policy[custom_branch_policies]=true'
-   gh api -X POST repos/Teng91/running-shoes/environments/production/deployment-branch-policies \
-     -f name=main -f type=branch
-   ```
-
-2. 建立只能部署這個 app 的 deploy token，存成 `production` 的 environment secret，token 不會出現在畫面上：
-
-   ```bash
-   fly tokens create deploy -a running-shoes -n github-actions-env -x 8760h | gh secret set FLY_API_TOKEN --env production
-   ```
-
-   也可以在 Fly 網頁 → `running-shoes` → **Tokens** 建立 deploy token，再到 **Settings → Environments → production → Environment secrets → Add secret** 新增 `FLY_API_TOKEN`，值貼上整串（以 `FlyV1 ` 開頭）。
-3. 記下到期日（上例 8760h 為一年）。到期後部署 job 會在快照步驟失敗；照第 2 步重新產生並覆蓋這個 secret，再手動觸發一次 `offsite-backup` 確認新 token 能 SSH，最後以 `fly tokens list -a running-shoes` 找出舊 token 並 `fly tokens revoke <ID>`。
-4. 不要再新增 repository 層級的 `FLY_API_TOKEN`：它會交給任何分支上的 workflow，等於取消這層保護。
-5. `fly ssh console` 只能連到執行中的機器。正式站閒置時會休眠（`auto_stop_machines = "suspend"`），SSH 會回 `app running-shoes has no started VMs`，這和 token 無關；workflow 會先打 `/health/ready` 把機器叫醒，手動 SSH 前也要先這樣做。
-
-目前的 token（名稱 `github-actions-env`）建立於 2026-12-09，**2027-12-09 到期**。
-
-沒有設定這個 secret 時，部署 job 會在第一步明確失敗，測試照常執行。
-
-repo 另外開啟了 private vulnerability reporting（[SECURITY.md](SECURITY.md)），Actions 設定強制外部 action 釘選完整 commit SHA：
-
-```bash
-gh api -X PUT repos/Teng91/running-shoes/private-vulnerability-reporting
-gh api -X PUT repos/Teng91/running-shoes/actions/permissions \
-  -F enabled=true -f allowed_actions=all -F sha_pinning_required=true
-```
-
-#### 手動部署（備援）
-
-GitHub Actions 無法使用時，仍可在裝好 Fly CLI 的電腦上手動部署：
-
-```bash
-# 先建立異地快照，驗證 checksum 與隔離還原；備份目錄必須位於 Git 外
-python3 scripts/offsite_backup.py --app running-shoes \
-  --output-dir ~/.local/share/running-shoes/backups
-
-fly deploy
-
-# 部署後匿名唯讀檢查 schema、API、資產 hash/MIME、boot 與離線 shell
-python3 scripts/task.py release-check --base-url https://running-shoes.fly.dev
-```
-
-自動部署前的快照只存在 Fly 的 volume 上，不能防範 volume 本身遺失；異地備份由每天的 `offsite-backup.yml` 自動完成（見下方「每日加密異地備份」），也可以隨時用上面的 `offsite_backup.py` 手動下載到 Git 以外的私人位置。
-
-Fly 與 Docker 會呼叫 `/health/ready`；只有 SQLite 可讀且 schema version 正確才會回 200。
-所有 HTTP response 也會附上 `X-Request-ID`，server log 只記錄 method、path、status、耗時與
-request ID，不會記錄 Authorization、request body 或使用者資料。
-
-部署架構：
-
-```
-git push main ──→ GitHub Actions：測試 → 資料庫快照 → flyctl deploy
-                                                    │
-                                              Fly.io Builder
-                                                    │
-                                              Dockerfile 建置
-                                                    │
-                                         ┌──────────┴──────────┐
-                                         │                     │
-                         requirements.txt（鎖版+雜湊）     COPY backend/
-                         pip --require-hashes             COPY frontend/
-                                         │                     │
-                                         └──────────┬──────────┘
-                                                    │
-                                            Python 3.13 容器
-                                            uvicorn 啟動
-                                                    │
-                                        ┌───────────┴───────────┐
-                                        │                       │
-                              HTTP 請求 (port 8000)      SQLite 持久卷
-                              HTTPS (自動)               /data/shoes.db
-                                        │                       │
-                                        └───────────┬───────────┘
-                                                    │
-                                              使用者瀏覽器
-                                         https://你的app.fly.dev
-```
-
-### 資料庫備份、驗證與還原
-
-本機或已下載的 SQLite 都使用同一個工具；它透過 SQLite backup API 取得交易一致快照、
-建立 SHA-256 checksum、執行 `PRAGMA quick_check`，並確認必要資料表存在：
-
-```bash
-# 建立備份並只保留最近 14 份 managed snapshots
-venv/bin/python scripts/database_backup.py create \
-  --source shoes.db --output-dir backups --keep 14
-
-# 下載或移動後再次驗證 checksum 與 SQLite integrity
-venv/bin/python scripts/database_backup.py verify \
-  --backup backups/shoes-YYYYMMDDTHHMMSSffffffZ.db
-```
-
-還原會覆蓋目標資料庫，因此必須先停止所有連線到該資料庫的 server／worker。工具要求明確輸入
-`RESTORE`，取得 SQLite 獨占鎖，而且在覆蓋前會自動建立 `pre-restore` 安全快照；目標忙碌時會拒絕還原。
-還原透過 SQLite backup API 處理，不直接替換主檔或手動刪除 WAL／SHM，避免殘留 WAL 蓋回舊資料；完成後再驗證目標：
-
-```bash
-venv/bin/python scripts/database_backup.py restore \
-  --backup backups/shoes-YYYYMMDDTHHMMSSffffffZ.db \
-  --destination shoes.db --confirm RESTORE
-```
-
-Fly volume 裡的 `/data/backups` 仍和正式資料位於同一個基礎設施，不能當成唯一備份；重要版本
-應使用 `fly ssh sftp get` 下載到另一個裝置或受控儲存空間，下載後再執行 `verify`。未經停寫與
-還原演練，不要直接替換運行中的 `/data/shoes.db`。
-
-### Fly 外部備份與隔離還原演練
-
-已有 Fly CLI 登入且 Machine 啟動時，可用同一支跨平台 Python 工具建立一致快照、下載 DB／checksum、
-驗證並執行隔離還原演練；不覆蓋本機開發 DB，也不會對正式站進行還原：
-
-```bash
-python3 scripts/offsite_backup.py --app running-shoes \
-  --output-dir ~/.local/share/running-shoes/backups
-
-# 對既有快照重新演練，目的地只能是工具建立的 OS 暫存目錄
-python3 scripts/database_backup.py drill --backup /absolute/path/to/snapshot.db
-```
-
-Windows 使用 `py -3` 與自己的專用儲存路徑即可。多台 Fly Machine 時可加 `--machine <id>`；
-Machine 若已停止，先用 `fly machine start <id> -a running-shoes` 啟動。工具只使用既有的 Fly CLI
-認證，不要求把 token 加入命令、程式或備份 manifest。
-
-完成的備份目錄包含 `.db`、`.db.sha256` 與 `manifest.json`。只有 checksum、完整 SQLite integrity、
-資料表筆數／內容摘要、schema（含 index/view/trigger）與 schema version 都通過隔離還原比較，才發布完成目錄；
-下載或演練失敗只清理本次 private staging，既有本地備份不刪除。遠端 `/data/backups/offsite` 保留最近 14 份 managed snapshots。
-
-完整 SQLite **包含所有帳號與密碼 hash**，不同於帳號匯出 JSON。不得提交 Git，也不得以明文上傳 artifacts（每日備份只上傳加密檔）；
-工具拒絕 Git 目錄，備份目錄 0700、檔案 0600，Windows 另需管理 ACL。建議啟用磁碟加密。
-本機副本可應付 Fly Volume 故障，但不能同時抵抗本機遺失。
-
-### 每日加密異地備份（SPEC-078）
-
-`.github/workflows/offsite-backup.yml` 排定每天 03:30（台北時間）自動執行，也可以在 Actions 頁手動觸發。GitHub 的排程不保證準時，實際開始時間常晚好幾個小時：
-
-1. 用 `offsite_backup.py` 從 Fly 下載一致快照到 GitHub runner 的暫存目錄，驗證 checksum、完整性並做隔離還原演練。每次 Fly CLI 呼叫最多試 3 次（間隔 10、30 秒），剛喚醒的機器偶爾 SSH 失敗也接得上；下載中途斷線時，重試前先刪掉留下的半個檔案。
-2. 把 `.db`、`.sha256`、`manifest.json` 打包並確認三個檔案都在，再用 [age](https://age-encryption.org) 以公鑰 `BACKUP_AGE_RECIPIENT` 加密；明文不論成功或失敗都會刪除，輸出不是 age 格式就不上傳（SPEC-148）。
-3. 只上傳 `.tar.gz.age` 為 artifact，保留 30 天。
-
-repo 是公開的，任何登入 GitHub 的人都看得到 artifact 和 log，所以只上傳加密檔，log 只印檔名與大小。CI 只有公鑰，整個 workflow 沒有能解密備份的東西：就算 CI 的 secret 外洩，備份也解不開。私鑰只在你手上。公開前已刪除 2026-11-29 以前以通行碼加密的舊 artifact，現存的備份都是 age 公鑰加密。
-
-設定（只需一次）：
-
-1. 安裝 age（Windows：`winget install FiloSottile.age`；macOS：`brew install age`；Debian／Ubuntu：`sudo apt install age`），產生金鑰：
-
-   ```bash
-   age-keygen -o running-shoes-backup.key
-   ```
-
-   畫面印出的 `Public key: age1…` 是公鑰。`running-shoes-backup.key` 是私鑰：把整個檔案內容存進密碼管理器並另留一份離線副本，然後刪除這個檔案；不要放進 Git、GitHub 或 Fly。**私鑰遺失就無法解密任何備份。**
-2. 把公鑰設成 repository variable（不是 secret，公鑰可以公開）：**Settings → Secrets and variables → Actions → Variables → New repository variable**，名稱 `BACKUP_AGE_RECIPIENT`；或 `gh variable set BACKUP_AGE_RECIPIENT --body "age1…"`。
-3. 沒有這個 variable 或格式不對時，workflow 會在第一步失敗，不會產生任何備份。下載快照用的 `FLY_API_TOKEN` 與部署共用。
-
-換金鑰：產生新的一組、更新 `BACKUP_AGE_RECIPIENT`；舊私鑰保留到用它加密的最後一份 artifact 到期（30 天）為止。
-
-排程續命（SPEC-116）：公開 repo 連續 60 天沒有 commit 時，GitHub 會悄悄停用所有排程 workflow。同一個 workflow 的 `keep-schedules-enabled` job 每天以 `GITHUB_TOKEN` 重新啟用 `offsite-backup.yml`（唯一有排程的 workflow），不產生 commit；只有這個 job 有 `actions: write`，失敗只發警告，不影響備份。repo 私人時 SPEC-158 移除過它，2026-12-09 repo 重新公開時加回。GitHub 沒有文件保證這會重設 60 天計時；若仍收到排程停用的通知信，執行 `gh workflow enable offsite-backup.yml`。
-
-還原：從 Actions 執行頁下載 artifact（zip 解開後是 `.tar.gz.age`），把私鑰從密碼管理器暫存到 Git 以外的私人位置，然後：
-
-```bash
-age --decrypt --identity /path/to/private/running-shoes-backup.key \
-  running-shoes-<時間>.tar.gz.age | tar -xzf - -C /path/to/private/restore
-python3 scripts/database_backup.py drill --backup /path/to/private/restore/shoes-<時間>.db
-```
-
-用完刪除暫存的私鑰。
-
-### PWA 升級與離線邊界
-
-App 開著時會在回到前景、取得焦點、網路恢復與每 30 分鐘檢查一次新部署（SPEC-049）。新 shell 完整安裝並啟用後（SPEC-059）：
-
-- App 在背景、回到前景後還沒有任何點擊或按鍵，或已閒置 5 分鐘時，自動重新載入成新版。
-- AI 正在回答、月報產生中、有彈窗或行內編輯開著、有請求還沒完成、AI 輸入框或登入表單還有文字時先等待，每分鐘再檢查一次。
-- 使用中的畫面顯示「有新版本」提示，可按「立即更新」馬上換。表單草稿本來就會保留；完成的 AI 對話存在這個分頁的 sessionStorage，重新載入後還在，關閉分頁、登出或換帳號就清除。
-- 自動重新載入後若仍不是新版，同一個分頁不再自動重試，只保留提示，避免反覆重整。
-- 第一次升到 v4.14.0 時，各裝置跑的仍是舊版程式，需要再手動更新最後一次。
-
-每次發布須一併更新 HTML 的 `app-asset-version`、資產 query revision 與 SW cache 名稱。
-安裝先檢查所有資源及 HTML revision，成功後才啟用；導覽不將新 HTML 塞入舊 cache。
-新版資產下載失敗時保留完整舊 shell，恢復網路後重新更新；清理只限本 app 的 cache，不快取 API。
-首次安裝必須連網；完成安裝且此帳號已載入鞋款後，可離線查看最近快照、恢復草稿與新增跑步至本機佇列；伺服器統計須連線同步。首次從舊 worker 遷移時亦應保持連線，
-讓新 worker 完整安裝後再重新開啟。`frontend-pwa` 使用本機 fixture、不連正式站，也不等同 iPhone 實機驗證。
-
-### 同步雲端資料到本地
-
-雲端是 source of truth。本地開發想用最新資料時：
-
-```bash
-# 1. 停掉本地 server（避免 SQLite 檔案被鎖）
-#    Ctrl+C 結束 venv/bin/python -m backend.run
-
-# 2. 查看 Fly Machine ID 與狀態
-fly status -a running-shoes
-
-# 3. 把下方換成上一步顯示的 Machine ID；若 STATE 是 stopped，再啟動它
-FLY_MACHINE_ID=<你的 Machine ID>
-fly machine start "$FLY_MACHINE_ID" -a running-shoes
-
-# 4. 在雲端用 database_backup.py 建立非 WAL、交易一致的暫存快照
-fly ssh console --machine "$FLY_MACHINE_ID" -a running-shoes -C \
-  "python scripts/database_backup.py create --source /data/shoes.db --output-dir /data/tmp-sync"
-
-# 5. 下載快照到暫存路徑（fly ssh sftp get 不會直接覆蓋既有的 ./shoes.db）
-rm -f ./shoes.snapshot.db
-REMOTE_SNAPSHOT=$(fly ssh console --machine "$FLY_MACHINE_ID" -a running-shoes -C \
-  "python -c 'from pathlib import Path; print(max(Path(\"/data/tmp-sync\").glob(\"*.db\"), key=lambda p: p.stat().st_mtime))'" \
-  | tr -d '\r\n')
-fly ssh sftp get "$REMOTE_SNAPSHOT" ./shoes.snapshot.db \
-  --machine "$FLY_MACHINE_ID" \
-  -a running-shoes
-
-# 6. 用 database_backup.py 安全還原到本機（自動備份既有檔並清理 -wal/-shm）
-venv/bin/python scripts/database_backup.py restore --backup ./shoes.snapshot.db --destination ./shoes.db --confirm RESTORE
-rm -f ./shoes.snapshot.db
-
-# 7. 刪除雲端暫存快照（不會刪到正式的 /data/shoes.db）
-fly ssh console --machine "$FLY_MACHINE_ID" -a running-shoes -C \
-  "rm -rf /data/tmp-sync"
-
-# 8. 重新啟動本地 server
-venv/bin/python -m backend.run
-```
-
-**注意**：
-- 本地 server 必須先停，否則 SQLite 鎖住會抓不下來
-- 雲端是 source of truth — 本地被覆蓋後，本地的未同步更動會被洗掉
-- `FLY_MACHINE_ID` 要換成當次 `fly status` 顯示的 ID；重新部署後 Machine ID 可能改變
-- 專案設定了 `auto_stop_machines = "suspend"`（SPEC-099），閒置後自動暫停是正常行為；`fly machine start` 也能喚醒暫停中的機器；若 SFTP 顯示 `no started VMs`，重新執行步驟 3～5 即可
-- 新版 Fly CLI 的啟動指令是 `fly machine start`，不是 `fly start` 或 `flyctl start`
-- 不要在服務運行時直接複製 `/data/shoes.db`；先用 SQLite backup API 建立快照，才能避免下載途中遇到寫入交易而取得不一致的檔案
-
-反向同步（local → 雲端）目前沒有自動化流程，直接對雲端 UI 操作即可。
+合併進 `main` 就會自動測試、快照、部署、檢查並發版。自己架設（Docker 或 Fly.io）、第一次建立管理員帳號、發版流程、`production` environment 與 token、資料庫備份與還原、每日加密異地備份、PWA 升級，以及把雲端資料同步到本機，都在 **[`docs/operations.md`](docs/operations.md)**。
 
 ## 多使用者
 

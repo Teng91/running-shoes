@@ -182,3 +182,24 @@ def test_password_notice_shows_the_change_on_the_account_clock(db):
                                         send=lambda *message: sent.append(message),
                                         when=datetime(2026, 1, 31, 16, 30, tzinfo=UTC))
     assert "2026-02-01 01:30（Asia/Tokyo，UTC+09:00）" in sent[0][2]
+
+
+def test_a_run_keeps_its_date_when_the_account_moves_west(client, db, freeze):
+    """SPEC-184 AC-2: only a changed date is held to the account's today."""
+    _, headers = _account(db, "zone-moves-west")
+    shoe_id = _shoe(client, headers)
+    run = _run(client, headers, shoe_id, "2026-02-01").json()
+    assert client.put("/api/auth/timezone", headers=headers, json={"timezone": "Pacific/Honolulu"}).status_code == 200
+
+    # Today is 31 January in Honolulu; the form sends every field, the unchanged date included.
+    form = {"date": "2026-02-01", "km": 8, "shoe_id": shoe_id, "expected_version": run["version"]}
+    edited = client.put(f"/api/runs/{run['id']}", headers=headers, json=form)
+    assert edited.status_code == 200, edited.text
+    assert (edited.json()["date"], edited.json()["km"]) == ("2026-02-01", 8)
+
+    form["expected_version"] = edited.json()["version"]
+    assert client.put(f"/api/runs/{run['id']}", headers=headers, json={**form, "date": "2026-02-02"}).status_code == 422
+    moved = client.put(f"/api/runs/{run['id']}", headers=headers, json={**form, "date": "2026-01-31"})
+    assert moved.status_code == 200, moved.text
+    back = {**form, "expected_version": moved.json()["version"]}
+    assert client.put(f"/api/runs/{run['id']}", headers=headers, json=back).status_code == 422, "a new future date is refused"

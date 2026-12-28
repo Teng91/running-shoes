@@ -1,6 +1,7 @@
 """Monotonic identifiers: a deleted ID is never handed out again.
 
-A stale form cannot edit another run or finished race, and a request that outlives its account
+A stale form cannot edit another run or finished race, a stale admin page cannot revoke or delete
+a newer invite (SPEC-184), and a request that outlives its account
 (an AI answer streams for minutes) can never read or write the account registered after it.
 A target race has no ID in the API, so its version plays that part (`first_race_goal_version`).
 """
@@ -16,7 +17,7 @@ from backend import audit_schema, models
 
 def allocate_id(db: Session, entity: str) -> int:
     model: Any = {"users": models.User, "runs": models.Run, "monthly_mileages": models.MonthlyMileage,
-                  "race_results": models.RaceResult}[entity]
+                  "race_results": models.RaceResult, "invites": models.Invite}[entity]
     # Only PK allocator metadata is global: no user record values are read or exposed.
     floor = select(func.coalesce(func.max(model.id), 0) + 1).scalar_subquery()
     statement = sqlite_insert(models.EntitySequence).values(name=entity, next_id=floor + 1)

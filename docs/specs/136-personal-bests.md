@@ -26,7 +26,7 @@
 
 - 新的 `backend/read_models/personal_bests.py` 只讀有時間的路跑（`PACE_RUN`，SPEC-096），不含今天之後的紀錄。比 5K 短 1% 以上的跑步不會讀進來。
 - 一次跑步只要不短於該距離的 99%，就算該距離的候選。GPS 常把比賽量短一點，所以留 1% 的寬容。成績是 `duration_seconds × 距離 ÷ 跑步距離`，也就是以那次的平均配速跑完該距離。
-- 每個距離取最快 3 筆（`heapq.nsmallest`）。同秒數時，日期較早的排前面。每筆回傳名次、秒數、配速、日期、跑步距離、`from_longer_run`（跑步距離超過該距離 1%）和鞋款名稱（含暱稱）。
+- 每個距離取最快 3 筆（`heapq.nsmallest`）。同秒數時，日期較早的排前面。每筆回傳名次、秒數、配速、日期、跑步距離、`from_longer_run`（跑步距離超過該距離 1%）和鞋款名稱（暱稱已由 SPEC-183 移除）。
 - `GET /api/analytics/personal-bests`（`routers/analytics.py`）只轉交 read model。
 - 前端 `app-pace-charts.js` 的 `renderPersonalBests()` 在「訓練分析」分頁顯示時讀取並排版，不需要 Chart.js。每個距離一張卡：
   - 最佳時間、配速、日期與那次跑步的距離、鞋款。

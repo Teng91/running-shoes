@@ -15,9 +15,9 @@ from datetime import date
 from sqlalchemy.orm import Session
 
 from backend import models
-from backend.read_models.rounding import round_metric
 from backend.read_models.run_statistics import PACE_RUN
 from backend.read_models.shoe_matching import shoe_label
+from backend.rounding import round_metric
 from backend.run_metrics import pace_seconds_per_km
 
 # (key, label, km); the order the screen shows them in.
@@ -59,8 +59,7 @@ def _bests(runs: list[tuple], distance_km: float) -> list[dict]:
 def personal_bests(db: Session, user_id: int, as_of: date) -> dict:
     rows = (
         db.query(models.Run.date, models.Run.km, models.Run.duration_seconds,
-                 models.Shoe.brand, models.Shoe.model, models.Shoe.nickname,
-                 models.Shoe.is_deleted)
+                 models.Shoe.brand, models.Shoe.model, models.Shoe.is_deleted)
         .join(models.Shoe, (models.Shoe.id == models.Run.shoe_id) & (models.Shoe.user_id == user_id))
         # Road runs only: trail climbs and hikes would distort pace (SPEC-096).
         .filter(models.Run.user_id == user_id, PACE_RUN, models.Run.duration_seconds.is_not(None),
@@ -70,8 +69,8 @@ def personal_bests(db: Session, user_id: int, as_of: date) -> dict:
         .all()
     )
     # A deleted shoe's runs still count; only its name is masked.
-    runs = [(day, float(km), seconds, shoe_label(brand, model, deleted=deleted, nickname=nickname))
-            for day, km, seconds, brand, model, nickname, deleted in rows]
+    runs = [(day, float(km), seconds, shoe_label(brand, model, deleted=deleted))
+            for day, km, seconds, brand, model, deleted in rows]
     return {
         "as_of": as_of.isoformat(),
         "top_count": TOP_COUNT,

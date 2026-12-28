@@ -119,8 +119,7 @@ const DELETED_SHOE_NAME = '鞋款已刪除';
 
 function shoeName(shoeId) {
   const shoe = [...coreData.shoes, ...coreData.retiredShoes].find(item => item.id === shoeId);
-  if (!shoe) return DELETED_SHOE_NAME;
-  return `${shoe.brand} ${shoe.model}${shoe.nickname ? `（${shoe.nickname}）` : ''}`;
+  return shoe ? `${shoe.brand} ${shoe.model}` : DELETED_SHOE_NAME;
 }
 
 function shoeCategories(s) {
@@ -219,10 +218,10 @@ function dashboardGoalSummary(goal) {
   return parts.join(' · ');
 }
 
-// A shoe in a picker: nickname, brand and model, first-worn date, and whether it is retired.
+// A shoe in a picker: brand and model, purchase date (it tells two pairs of one model apart),
+// and whether it is retired.
 function shoeLabel(shoe) {
-  const name = [shoe.brand, shoe.model].join(' ');
-  return `${shoe.nickname ? shoe.nickname + ' · ' : ''}${name} · ${shoe.date}${shoe.is_retired ? ' · 已退役' : ''}`;
+  return `${shoe.brand} ${shoe.model} · ${shoe.date}${shoe.is_retired ? ' · 已退役' : ''}`;
 }
 
 // Lifespan alert policy, mirrored from backend/shoe_metrics.py (SPEC-055): watch from 80%,

@@ -12,6 +12,7 @@ from sqlalchemy.orm import Session
 
 from backend import models
 from backend.services.errors import Conflict, Invalid, NotFound
+from backend.services.identifiers import allocate_id
 from backend.services.transactions import write_transaction
 
 # No 0/O or 1/I/L: codes are read aloud and typed on phones.
@@ -97,8 +98,9 @@ def create_invite(db: Session, *, note: str, max_uses: int, days: int, code: str
         code = custom or _unused_generated_code(db)
         if db.query(models.Invite).filter(models.Invite.code_hash == code_hash(code)).first():
             raise Conflict(DUPLICATE_CODE)
-        invite = models.Invite(code_hash=code_hash(code), note=note.strip()[:60], max_uses=max_uses,
-                               used_count=0, expires_at=now + timedelta(days=days), revoked=False, created_at=now)
+        invite = models.Invite(id=allocate_id(db, "invites"), code_hash=code_hash(code),
+                               note=note.strip()[:60], max_uses=max_uses, used_count=0,
+                               expires_at=now + timedelta(days=days), revoked=False, created_at=now)
         db.add(invite)
         db.flush()
         result = _out(invite, now)

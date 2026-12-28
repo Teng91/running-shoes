@@ -21,6 +21,9 @@ MAIN_ROUTE_BUDGET = 0
 # caps from services.retention, so their check stops at their own imports.
 PURE_RULE_MODULES = ("backend/race_result_rules.py",)
 QUERY_FREE_MODULES = ("backend/race_result_rules.py", "backend/services/account_import_changes.py")
+# SPEC-184: the modules at the backend root are the rules read models build on, so they never read
+# through one. The report's model adapter sits above both.
+READ_MODEL_ADAPTERS = ("report_llm.py",)
 QUERY_LAYERS = ("backend.services", "sqlalchemy", "fastapi", "starlette")
 sys.path.insert(0, str(ROOT))
 
@@ -206,6 +209,17 @@ def tool_query_violations(tools: Path) -> list[str]:
         for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
             if isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute) and node.func.attr == "query":
                 offenders.append(f"{path.relative_to(ROOT).as_posix()}:{node.lineno}")
+    return offenders
+
+
+def root_read_model_imports(backend: Path) -> list[str]:
+    """Shared rules at the backend root that import a read model, which would point the layers back."""
+    offenders = []
+    for path in sorted(backend.glob("*.py")):
+        if path.name in READ_MODEL_ADAPTERS:
+            continue
+        offenders += [f"{path.relative_to(ROOT).as_posix()} imports {name}" for name in sorted(project_dependencies(path))
+                      if name == "backend.read_models" or name.startswith("backend.read_models.")]
     return offenders
 
 
@@ -577,8 +591,8 @@ def _check_router_mutations() -> None:
 
 
 def _check_domain_dependencies() -> None:
-    """Services and read models never reach HTTP or tool adapters; read models never reach services;
-    tools never build queries; routers never import each other."""
+    """Services and read models never reach HTTP or tool adapters, read models never reach services
+    and root rules never reach read models; tools build no queries; routers never import each other."""
     for directory in (SERVICES, ROOT / "backend" / "read_models"):
         for path in sorted(directory.glob("*.py")):
             chain = forbidden_dependency_chain(path, ("fastapi", "starlette", "backend.routers", "backend.main", "backend.tools"))
@@ -588,12 +602,16 @@ def _check_domain_dependencies() -> None:
         chain = forbidden_dependency_chain(path, ("backend.services",))
         if chain:
             fail("read models must not depend on application services: " + " -> ".join(chain))
-    for offender in private_import_violations(ROOT / "backend"):
-        fail(f"private helpers stay in their module (SPEC-140): {offender}")
-    for offender in tool_query_violations(ROOT / "backend" / "tools"):
-        fail(f"tool adapters read through read models and never build queries: {offender}")
-    for offender in router_cross_imports(ROUTERS):
-        fail(f"router modules must not import each other: {offender}")
+    for rule, offenders in (
+        ("shared rules at the backend root must not depend on read models (SPEC-184)",
+         root_read_model_imports(ROOT / "backend")),
+        ("private helpers stay in their module (SPEC-140)", private_import_violations(ROOT / "backend")),
+        ("tool adapters read through read models and never build queries",
+         tool_query_violations(ROOT / "backend" / "tools")),
+        ("router modules must not import each other", router_cross_imports(ROUTERS)),
+    ):
+        if offenders:
+            fail(f"{rule}: {offenders[0]}")
 
 
 def _check_frontend_ownership(frontend: Path, manifest: dict[str, Any]) -> None:

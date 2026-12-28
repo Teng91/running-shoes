@@ -48,7 +48,7 @@ flowchart LR
     Browser --> Evidence[Failure screenshot / trace outside Git]
 ```
 
-此 gate 不含部署權限；正式部署在檢查後依明確授權執行，部署後再次對正式 origin 執行。Rollback 的 schema marker 相容步驟見 README 與 SPEC-019，不能直接切回 schema 1 image。
+此 gate 不含部署權限；正式部署在檢查後依明確授權執行，部署後再次對正式 origin 執行。Rollback 的 schema marker 相容步驟見[維運手冊](operations.md)與 SPEC-019，不能直接切回 schema 1 image。
 
 ### SPEC-020：交易、配置與功能 state 的 owner
 
@@ -57,7 +57,7 @@ router 只處理輸入、認證與 domain error 的 HTTP mapping，不能 commit
 `services/transactions.py` 在任何業務讀取前，以 user-scoped no-op UPDATE 取得 SQLite writer reservation，
 清除可能已載入的 ORM 快照，再驗證 quota／version、寫入與 commit；失敗一律 rollback。
 這個 UPDATE 不改變 token_version，且適用不同 session／process，不依賴 process lock。
-Strava 匯入使用同一交易邊界；SPEC-020 當時無 schema migration，維持 schema 2。SPEC-023 新增 nickname 的 schema 3，詳見第 10 節。
+Strava 匯入使用同一交易邊界；SPEC-020 當時無 schema migration，維持 schema 2。SPEC-023 新增暱稱的 schema 3，詳見第 10 節（schema 17 移除，SPEC-183）。
 
 `dependencies.get_settings` 從 `app.state.settings` 提供 CRUD 與匯入配額；註冊容量與 middleware upload budget
 也由 app instance 決定。限流上限讀 app settings，LLM 設定由 `create_app` 注入 `LLMConfig`（SPEC-093）；只有今日免費模型清單的快取仍由整個程序共用（SPEC-053）。
@@ -76,7 +76,7 @@ flowchart LR
     Controller --> Dependencies[injected transport / session / key factory]
 ```
 
-`runtime/run-controller.mjs` 擁有日誌明細、summary、分頁、年度 cache、request identity、editor、retry key。
+`runtime/run-controller.mjs` 擁有日誌明細、summary、分頁、request identity、editor、retry key。
 `app-runs.js` 注入 JSON transport 與 auth session，負責表單／DOM；其他 script 不碰 run controller，
 跑步洞察與 Strava 只讀 `app-runs.js` 的凍結 `runLog`（SPEC-154）。Boot 等待 native modules 完成後才初始化登入。
 成功回應清理前比對原始表單值，保留等待期間的新草稿與查看月份；reset 作廢舊帳號操作。
@@ -188,7 +188,8 @@ flowchart TB
 
     Auth --> Models[models.py]
     Analytics --> Models
-    Shoes --> Forecast[forecasting.py<br/>shared retirement policy]
+    Shoes --> ShoeStats
+    ShoeStats --> Forecast[forecasting.py<br/>shared retirement policy]
     Analytics --> Forecast
     Analytics --> ShoeStats[read_models/shoe_statistics.py<br/>SQL aggregates / bounded recent]
     ShoeStats --> Models
@@ -353,7 +354,7 @@ HTTP 回應仍等到匯入完成，取消 HTTP 也不代表撤銷已提交的交
 Core 維護 panel revision／theme／date 呈現 key；`render()` 只使分頁失效並繪製 active feature，
 切換分頁時重用未變更的圖表；年度日誌只在 monthly 分頁按需讀取，完成後再次確認 active panel。
 
-退役預估由 `backend/forecasting.py` 提供單一規則，shoes router 使用 user-scoped grouped query
+退役預估由 `backend/forecasting.py` 提供單一規則（純計算），`read_models/shoe_statistics.forecasts_for_shoes()` 使用 user-scoped grouped query
 批次取得 90 天跑量，透過 ShoeOut 唯讀欄位 `forecast_retirement_date`、`forecast_source`、`forecast_monthly_km`
 與 `actual_monthly_km_90_days`（`forecasting.shoe_response_fields()` 統一清單與 operation 回應）
 提供清單、時間軸與近 90 天月均里程佔比（SPEC-050）；單鞋分析使用相同 helper。API path、輸入格式及資料庫 schema 不變。
@@ -408,14 +409,16 @@ ARIA 與 `agent-mode` 狀態，不以 inline style 決定 shell 幾何，因此�
 | `backend/seeding.py` | 可選 seed | settings、models | `backend.main` |
 | `backend/middleware.py`、`observability.py` | 純 ASGI transport guard：安全標頭（SPEC-054）、未處理例外的中性 JSON 500（在安全標頭與 request ID 內層攔截，兩者都會帶上）、記憶體內每位址 API 請求上限（SPEC-073）、Strava／備份上傳各自的大小限制與其他 `/api/` 寫入的內容上限（`max_api_body_bytes`，SPEC-142）、上傳讀取前的 token 簽章檢查、同時名額與時限（SPEC-182）、request ID 與不含內容的結構化 log | ASGI、settings、credentials | routers、database、業務邏輯 |
 | `backend/rate_limits.py` | auth／AI／備份預覽／Strava 上傳的 SQLite 固定視窗限額，於 app engine 的獨立交易消耗；來源位址沿用 `middleware.client_address`（IPv6 取 `/64` 網段） | settings、SQLAlchemy engine、middleware | 請求 session、routers、`backend.main` |
-| `backend/routers/` | HTTP 參數、認證 dependency、response；`race_goal.py` 與 `race_results.py` 是目標賽事與比賽紀錄的 adapter；`workspace.py` 是回執、歷史與帳號還原的 adapter；`errors.py`、`password_notices.py` 是不定義 router 的共用 helper | auth、domain/service、read models、共用 helper | `backend.main`、資料庫 query、其他 route module |
+| `backend/routers/` | HTTP 參數、認證 dependency、response；`race_goal.py` 與 `race_results.py` 是目標賽事與比賽紀錄的 adapter；`workspace.py` 是回執、歷史與帳號還原的 adapter；`errors.py`、`password_notices.py`、`slots.py`（一次處理一份上傳，SPEC-184）是不定義 router 的共用 helper | auth、domain/service、read models、共用 helper | `backend.main`、資料庫 query、其他 route module |
 | `backend/services/` | 配額、版本、里程與 application transaction owner；`race_results.py` 記錄完賽時間並在目標換成別場或刪除時保留已結束的比賽（SPEC-155）；`accounts.py` 註冊／改密碼、`goals.py` 跑量目標、`errors.py` 不含 HTTP 的 domain error（由 `routers/errors.py` 轉成狀態碼）、`fingerprints.py` 回執與備份的 payload 指紋、`retention.py` 每帳號保留上限 | models、schemas、read models、persistence | FastAPI、routers、`backend.main` |
-| `backend/read_models/` | user-scoped native statistics：`account_clock.py`（帳號時區與「今天」，給只有 user id 的讀取模型、服務與 AI 工具）、`shoes.py`、`shoe_statistics.py`、`shoe_matching.py`（名稱消歧義）、`runs.py`、`run_statistics.py`、`mileage.py`、`spending.py`、`trends.py`、`pace.py`、`race_readiness.py`、`race_plan.py`（每週備賽課表）、`race_plan_runs.py`（把一週拆成每次跑步，SPEC-154）、`race_results.py`（比賽紀錄的差距與重算的課表，SPEC-155）、`personal_bests.py`（個人最佳）、`highlights.py`、`saved_reports.py`、`strava_preview.py`、`insights.py`（首頁洞察與單鞋分析）、`goal_progress.py`（目標進度）、`report_snapshot.py`（月報統計快照與提示詞），共用 `rounding.py` | models、純 domain、SQLAlchemy | HTTP frameworks、routers、tools |
-| `backend/shoe_metrics.py` | 折數、成本、壽命共同算術 | models | HTTP、AI、UI |
+| `backend/read_models/` | user-scoped native statistics：`account_clock.py`（帳號時區與「今天」，給只有 user id 的讀取模型、服務與 AI 工具）、`shoes.py`、`shoe_statistics.py`、`shoe_matching.py`（名稱消歧義）、`runs.py`、`run_statistics.py`、`mileage.py`、`spending.py`、`trends.py`、`pace.py`、`race_readiness.py`、`race_plan.py`（每週備賽課表）、`race_plan_runs.py`（把一週拆成每次跑步，SPEC-154）、`race_results.py`（比賽紀錄的差距與重算的課表，SPEC-155）、`personal_bests.py`（個人最佳）、`highlights.py`、`saved_reports.py`、`strava_preview.py`、`insights.py`（首頁洞察與單鞋分析）、`goal_progress.py`（目標進度）、`report_snapshot.py`（月報統計快照與提示詞） | models、純 domain（`rounding.py`、`forecasting.py`、`shoe_metrics.py`…）、SQLAlchemy | HTTP frameworks、routers、tools、services |
+| `backend/rounding.py` | 共用彙總四捨五入 `round_metric` | Python stdlib | 其他 backend 模組 |
+| `backend/forecasting.py` | 一雙鞋的退役預估規則，不查資料庫 | models | read models、database session、HTTP |
+| `backend/shoe_metrics.py` | 折數、成本、壽命共同算術 | models、rounding | read models、HTTP、AI、UI |
 | `backend/run_metrics.py` | 跑步時間合理範圍與配速推導（時間加權平均） | Python stdlib | HTTP、AI、UI、database |
 | `backend/race_result_rules.py` | 比賽紀錄的純規則：同一天修改目標時寫進那天比賽的欄位（`goal_edit_patch`，SPEC-157、SPEC-162），儲存目標與更新模式還原共用（SPEC-163） | models、run_metrics | database session、services、HTTP |
 | `backend/migrations.py` | ordered/idempotent schema upgrade 與版本 | models、database | routers、frontend |
-| `backend/exporting.py`、`strava_import.py` | 輸入／輸出轉換 | models 或純資料 | FastAPI／HTTP exception |
+| `backend/exporting.py`、`strava_import.py` | 輸入／輸出轉換 | models、schemas、`clock`、`run_metrics`、`shoe_metrics`、`rounding` | read models、FastAPI／HTTP exception |
 | `backend/tools/` | `db_tools.py` Agent JSON adapter 與 registry、`tool_definitions.py` schema、`legacy_calls.py` 舊模型文字 tool call parser、`search_tool.py` 不可信網路搜尋 | read models、受信任 adapter | route 與 UI state |
 | `backend/llm.py` | OpenRouter adapter 與今日免費模型快取；只回傳 `user_facing_error()` 文字 | OpenAI SDK、`create_app` 注入的 `LLMConfig` | database、routers |
 | `backend/agent.py` | LLM／tool loop runner | planner、tools、protocol、LLM adapter | HTTP response、frontend state |
@@ -560,8 +563,8 @@ SPEC-164 起它也檢查純模組：`race_result_rules.py` 連間接依賴都不
 
 Form operations 的 session／epoch／identity 與 snapshot 不依賴 DOM；classic bridge 管理輸入值，run controller 管理 run state。
 Native transitive imports 帶相同 revision，以符合 worker 精確 URL cache。每個資料來源的 ticket 只取消該來源的舊結果；
-部分刷新不會丟棄完整讀取中仍有效的其他來源。Mutation policy 與快取範圍詳見 SPEC-023／README。
-Schema 3 只新增 nickname；品牌／型號統計分組和里程計算仍由原有 backend 模組擁有。
+部分刷新不會丟棄完整讀取中仍有效的其他來源。Mutation policy 與快取範圍詳見 SPEC-023。
+Schema 3 只新增暱稱欄位（schema 17 移除，SPEC-183）；品牌／型號統計分組和里程計算仍由原有 backend 模組擁有。
 
 ## 11. SPEC-024：草稿基準與資源所有權
 
@@ -581,8 +584,8 @@ flowchart LR
 
 鞋款成功回應更新 snapshot、mode、UI 與 form baseline，再還原操作期間的新修改；後續只提交 dirty fields。
 Goal 以 baseline 比較 draft，reconcile 處理背景重繪，acknowledge 處理儲存回應，session reset 清理狀態。
-`resource-store.mjs` 管理 resource/key、session/epoch、pending read 合併、成功值與獨立錯誤；失效後拒絕舊回應，接受結果只消費一次。
-`app-resources.js` 注入 session 並註冊快取 hooks，core 保留 readers 與 render；不同來源成功／失敗各自處理。
+`resource-store.mjs` 管理 resource/key、session/epoch、pending read 合併、成功值與獨立錯誤；失效後拒絕舊回應，接受結果只消費一次。每次讀取結束、失效或重設後以 `onErrors(failed)` 回報是否還有讀取失敗；自己顯示錯誤文字的讀取帶 `ownMessage`，不計入（SPEC-184）。
+`app-resources.js` 注入 session、註冊快取 hooks，並獨自依 `onErrors` 顯示或隱藏載入失敗提示，core 保留 readers 與 render；不同來源成功／失敗各自處理。
 核心資料（鞋款、退役鞋、月跑量、目標、Strava 匯入紀錄、支出）存在 `runtime/core-data.mjs` 的 `createCoreDataStore()`：
 `coreDataPatch()` 決定每種資源寫入哪些欄位，script 透過唯讀、陣列凍結的 view `coreData` 讀取（`coreData.shoes`）。
 `app-resources.js` 是唯一建立與更新 store 的地方（`useCoreDataStore()`、`applyCoreResource()`、登出重設），
@@ -590,7 +593,7 @@ Goal 以 baseline 比較 draft，reconcile 處理背景重繪，acknowledge 處�
 Native module 不讀 DOM、認證 storage 或 HTTP，architecture-check 同樣限制新 module。
 
 Browser capture 的錯誤文字先保存，截圖／trace 及 teardown 分別限時。Python watchdog 處理 IPC 完全卡住的程序樹；SPEC-024 原以三個獨立 CI jobs 搭配 composite setup 執行並由 PWA job 帶動 diagnostics roundtrip，SPEC-159 起合併為單一 `frontend-browser` job（`needs: verify`），共用容器與鎖定依賴並依變更範圍執行版面、CRUD E2E、PWA 套件與 diagnostics roundtrip。
-細部期限與可保留產物的限制見 README 及測試策略；驗證一律使用暫存 DB／合成 context。
+細部期限與可保留產物的限制見測試策略；驗證一律使用暫存 DB／合成 context。
 
 ## 12. SPEC-025：匯入生命週期與有界分析
 
@@ -617,7 +620,7 @@ Goal form 初始化（v3.7.2）：switchTab 在 monthly panel 變成 active 前�
 `services/reports.py` 注入統計 builder 及 text stream，產生 token/error/done domain events；`report_llm.py` 僅轉接 prompt／provider error，`report_protocol.py` 序列化 SSE／UTC timestamp。
 `services/report_storage.py` 在短 writer reservation 交易中 upsert schema 4 的 `report_generations`。完成時以同一 user/year/month/token 驗證及 upsert，保護整份內容與 stats；DB receipt 適用多連線與多 process。
 統計完成後 rollback 讀取交易，LLM 不持有任何 transaction。新請求失敗／取消仍使舊生成過期，之前成功報告保持可讀；reservation 不進歷史 API。
-升級只新增表；備份、禁止混跑與 schema marker 回滾程序見 README／SPEC-026。Asset 3.8.0、shell v33。
+升級只新增表；備份、禁止混跑與 schema marker 回滾程序見[維運手冊](operations.md)／SPEC-026。Asset 3.8.0、shell v33。
 
 ## 14. SPEC-027：可恢復帳號工作區
 
@@ -641,7 +644,7 @@ flowchart LR
 
 `backup_contract.py` 驗證有界 v1/v2 graph；`services/account_restore.py` 擁有本人預覽、hash/revision、來源 mapping、完整交易與保留現有內容策略；router 不接管 commit。`services/history.py` 擁有可復原事件判斷、原鞋款／版本／配額檢查及里程重算，匯入事件只讀。
 
-resource store 現在直接擁有年度／目標／洞察結果，已移除原本診斷鏡像 Map。Service worker 只快取公開 shell，帳號資源快照由 IDB adapter 管理；新鮮網路結果及已修改欄位不被晚到本機快照覆蓋。v3.9.0 使用 asset 3.9.0、shell v34、schema 5；正式備份／rollback 見 README 與 SPEC-027。
+resource store 現在直接擁有年度／目標／洞察結果，已移除原本診斷鏡像 Map。Service worker 只快取公開 shell，帳號資源快照由 IDB adapter 管理；新鮮網路結果及已修改欄位不被晚到本機快照覆蓋。v3.9.0 使用 asset 3.9.0、shell v34、schema 5；正式備份／rollback 見[維運手冊](operations.md)與 SPEC-027。
 
 ### SPEC-029：帳號資料搬移與顯式更新
 
@@ -703,6 +706,10 @@ flowchart LR
 - **限流**：`rate_limits.consume()` 把同一請求的所有視窗放在一個交易，滿了就整筆回滾；限額來自 `app.state.settings`，不再保留記憶體桶。SPEC-071 再加上 AI 的每帳號與全站 24 小時視窗，限流桶保留 24 小時。
 - **稽核 trigger**：每次啟動依目前欄位重建，避免舊欄位清單使快照不完整或使寫入失敗。
 - **Strava**：`strava_import.parse_activity_dates()` 把 UTC 時間戳轉為帳號時區的日期（SPEC-147，路由以 `clock.zone_for(current_user)` 傳入）。`date_corrections()` 只修正仍停在舊 UTC 日期的既有活動（只對 `Asia/Taipei` 帳號），`services/strava_imports.py` 在匯入交易中移動日期與月跑量。
+- **v5.8.0**：移除鞋款暱稱（SPEC-183）與總檢查修正（SPEC-184）。
+  - Schema 17 移除 `shoes.nickname`，回滾腳本 `scripts/rollback_schema_seventeen.sql`。備份仍是 v7：`backup_contract.BackupShoe` 接受舊檔的 `nickname`，匯入時忽略，新檔不再輸出。
+  - `rounding.py` 由 `read_models/` 移到 `backend/` 根目錄，`forecasting.py` 只留純規則，批次查詢移到 `read_models/shoe_statistics.py`。依賴方向固定為 services／read models → 根目錄規則，`architecture-check` 的 `root_read_model_imports()` 擋住反向 import（只有 `report_llm.py` 這個 adapter 例外）。
+  - `routers/slots.py` 的 `exclusive_slot()` 取代 Strava 與還原各自的「一次一份」鎖；`resource-store.mjs` 以 `onErrors` 回報讀取失敗，`app-resources.js` 是唯一控制提示列的地方。
 - **v5.7.24**：綁定 email 的格式檢查（TENG-84、#291）。`services/email_codes.normalize_email()` 只用於新的綁定：拒絕信件標頭的特殊字元與控制字元，並以標準函式庫解析 `To` 標頭，確認唯一的收件人就是輸入值。以 email 找帳號（`_account()`）改為直接比對小寫字串，先前綁定的地址仍然找得到。模組邊界與依賴方向不變。
 - **v5.7.23**：重複程式碼各留一份（SPEC-181）。`app-core.js` 的 `appShell.loadPanelData()` 是面板讀取分析資料的唯一方式：以 `resourceStore` 快取、檢查格式、丟掉過期或別的帳號的回應，失敗時記錄並標記分頁重畫；功能只保留請求編號與繪製。防連點一律用 `appForms.getFormOperations()`（新增 `busy(key)`），登出時由它登記的 reset 清除。`app-auth.js` 的登入與註冊共用 `authPost()`、`refusedAuthText()`、`openSignedInApp()`。`read_models/shoe_statistics.py` 擁有 `shoes_by_status()` 與 `usage_by_shoe()`，因此新增對 `shoe_matching.py` 的依賴；`shoes.py`、`highlights.py`、`report_snapshot.py` 與鞋款 router 改為依賴它。
 - **v5.7.22**：極端日期、進位與欄位錯誤說明（SPEC-180）。`strava_import._activity_row()` 先檢查距離上下限再以 `round_metric()` 換算，並把超出曆法範圍的日期當成無效列；`shoe_metrics.py` 全部改用 `round_metric()`；`app-api.js` 的 `refusedFieldsText()` 是 422 欄位清單唯一的中文說明，`app-streams.js` 與 `app-auth.js` 經 `appApi` 使用它；`app-format.js` 以小寫品牌取色。模組邊界不變，`strava_import.py` 新增對 `read_models/rounding.py` 的依賴（和 `shoe_metrics.py`、`backup_contract.py` 相同）。

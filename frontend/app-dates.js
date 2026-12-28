@@ -24,7 +24,10 @@ function refreshDateLimits() {
   const today = appCalendar.localDateISO();
   ['run-date', 'edit-run-date', 'strava-start-date', 'strava-end-date'].forEach(id => {
     const input = document.getElementById(id);
-    if (input) input.max = today;
+    if (!input) return;
+    // SPEC-184: an edited run may keep the date it has, also after the account moved to an earlier zone.
+    const saved = input.dataset?.savedDate || '';
+    input.max = saved > today ? saved : today;
   });
   const changed = lastCalendarDay !== null && lastCalendarDay !== today;
   lastCalendarDay = today;

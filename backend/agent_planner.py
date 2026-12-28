@@ -11,7 +11,7 @@ _TOOL_INTENT_TERMS = (
     "資料", "數字", "結果", "重新查", "不對", "錯了", "類別", "缺什麼", "搜尋",
     "查詢", "幫我查", "上網", "search", "new balance", "nb", "rebel",
     "目標", "達標", "達成", "趨勢", "暴增", "連續", "每週", "週跑量", "星期", "最長",
-    "回顧", "今年", "去年", "花費", "支出", "花了", "預算",
+    "回顧", "今年", "去年", "這一年", "整年", "花費", "支出", "花了", "預算",
 )
 AFFIRMATIVE_REPLIES = (
     "對", "對的", "好", "好的", "是", "是的", "沒錯", "可以", "查吧", "幫我查",
@@ -41,6 +41,9 @@ _REVIEW_TERMS = ("回顧", "今年跑", "去年", "這一年", "整年")
 _RACE_TERMS = ("比賽", "課表", "半馬", "全馬", "馬拉松", "備賽", "賽前", "減量")
 _SPENDING_TERMS = ("花費", "支出", "花了", "花多少", "預算")
 _PERSONAL_MARKERS = ("我", "我的", "目前", "最近", "今年", "本週", "這週")
+# SPEC-184: a past or whole year on its own asks about the runner's log ("去年跑了多少"), unless the
+# question researches a product ("去年上市的鞋評價").
+_YEAR_MARKERS = ("去年", "這一年", "整年")
 _USAGE_ANALYTICS_TERMS = (
     "穿幾次", "穿著次數", "使用次數", "輪替", "平均距離", "最後穿", "最近里程", "實際月跑量",
 )
@@ -146,7 +149,8 @@ def build_query_plan(user_message: str, history: list[dict] | None = None) -> Qu
     if requires_web_search(effective_message):
         subject = search_subject(effective_message)
         web_queries = (f"{subject} 官方 規格", f"{subject} 評價 價格 台灣")
-    database_tool_list = _personal_tools(lowered) if _mentions(lowered, _PERSONAL_MARKERS) else []
+    personal = _mentions(lowered, _PERSONAL_MARKERS) or (not web_queries and _mentions(lowered, _YEAR_MARKERS))
+    database_tool_list = _personal_tools(lowered) if personal else []
     if _mentions(lowered, _PERSONAL_FIT_TERMS):
         database_tool_list.extend(("list_my_shoes", "monthly_mileage_stats"))
     return QueryPlan(

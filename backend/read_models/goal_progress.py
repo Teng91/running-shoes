@@ -7,12 +7,12 @@ from sqlalchemy.orm import Session
 
 from backend import models
 from backend.read_models.account_clock import account_today
-from backend.read_models.rounding import round_metric
 from backend.read_models.run_statistics import (
     monthly_run_distances,
     period_distances,
     run_period,
 )
+from backend.rounding import round_metric
 
 DEFAULT_GOAL_START_YEAR = 2026
 DEFAULT_MONTHLY_GOAL_KM = 125.0

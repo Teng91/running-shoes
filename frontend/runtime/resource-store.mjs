@@ -7,15 +7,34 @@ function dataRefreshPolicy(mutation) {
     history: !mutation || mutation === 'strava' };
 }
 
-export function createResourceStore({ session }) {
+// The derived caches that newly accepted core data makes out of date.
+function staleCaches(accepted, mutation) {
+  const names = new Set();
+  for (const { status, resource } of accepted) {
+    if (status !== 'fulfilled') continue;
+    if (resource === 'shoes') {
+      names.add('dashboard');
+      if (!mutation || mutation === 'shoe') names.add('spending');
+    }
+    if (resource === 'runs' || resource === 'goal') { names.add('goal'); names.add('dashboard'); }
+    if (resource === 'runs') names.add('annual');
+  }
+  return names;
+}
+
+// onErrors(failed) hears whether any read is still failed each time that can have changed. A reader
+// that shows its own message passes ownMessage, and its failure is only in getError() (SPEC-184).
+export function createResourceStore({ session, onErrors = () => {} }) {
   const records = new Map(), errors = new Map(), cacheHooks = new Map();
   let epoch = 0;
   const current = result => result && result.ticket.epoch === epoch
     && records.get(result.resource) === result.ticket && session.current(result.ticket.session);
   function invalidate(resources) {
     for (const resource of resources) { records.delete(resource); errors.delete(resource); }
+    onErrors(hasErrors());
   }
-  function read(resource, { key = '', loader, refresh = true }) {
+  const hasErrors = () => [...errors.values()].some(entry => !entry.ownMessage && session.current(entry.session));
+  function read(resource, { key = '', loader, refresh = true, ownMessage = false }) {
     const previous = records.get(resource);
     if (previous?.key === key && session.current(previous.session)) {
       if (previous.pending) return previous.pending;
@@ -38,8 +57,9 @@ export function createResourceStore({ session }) {
       ticket.pending = null;
       ticket.result = result;
       if (current(result)) {
-        if (result.status === 'rejected') errors.set(resource, { session: ticket.session, error: result.error });
+        if (result.status === 'rejected') errors.set(resource, { session: ticket.session, error: result.error, ownMessage });
         else errors.delete(resource);
+        onErrors(hasErrors());
       }
       return result;
     });
@@ -61,28 +81,16 @@ export function createResourceStore({ session }) {
     },
     accept(results, mutation = null) {
       const accepted = results.filter(result => current(result) && !result.ticket.consumed);
-      const invalidations = new Set();
-      for (const result of accepted) {
-        result.ticket.consumed = true;
-        if (result.status !== 'fulfilled') continue;
-        if (result.resource === 'shoes') {
-          invalidations.add('dashboard');
-          if (!mutation || mutation === 'shoe') invalidations.add('spending');
-        }
-        if (result.resource === 'runs' || result.resource === 'goal') {
-          invalidations.add('goal'); invalidations.add('dashboard');
-        }
-        if (result.resource === 'runs') invalidations.add('annual');
-      }
-      for (const name of invalidations) cacheHooks.get(name)?.();
+      for (const result of accepted) result.ticket.consumed = true;
+      for (const name of staleCaches(accepted, mutation)) cacheHooks.get(name)?.();
       return accepted;
     },
-    hasErrors: () => [...errors.values()].some(entry => session.current(entry.session)),
+    hasErrors,
     getError(resource) {
       const entry = errors.get(resource);
       return entry && session.current(entry.session) ? entry.error : undefined;
     },
     registerCache(name, invalidateCache) { cacheHooks.set(name, invalidateCache); },
-    reset() { epoch++; records.clear(); errors.clear(); },
+    reset() { epoch++; records.clear(); errors.clear(); onErrors(false); },
   });
 }

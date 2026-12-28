@@ -43,17 +43,17 @@ test('SPEC-023 shoe save preserves an edited draft and rebases its optimistic ve
   assert.equal(modal.context.shoe.version, 4); assert.equal(button.disabled, false);
 });
 
-test('SPEC-023 shoe selectors distinguish duplicate models and escape nicknames', () => {
+test('SPEC-023 shoe selectors distinguish duplicate models and escape their names', () => {
   const elements = nodes();
   const context = vm.createContext({ document: { getElementById: id => elements[id] }, updateRunDateWarning() {},
-    allRunShoes: () => [{ id: 7, brand: 'Same', model: 'Model', date: '2026-01-01', nickname: '<new>' },
-      { id: 8, brand: 'Same', model: 'Model', date: '2026-02-01', nickname: '' },
-      { id: 9, brand: 'Same', model: 'Model', date: '2026-01-01', nickname: '' }],
+    allRunShoes: () => [{ id: 7, brand: 'Same', model: '<new>', date: '2026-01-01' },
+      { id: 8, brand: 'Same', model: 'Model', date: '2026-02-01' },
+      { id: 9, brand: 'Same', model: 'Model', date: '2026-01-01' }],
     esc: value => String(value).replaceAll('<', '&lt;').replaceAll('>', '&gt;'),
   });
   vm.runInContext(extract('populateRunShoeSelects'), context); context.populateRunShoeSelects();
   const options = elements['run-shoe'].innerHTML;
-  assert.match(options, /value="7">&lt;new&gt; · Same Model · 2026-01-01</);
+  assert.match(options, /value="7">Same &lt;new&gt; · 2026-01-01</);
   assert.match(options, /value="8">Same Model · 2026-02-01</);
   assert.match(options, /value="9">Same Model · 2026-01-01</);
   assert.doesNotMatch(options, /#(?:7|8|9)|<new>/);

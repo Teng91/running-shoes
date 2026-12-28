@@ -83,7 +83,7 @@ async function loadDashboardAnalytics(month) {
   target.innerHTML = '<div class="insight-card"><div class="insight-card-sub">分析載入中…</div></div>';
   try {
     const [year, monthNumber] = month.split('-').map(Number);
-    const result = await resourceStore.read('dashboard-analytics', { key: cacheKey, refresh: false,
+    const result = await resourceStore.read('dashboard-analytics', { key: cacheKey, refresh: false, ownMessage: true,
       loader: () => appApi.apiGet(`/analytics/dashboard?year=${year}&month=${monthNumber}`) });
     if (!resourceStore.current(result)) return;
     if (result.status === 'rejected') throw result.error;

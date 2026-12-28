@@ -74,7 +74,9 @@ def update_run(db: Session, user_id: int, run_id: int, payload: schemas.RunUpdat
         expected_version = update_data.pop("expected_version", getattr(run, "version", 0))
         if "shoe_id" in update_data and update_data["shoe_id"] != run.shoe_id:
             _user_shoe_or_404(db, user_id, update_data["shoe_id"])
-        if "date" in update_data:
+        # SPEC-184: like the shoe, an unchanged date is not checked again; after the account moves
+        # to an earlier time zone, today's run can be dated tomorrow there.
+        if "date" in update_data and update_data["date"] != run.date:
             reject_future_run_date(db, user_id, update_data["date"])
         # The schema checks a duration against a submitted distance; these cover the stored
         # side. SPEC-093: a distance edit must also keep a stored moving time plausible.

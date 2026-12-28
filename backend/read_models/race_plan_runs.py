@@ -17,7 +17,7 @@ It is pure arithmetic over one planned week: no queries, dates or user data.
 from __future__ import annotations
 
 from backend.read_models.race_readiness import ZONES
-from backend.read_models.rounding import round_metric
+from backend.rounding import round_metric
 
 # Weeks below this distance get a single quality run (SPEC-124).
 TWO_QUALITY_MIN_KM = 25

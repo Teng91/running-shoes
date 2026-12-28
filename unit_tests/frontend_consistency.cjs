@@ -25,11 +25,26 @@ module.exports = async function checkConsistency(browser, baseUrl) {
     required_weekly_km: 139.04, months_closed: 9, months_met: 0,
     months: Array.from({ length: 12 }, (_, index) => ({ month: index + 1, km: index === 7 ? 50 : 0,
       percent: index === 7 ? 40 : 0, state: index < 9 ? 'past' : index === 9 ? 'current' : 'future', met: false })) };
+  // SPEC-184: a chart answer in the wrong shape raises the load-error banner, so every chart gets the
+  // server's own answer for an account without runs.
+  const day = '2026-10-19', emptyCharts = {
+    '/api/analytics/home': { as_of: day, suggestion: [] },
+    '/api/analytics/trends': { year: 2026, end_date: day, thresholds: { spike_percent: 30, spike_min_base_km: 5 },
+      weekly_goal: { active: false, km: null }, daily: [], streaks: { longest_days: 0, longest_end: null, current_days: 0 },
+      weekly: [], weekdays: [], cumulative: { goal_active: false, actual_km: [], goal_km: [], ytd_km: 0 } },
+    '/api/analytics/year-review': { year: 2026, end_date: day, complete: false, has_runs: false },
+    '/api/analytics/personal-bests': { as_of: day, top_count: 3, distances: [] },
+    '/api/analytics/race': { as_of: day, goal: null, plan: null },
+    '/api/analytics/pace': { as_of: day, timed_run_count: 0, untimed_run_count: 0, goal_pace: null, zones: [], summary: null, runs: [], rolling: [] },
+    '/api/race-results': { current: null, races: [] },
+    '/api/analytics/shoe-timeline': { as_of: day, idle_days: 30, shoes: [] },
+    '/api/analytics/shoe-distance-mix': { buckets: ['<5'], shoes: [] },
+  };
   const errors = [], writes = []; let spendingCalls = 0;
   await context.route('**/api/**', route => {
     const request = route.request(), url = new URL(request.url()), name = url.pathname;
     if (request.method() !== 'GET') writes.push(name);
-    let body = [];
+    let body = emptyCharts[name] || [];
     if (name === '/api/auth/me') body = { username: 'consistency-user' };
     else if (name === '/api/shoes/active') body = [shoe];
     else if (name === '/api/monthly-mileage') body = [{ id: 1, year: 2026, month: 8, km: 150, adjustment_km: 100, version: 0 }];

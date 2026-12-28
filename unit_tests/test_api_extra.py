@@ -144,7 +144,7 @@ def test_exports_preserve_decimal_prices(client, db, user_with_token):
 def test_exports_drop_characters_a_spreadsheet_cannot_hold(client, db, user_with_token):
     """SPEC-172: a vertical tab pasted from Word used to fail the whole XLSX export with a 500."""
     user, token = user_with_token
-    db.add(Shoe(user_id=user.id, brand="No\x0bva", model="\x01=1+1", nickname="日常\uffff鞋", date="2026-02-03"))
+    db.add(Shoe(user_id=user.id, brand="No\x0bva", model="\x01=1+1", size="日常\uffff鞋", date="2026-02-03"))
     db.commit()
 
     xlsx_response = client.get("/api/export?format=xlsx", headers=_auth(token))
@@ -154,7 +154,7 @@ def test_exports_drop_characters_a_spreadsheet_cannot_hold(client, db, user_with
     csv_response = client.get("/api/export?format=csv", headers=_auth(token))
     csv_row = next(csv.DictReader(io.StringIO(csv_response.content.decode("utf-8-sig"))))
     for row in (xlsx_row, csv_row):
-        assert (row["品牌"], row["暱稱"]) == ("Nova", "日常鞋")
+        assert (row["品牌"], row["尺寸"]) == ("Nova", "日常鞋")
         assert row["鞋款"] == "'=1+1", "a hidden control character must not let a formula through"
 
 
@@ -864,7 +864,7 @@ def test_static_asset_and_non404_http_errors(client):
 
     service_worker = client.get("/service-worker.js")
     assert service_worker.status_code == 200
-    assert "running-shoes-shell-v189" in service_worker.text
+    assert "running-shoes-shell-v190" in service_worker.text
 
     agent_script = client.get("/app-agent.js")
     assert agent_script.status_code == 200
@@ -1049,7 +1049,7 @@ TOO_LARGE = 2**63
     ("DELETE", f"/api/runs/1?expected_version={TOO_LARGE}", None),
     ("GET", f"/api/runs?limit=5&offset={TOO_LARGE}", None),
     ("POST", "/api/runs", {"date": "2026-01-02", "km": 5, "shoe_id": TOO_LARGE}),
-    ("PUT", f"/api/shoes/{TOO_LARGE}", {"nickname": "x"}),
+    ("PUT", f"/api/shoes/{TOO_LARGE}", {"size": "x"}),
     ("DELETE", f"/api/shoes/{TOO_LARGE}", None),
     ("GET", f"/api/shoes/{TOO_LARGE}/analytics", None),
     ("DELETE", f"/api/monthly-mileage/{TOO_LARGE}", None),

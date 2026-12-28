@@ -67,8 +67,9 @@ test('SPEC-137 the shoe form saves with Enter and closes only through the regist
   assert.match(modal, /<button type="button" class="btn btn-delete" id="btn-delete" data-click="delete-shoe" hidden>/);
   assert.match(modal, /<button type="button" class="btn btn-edit" id="btn-move" data-click="move-shoe" hidden>/);
   assert.match(modal, /<button type="button" class="btn btn-cancel" data-click="close-shoe-modal">取消<\/button>\s*<button type="submit" class="btn btn-primary">儲存<\/button>/);
-  // The nickname has its own row; brand and model share the next one.
-  assert.match(modal, /<h2 id="modal-title">新增跑鞋<\/h2>\n {4}<div class="form-group"><label for="f-nickname">[^\n]*\n {4}<div class="form-row">\n[^\n]*f-brand[^\n]*\n[^\n]*f-model[^\n]*\n {4}<\/div>/);
+  // SPEC-183: no nickname field; brand and model share the first row.
+  assert.doesNotMatch(modal, /nickname|暱稱/);
+  assert.match(modal, /<h2 id="modal-title">新增跑鞋<\/h2>\n {4}<div class="form-row">\n[^\n]*f-brand[^\n]*\n[^\n]*f-model[^\n]*\n {4}<\/div>/);
   const shoes = readText('frontend/app-shoes.js');
   assert.doesNotMatch(shoes, /\.onclick|style\.display/);
   assert.match(shoes, /registerDialog\('modal', \{ close: closeModal, backdrop: true \}\)/);

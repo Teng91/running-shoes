@@ -1123,6 +1123,7 @@ test('SPEC-108 runs and sign-in hooks reach the workspace only through registrat
     runController: { editor: { id: 3, version: 2, date: '2026-11-01', km: 10, shoe_id: 7, duration_seconds: 3000, activity_type: 'trail', extra: 'x' },
       openEditor: base => calls.push(`open ${base.id}`), state: {} },
     selectedRunMonth: () => '2026-11', allRunShoes: () => [{ id: 7 }], formatRunDuration: seconds => `${seconds}s`,
+    showEditedRunDate: run => calls.push(`date ${run.date}`),
     populateRunShoeSelects: id => calls.push(`shoes ${id}`), updateRunFormHints: prefix => calls.push(`hints ${prefix}`),
     applyCoreResource() {}, inlineEditors: new Map(), activateLocalWorkspace: async () => calls.push('activate'),
     refreshAdminEntry: async () => calls.push('admin'), loadRegistrationMode: async () => calls.push('mode'),
@@ -1140,7 +1141,7 @@ test('SPEC-108 runs and sign-in hooks reach the workspace only through registrat
   vm.runInContext("localWorkspace.editors['run:3'] = draft;", Object.assign(context, { draft: { ...draft, values: { 'edit-run-km': '12' } } }));
   context.closeWorkspaceModal = () => {};
   context.resumeWorkspaceEditor('run:3');
-  assert.deepEqual(calls.splice(0), ['open 3', 'shoes 7', 'show run-modal', 'hints edit-run']);
+  assert.deepEqual(calls.splice(0), ['open 3', 'date 2026-11-01', 'shoes 7', 'show run-modal', 'hints edit-run']);
   assert.equal(elements['edit-run-duration'].value, '3000s'); assert.equal(elements['edit-run-km'].value, '12');
   assert.equal(context.applyLocalResource('runs', { month: '2026-11', rows: [1], summary: {}, hasMore: false }), true);
   assert.deepEqual(JSON.parse(JSON.stringify(context.runController.state)), { rows: [1], summary: {}, hasMore: false, offset: 0 });

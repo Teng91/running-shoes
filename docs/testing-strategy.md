@@ -148,7 +148,7 @@ Playwright 使用 `npm ci` 鎖版，CI browser job 使用相符的官方 noble c
 
 ## 7. SPEC-023 具名追蹤與診斷 roundtrip
 
-[規格及具名案例](specs/023-feature-operations-and-application-boundaries.md#test-traceability) 覆蓋月跑量新草稿、跨帳號 stale completion、鞋款編輯草稿與版本、nickname escaping／export／migration、服務隔離／rollback 及部分刷新交錯。
+[規格及具名案例](specs/023-feature-operations-and-application-boundaries.md#test-traceability) 覆蓋月跑量新草稿、跨帳號 stale completion、鞋款編輯草稿與版本、鞋款選單 escaping、服務隔離／rollback 及部分刷新交錯。
 新 spec 每個 AC 的 `file::test` 必須由 AST 或 Node literal title 找到；改名／刪除、只引用檔案或越界路徑都有負例，歷史 spec 仍可使用檔案路徑。
 
 `diagnostics-generate` 在不連伺服器的合成 Chromium context 產生刻意 assertion failure，使用與 browser gates 相同的 capture helper 保存 PNG／Playwright trace ZIP／錯誤文字及 SHA-256 manifest。
@@ -161,7 +161,7 @@ CI 的 `frontend-browser` job（SPEC-159）在長測試前上傳專用 artifact�
 
 | 風險 | 驗證 |
 | --- | --- |
-| 退役／現役後再次儲存保留草稿撤銷狀態 | Node 直接執行 ShoeModal，雙向狀態轉移、dirty fields／CAS；`frontend_drafts.cjs` Chromium／WebKit 真實 DOM 延遲退役後儲存暱稱 |
+| 退役／現役後再次儲存保留草稿撤銷狀態 | Node 直接執行 ShoeModal，雙向狀態轉移、dirty fields／CAS；`frontend_drafts.cjs` Chromium／WebKit 真實 DOM 延遲退役後儲存尺寸 |
 | 目標失焦重繪或晚到成功覆蓋草稿 | Node baseline／acknowledge／reset；雙引擎切主題、延遲儲存期間改值及第二次儲存版本 |
 | 同資源重複讀取、舊 session／月份回填 | Native resource store coalescing、mutation invalidation、key／session 失效、只接受一次及成功值快取 |
 | 某來源失敗阻擋其他資料或錯誤被隱藏 | Native 及 core adapter tests，獨立成功／錯誤與相關 cache hooks |
@@ -178,8 +178,8 @@ Trace 啟動 10 秒；失敗 capture 的 screenshot／trace 各 5 秒，context�
 
 ## 9. SPEC-025 匯入交錯、逐資源交付與 SQL 上界
 
-- Node `strava-resources.test.cjs` 鎖定刪鞋選單的空白 sentinel、Strava 視窗／revision／session、重複匯入、歷史失效與先完成來源的交付；鞋款移動前的暱稱／分類草稿在新版本上再次儲存。
-- `frontend_strava_ownership.cjs` 在 Chromium／WebKit 使用合成 API 與可控制的延遲：跨日編輯刪鞋日誌、退役前暱稱草稿、舊匯入成功／失敗遇到替換預覽、同視窗改檔避免重複提交、舊 GET 晚於新歷史，以及慢 goal 不遮住已完成 runs。既有 SPEC-024 等待期間草稿測試保留。
+- Node `strava-resources.test.cjs` 鎖定刪鞋選單的空白 sentinel、Strava 視窗／revision／session、重複匯入、歷史失效與先完成來源的交付；鞋款移動前的尺寸／分類草稿在新版本上再次儲存。
+- `frontend_strava_ownership.cjs` 在 Chromium／WebKit 使用合成 API 與可控制的延遲：跨日編輯刪鞋日誌、退役前尺寸草稿、舊匯入成功／失敗遇到替換預覽、同視窗改檔避免重複提交、舊 GET 晚於新歷史，以及慢 goal 不遮住已完成 runs。既有 SPEC-024 等待期間草稿測試保留。
 - `test_shoe_analytics_sql_is_bounded_and_user_scoped` 比對每鞋 403 筆合成歷史的完整 totals／distinct days／first-last／30-90 天／12 月／recent12 與單鞋／批次相容性。SQL 固定三次、禁止載入 Run entities；外帳號偽 legacy row、刪鞋及空資料隔離皆檢查。AI 摘要仍維持既有 constant query budget，省略不使用的 detail queries。
 - `worker_update.cjs` 用可控制的 EventTarget 測試已在 installing 的 candidate 與 update 卡住的診斷。真實 PWA gate 持有 candidate 資產、先啟動安裝再附加 observer，釋放後驗證啟用；HTTP／MIME／宣告長度截斷／版本不符皆必須拒絕候選安裝並保留舊離線 shell。
 - Worker installer Node 測試包含未壓縮截斷拒收、完整回應、無長度及壓縮回應，避免把 wire／decoded 長度混用。失敗 trace、截圖與文字仍先落檔並受限時收尾。
@@ -317,6 +317,14 @@ SPEC-032：合成資料驗證歷史筆數上限（v4.7.3 起 10,000／10,001）�
 ## SPEC-161 換帳號清空分析頁與帳號設定，跨午夜的點擊不吃掉重新整理
 
 [規格與具名案例](specs/161-frontend-state-resets.md) 以 `vm` 執行各功能實際的 `registerFeatureReset` 敘述：登出後個人最佳、比賽卡片、課表、熱力圖、年度回顧與各圖說明清空，進行中的載入作廢；帳號設定的 email、驗證碼與六個狀態文字清空，「移除 email」隱藏；匯出對話框關閉、錯誤清除。跨午夜後先點擊或打開表單，下一次 focus 仍作廢依今天計算的資源並重畫一次。
+
+## SPEC-184 總檢查修正：載入失敗提示、未改的跑步日期、邀請碼 ID 與年份問句
+
+[規格與具名案例](specs/184-review-fixes-and-operations-guide.md) 以真正的 `resource-store.mjs` 確認：圖表讀取失敗當下就回報、自己有錯誤文字的讀取不回報、不相關的儲存不改變結果、重新讀取成功與登出後清除；比賽與配速其中一邊失敗時另一邊照常畫出。跑步日期以 API（帳號改到檀香山）、`saveRun()` 與日期欄的 `max` 三層確認「沒改的日期不再檢查」。邀請碼以 HTTP 重現「另一個分頁的舊清單停用到新邀請碼」，並以重啟 migration 確認 ID 不重用。Agent eval 新增 4 個沒有「我」的年份問句與產品查詢。八個修正逐一還原後，對應的測試都會失敗。
+
+## SPEC-183 移除鞋款暱稱
+
+[規格與具名案例](specs/183-remove-shoe-nickname.md) 在暫存 SQLite 回滾到 schema 16、填入暱稱並讓 trigger 引用它，再升級兩次：只少一個欄位，其他欄位與版本不變，重建的 trigger 仍記錄異動。含暱稱的舊備份能新增、重複匯入與更新，不留下暱稱也不增加版本；新備份不含這個欄位。
 
 ## SPEC-182 上傳內容先確認登入與名額才讀取
 

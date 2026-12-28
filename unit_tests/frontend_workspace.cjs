@@ -76,9 +76,9 @@ module.exports = async function checkWorkspace(browser, baseUrl) {
     await page.locator('#run-shoe').selectOption(String(shoe.id));
     await page.locator('#run-km').fill('5');
     await page.evaluate(() => { shoeModal.openForEdit(coreData.shoes[0], false); });
-    await page.locator('#f-nickname').fill('Unfinished nickname');
+    await page.locator('#f-size').fill('Unfinished size');
     await page.evaluate(() => { shoeModal.close(); });
-    await waitForAsync(page, async () => (await localWorkspace.controller.read('drafts'))[0]?.value.editors['shoe:' + coreData.shoes[0].id]?.values['f-nickname'] === 'Unfinished nickname');
+    await waitForAsync(page, async () => (await localWorkspace.controller.read('drafts'))[0]?.value.editors['shoe:' + coreData.shoes[0].id]?.values['f-size'] === 'Unfinished size');
     await page.reload({ waitUntil: 'networkidle' });
     await page.waitForFunction(() => document.getElementById('run-km').value === '5');
     await page.getByRole('button', { name: '資料與同步', exact: true }).click();
@@ -86,7 +86,7 @@ module.exports = async function checkWorkspace(browser, baseUrl) {
     await page.waitForFunction(() => document.getElementById('workspace-sync-status').textContent.includes('沒有待送跑步'));
     await openWorkspaceSection('drafts-title');
     await page.locator('#workspace-drafts').getByRole('button', { name: /繼續編輯 鞋款/ }).click();
-    assert.equal(await page.locator('#f-nickname').inputValue(), 'Unfinished nickname');
+    assert.equal(await page.locator('#f-size').inputValue(), 'Unfinished size');
     await page.evaluate(() => shoeModal.close());
     async function login(user) {
       await page.getByRole('button', { name: '登出', exact: true }).click();
@@ -187,7 +187,7 @@ module.exports = async function checkWorkspace(browser, baseUrl) {
     await page.locator('#restore-apply').click(); await page.getByText('合併還原完成，現有內容已保留。', { exact: true }).waitFor();
     assert.equal((await api(b.token, '/runs')).length, 1);
     const sourceShoe = (await api(a.token, '/shoes/active'))[0];
-    await api(a.token, `/shoes/${sourceShoe.id}`, { nickname: 'Updated cloud nickname', expected_version: sourceShoe.version }, 'PUT');
+    await api(a.token, `/shoes/${sourceShoe.id}`, { size: 'Updated cloud size', expected_version: sourceShoe.version }, 'PUT');
     const sourceRun = (await api(a.token, '/runs'))[0];
     await api(a.token, `/runs/${sourceRun.id}`, { date: '2026-02-02', km: 8, shoe_id: sourceShoe.id, expected_version: sourceRun.version }, 'PUT');
     const newer = await api(a.token, '/export/account');
@@ -210,7 +210,7 @@ module.exports = async function checkWorkspace(browser, baseUrl) {
     const targetShoes = await api(b.token, '/shoes/active');
     assert.equal(targetShoes.length, 2);
     assert.equal(targetShoes.find(row => row.brand === 'Other').version, 0, 'unrelated shoe keeps its version');
-    assert.equal(targetShoes.find(row => row.nickname === 'Updated cloud nickname').mileage, 28);
+    assert.equal(targetShoes.find(row => row.size === 'Updated cloud size').mileage, 28);
     const targetRuns = await api(b.token, '/runs');
     assert.equal(targetRuns.length, 1); assert.equal(targetRuns[0].km, 8); assert.equal(targetRuns[0].date, '2026-02-02');
     let releaseOld, oldStarted;

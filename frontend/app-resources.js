@@ -11,7 +11,8 @@ async function initializeDataResources() {
     import('./runtime/core-data.mjs?v=' + encodeURIComponent(version)),
   ]);
   useCoreDataStore(createCoreDataStore());
-  resourceStore = createResourceStore({ session: { capture: captureAuthSession, current: isCurrentAuthSession } });
+  resourceStore = createResourceStore({ session: { capture: captureAuthSession, current: isCurrentAuthSession },
+    onErrors: showDataLoadErrors });
   registerResourceCaches();
 }
 
@@ -49,9 +50,13 @@ function registerResourceCaches() {
   });
 }
 
+// SPEC-184: the one banner for data that could not be read, whichever feature asked for it.
+function showDataLoadErrors(failed) {
+  document.getElementById('data-load-error').hidden = !failed;
+}
+
 function invalidateDataResources(resources) {
   resourceStore.invalidate(resources);
-  document.getElementById('data-load-error').hidden = !resourceStore.hasErrors();
 }
 registerFeatureReset('data-resources', () => resourceStore?.reset());
 

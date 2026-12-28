@@ -1,14 +1,13 @@
-"""One retirement forecast policy for shoe lists, charts, and analytics."""
+"""One retirement forecast policy for shoe lists, charts, and analytics.
 
-from collections.abc import Sequence
+Pure rules over one shoe and its recent mileage (SPEC-184); ``read_models/shoe_statistics.py``
+reads that mileage for a list of shoes.
+"""
+
 from datetime import date, timedelta
 from typing import Literal, TypedDict
 
-from sqlalchemy import case, func
-from sqlalchemy.orm import Session
-
 from backend import models
-from backend.read_models.account_clock import account_today
 
 
 class ShoeForecast(TypedDict):
@@ -110,29 +109,3 @@ SHOE_RESPONSE_FIELDS: tuple[ShoeResponseField, ...] = (
 def shoe_response_fields(forecast: ShoeForecast) -> dict[str, object]:
     """Forecast values copied onto shoe list and mutation responses."""
     return {key: forecast[key] for key in SHOE_RESPONSE_FIELDS}
-
-
-def forecasts_for_shoes(
-    db: Session, user_id: int, shoes: Sequence[models.Shoe], *, today: date | None = None
-) -> dict[int, ShoeForecast]:
-    """Batch recent mileage in one scoped query, never one query per shoe."""
-    rows = [shoe for shoe in shoes if shoe.user_id == user_id and not shoe.is_deleted]
-    if not rows:
-        return {}
-    as_of = today or account_today(db, user_id)
-    start = (as_of - timedelta(days=89)).isoformat()
-    recent = func.sum(case((models.Run.date >= start, models.Run.km), else_=0))
-    totals = {shoe_id: (km, count, first) for shoe_id, km, count, first in db.query(
-        models.Run.shoe_id, recent, func.count(models.Run.id), func.min(models.Run.date)
-    ).filter(
-        models.Run.user_id == user_id,
-        models.Run.shoe_id.in_([shoe.id for shoe in rows]),
-        models.Run.date <= as_of.isoformat(),
-    ).group_by(models.Run.shoe_id).all()}
-    forecasts = {}
-    for shoe in rows:
-        km_90, count, first = totals.get(shoe.id, (0, 0, None))
-        forecasts[shoe.id] = retirement_forecast(
-            shoe, round(float(km_90 or 0), 2), as_of, has_runs=bool(count), first_run=first
-        )
-    return forecasts

@@ -1,4 +1,4 @@
-const { test, assert, vm, extract, runContext } = require('./helpers.cjs');
+const { test, assert, vm, extract, runContext, editContext } = require('./helpers.cjs');
 
 function draftContext() {
   const nodes = {
@@ -113,4 +113,28 @@ test('run form defaults activity type from the selected shoe', async () => {
   await context.addRun();
   assert.equal(posts.length, 1);
   assert.equal(posts[0].activity_type, 'hike');
+});
+
+test('SPEC-184 an edited run keeps its date after the account moves west, but takes no other future date', async () => {
+  const { context, elements } = editContext(), puts = [];
+  // The run was entered on 20 October in Taipei; the account's today is now the 19th.
+  context.runController.state.rows = [{ id: 1, shoe_id: 3, km: 5, version: 6, date: '2026-10-20' },
+    { id: 2, shoe_id: 3, km: 5, version: 1, date: '2026-10-01' }];
+  vm.runInContext('let lastCalendarDay = null, lastResultsDay = null;\n' + extract('refreshDateLimits'), context);
+  context.apiPut = async (url, payload) => { puts.push(payload); return { ...payload, version: 7 }; };
+  context.openRunModal(1);
+  // The browser refuses a value above max before saveRun runs; every click sets the limits again.
+  assert.equal(elements['edit-run-date'].max, '2026-10-20');
+  context.refreshDateLimits();
+  assert.equal(elements['edit-run-date'].max, '2026-10-20');
+  assert.equal(elements['run-date'].max, '2026-10-19', 'a new run still ends today');
+  elements['edit-run-shoe'].value = '3'; elements['edit-run-km'].value = '8';
+  await context.saveRun();
+  assert.deepEqual(puts.map(row => [row.date, row.km]), [['2026-10-20', 8]]);
+
+  context.openRunModal(2);
+  assert.equal(elements['edit-run-date'].max, '2026-10-19', 'the next run does not inherit the limit');
+  elements['edit-run-shoe'].value = '3'; elements['edit-run-date'].value = '2026-10-20';
+  await context.saveRun();
+  assert.equal(puts.length, 1); assert.match(elements['edit-run-error'].textContent, /不可晚於今天/);
 });

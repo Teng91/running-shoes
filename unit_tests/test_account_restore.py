@@ -149,14 +149,14 @@ def test_restore_incremental_source_keeps_existing_edits_and_tombstones(workspac
             account_restore.apply_restore(db, 2, preview['token'], f'restore-operation-{number}', workspace.config)
         merge(original, 1)
         target = db.query(models.Shoe).filter_by(user_id=2).one()
-        shoes.update_shoe(db, 2, target.id, schemas.ShoeUpdate(nickname='My edit', expected_version=target.version))
+        shoes.update_shoe(db, 2, target.id, schemas.ShoeUpdate(size='My edit', expected_version=target.version))
         source = db.query(models.Shoe).filter_by(user_id=1).one()
         add_run(db, source.id, km=8)
         updated = exports.build_account_export(db, db.get(models.User, 1))[0]
         merge(updated, 2)
         db.expire_all()
         target = db.query(models.Shoe).filter_by(user_id=2).one()
-        assert target.nickname == 'My edit' and target.mileage == 33
+        assert target.size == 'My edit' and target.mileage == 33
         target_run = db.query(models.Run).filter_by(user_id=2).order_by(models.Run.id).first()
         runs.delete_run(db, 2, target_run.id, target_run.version)
         merge(updated, 3)
@@ -272,8 +272,8 @@ def test_update_import_refreshes_existing_data_and_recalculates_totals(workspace
         local_shoe = add_shoe(db, uid=2, mileage=7)
         local_shoe_id = local_shoe.id
         generation = report_storage.begin_generation(db, 2, 2026, 1)
-        payload['shoes'][0].update(nickname='Cloud updated', mileage=32, baseline_mileage=30)
-        payload['shoes'].append(dict(payload['shoes'][0], id=99, nickname='Second', mileage=48, baseline_mileage=40))
+        payload['shoes'][0].update(size='Cloud updated', mileage=32, baseline_mileage=30)
+        payload['shoes'].append(dict(payload['shoes'][0], id=99, size='Second', mileage=48, baseline_mileage=40))
         payload['runs'][0].update(date='2026-02-02', km=8, shoe_id=99)
         payload['runs'].append(dict(payload['runs'][0], id=99, shoe_id=payload['shoes'][0]['id'], km=2))
         payload['monthly_mileages'] = [{'year': 2026, 'month': 1, 'km': 12, 'adjustment_km': 12},
@@ -289,8 +289,8 @@ def test_update_import_refreshes_existing_data_and_recalculates_totals(workspace
         result = account_restore.apply_restore(db, 2, preview['token'], 'update-cloud-import', workspace.config)
         assert account_restore.apply_restore(db, 2, preview['token'], 'update-cloud-import', workspace.config) == result
         db.expire_all()
-        assert db.query(models.Shoe).filter_by(user_id=2, nickname='Cloud updated').one().mileage == 35
-        assert db.query(models.Shoe).filter_by(user_id=2, nickname='Second').one().mileage == 48
+        assert db.query(models.Shoe).filter_by(user_id=2, size='Cloud updated').one().mileage == 35
+        assert db.query(models.Shoe).filter_by(user_id=2, size='Second').one().mileage == 48
         assert db.get(models.Shoe, local_shoe_id).mileage == 7
         assert db.get(models.Run, imported_run_id).date == '2026-02-02'
         assert {row.month: row.km for row in db.query(models.MonthlyMileage).filter_by(user_id=2)} == {1: 15, 2: 12}
@@ -302,7 +302,7 @@ def test_update_import_refreshes_existing_data_and_recalculates_totals(workspace
         account_restore.apply_restore(db, 2, preview['token'], 'repeat-cloud-import', workspace.config)
         db.expire_all()
         assert db.query(models.Run).filter_by(user_id=2).count() == 3
-        assert db.query(models.Shoe).filter_by(user_id=2, nickname='Cloud updated').one().mileage == 35
+        assert db.query(models.Shoe).filter_by(user_id=2, size='Cloud updated').one().mileage == 35
         run = db.get(models.Run, imported_run_id)
         runs.delete_run(db, 2, run.id, run.version)
         preview = account_restore.preview_restore(db, 2, raw, workspace.config, 'update')
@@ -362,7 +362,7 @@ def test_update_checks_resulting_shoe_quota_and_strava_conflicts(workspace):
         assert db.query(models.Shoe).filter_by(user_id=2, is_deleted=True).count() == 1
 
 
-def test_update_http_mode_and_legacy_preview_compatibility(workspace):
+def test_update_mode_over_http_and_a_preview_saved_without_its_mode_is_refused(workspace):
     from fastapi.testclient import TestClient
 
     from backend.app_factory import create_app
@@ -375,7 +375,10 @@ def test_update_http_mode_and_legacy_preview_compatibility(workspace):
         stored.payload_json = stored.payload_json['backup']
         stored.payload_hash = payload_hash(stored.payload_json)
         db.commit()
-        account_restore.apply_restore(db, 2, preview['token'], 'legacy-preview-apply', workspace.config)
+        # SPEC-184: a preview lives 20 minutes, so the format from before SPEC-034 is no longer read.
+        with pytest.raises(Conflict, match='還原預覽內容已變更'):
+            account_restore.apply_restore(db, 2, preview['token'], 'legacy-preview-apply', workspace.config)
+        assert db.query(models.Shoe).filter_by(user_id=2).count() == 0
     app = create_app(workspace.config, db_engine=workspace.engine, session_factory=workspace.sessions)
     headers = {'Authorization': 'Bearer ' + token_for_name(workspace.sessions, 'two', secret_key=workspace.config.secret_key or None)}
     with TestClient(app) as client:
@@ -423,7 +426,7 @@ def test_identical_update_preserves_versions_history_and_unrelated_edits(workspa
         preview = account_restore.preview_restore(db, 2, raw, workspace.config, 'update')
         account_restore.apply_restore(db, 2, preview['token'], 'identical-import-noop', workspace.config)
         assert snapshot() == before
-        shoes.update_shoe(db, 2, extra_id, schemas.ShoeUpdate(nickname='Local edit succeeds', expected_version=extra_version))
+        shoes.update_shoe(db, 2, extra_id, schemas.ShoeUpdate(size='Local edit succeeds', expected_version=extra_version))
         unrelated = db.query(models.MonthlyMileage).filter_by(user_id=2, year=2025).one()
         old_month_version = unrelated.version
         payload['runs'][0]['km'] = 8
@@ -433,7 +436,7 @@ def test_identical_update_preserves_versions_history_and_unrelated_edits(workspa
         account_restore.apply_restore(db, 2, preview['token'], 'changed-import-mileage', workspace.config)
         db.expire_all()
         assert db.query(models.MonthlyMileage).filter_by(user_id=2, year=2025).one().version == old_month_version
-        assert db.query(models.Shoe).filter_by(user_id=2, nickname='').one().mileage == 28
+        assert db.query(models.Shoe).filter_by(user_id=2, size='').one().mileage == 28
         assert db.get(models.Shoe, extra_id).version == extra_version + 1
 
 
@@ -507,7 +510,7 @@ def test_schema_six_preserves_existing_preview_and_is_idempotent(workspace):
         connection.execute(text("UPDATE schema_metadata SET value='5' WHERE key='schema_version'"))
     run_startup_migrations(workspace.engine, workspace.sessions)
     run_startup_migrations(workspace.engine, workspace.sessions)
-    assert schema_version(workspace.engine) == 16
+    assert schema_version(workspace.engine) == 17
     assert inspect(workspace.engine).get_pk_constraint('restore_previews')['constrained_columns'] == ['user_id', 'token']
     with workspace.sessions() as db:
         after = exports.build_account_export(db, db.get(models.User, 1))[0]
@@ -550,6 +553,7 @@ def test_preview_schema_rollback_preserves_business_rows(workspace):
         before = db.query(models.AuditEvent).count()
     connection = workspace.engine.raw_connection()
     try:
+        connection.executescript(Path('scripts/rollback_schema_seventeen.sql').read_text(encoding="utf-8"))
         connection.executescript(Path('scripts/rollback_schema_sixteen.sql').read_text(encoding="utf-8"))
         connection.executescript(Path('scripts/rollback_schema_fifteen.sql').read_text(encoding="utf-8"))
         connection.executescript(Path('scripts/rollback_schema_fourteen.sql').read_text(encoding="utf-8"))
@@ -570,7 +574,7 @@ def test_preview_schema_rollback_preserves_business_rows(workspace):
         assert db.query(models.AuditEvent).count() == before
         assert db.query(models.RestorePreview).count() == 0
     run_startup_migrations(workspace.engine, workspace.sessions)
-    assert schema_version(workspace.engine) == 16
+    assert schema_version(workspace.engine) == 17
 
 
 def test_export_contract_limits_and_explicit_history_omission(workspace):
@@ -616,7 +620,7 @@ def test_export_uses_import_byte_budget_and_rejects_unsafe_content(workspace, mo
     from backend import backup_contract
     exported_at = datetime(2026, 10, 24, tzinfo=UTC)
     with workspace.sessions() as db:
-        add_shoe(db, nickname='中文鞋款')
+        add_shoe(db, size='中文尺寸')
         payload, _ = exports.build_account_export(db, db.get(models.User, 1), include_history=False, now=exported_at)
         size = len(json.dumps(payload, ensure_ascii=False, separators=(',', ':'), allow_nan=False).encode())
         monkeypatch.setattr(backup_contract, 'MAX_BACKUP_BYTES', size)
@@ -1035,7 +1039,7 @@ def test_archive_limits_follow_account_quotas_and_fit_a_full_real_account(worksp
     with pytest.raises(Invalid, match='10 MB'):
         parse_backup(b' ' * (MAX_BACKUP_BYTES + 1))
     with workspace.sessions() as db:
-        shoe = add_shoe(db, nickname='日常訓練鞋', size='US 9.5', price=3990, orig_price=4980,
+        shoe = add_shoe(db, size='US 9.5 日常訓練鞋', price=3990, orig_price=4980,
                         categories=['Daily', 'Tempo'])
         for _ in range(3):
             add_run(db, shoe.id, km=10.37)
@@ -1127,7 +1131,7 @@ def test_preview_stores_the_validated_archive_without_a_second_python_copy(works
     """v4.7.3: the stored payload is unchanged though models are serialized straight to JSON."""
     from backend.backup_contract import AccountBackup
     with workspace.sessions() as db:
-        add_shoe(db, nickname='中文鞋款', price=1234.5)
+        add_shoe(db, size='中文尺寸', price=1234.5)
         payload = archive(db)
         payload['monthly_reports'] = [{
             'year': 2026, 'month': 1, 'content_md': '月報 **重點**', 'model': 'mock',
@@ -1472,3 +1476,27 @@ def test_update_restore_error_mentions_v2_and_later(workspace):
             db, 2, json.dumps(v1_backup).encode(), workspace.config, "update"
         )
     assert "v2/v3" not in str(exc_info.value)
+
+
+def test_an_archive_from_before_schema_seventeen_restores_without_its_nicknames(workspace):
+    """SPEC-183 AC-4: v1-v7 archives that still name shoes import, repeat and update without the nickname."""
+    with workspace.sessions() as db:
+        payload = archive(db)
+        assert 'nickname' not in payload['shoes'][0], 'new archives leave it out'
+        payload['shoes'][0]['nickname'] = '晨跑小白'
+        raw = json.dumps(payload).encode()
+        preview = account_restore.preview_restore(db, 2, raw, workspace.config)
+        assert preview['summary']['new_shoes'] == 1
+        account_restore.apply_restore(db, 2, preview['token'], 'nickname-archive-merge', workspace.config)
+        restored = db.query(models.Shoe).filter_by(user_id=2).one()
+        assert (restored.brand, restored.model) == ('Test', 'Runner') and not hasattr(restored, 'nickname')
+        version = restored.version
+
+        # The name is no difference to update either.
+        preview = account_restore.preview_restore(db, 2, raw, workspace.config, 'update')
+        account_restore.apply_restore(db, 2, preview['token'], 'nickname-archive-update', workspace.config)
+        db.expire_all()
+        assert db.query(models.Shoe).filter_by(user_id=2).one().version == version
+        payload['shoes'][0]['nickname'] = 'x' * 81
+        with pytest.raises(Invalid):
+            parse_backup(json.dumps(payload).encode())

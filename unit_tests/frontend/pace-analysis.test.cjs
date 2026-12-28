@@ -551,3 +551,33 @@ test('SPEC-064 classic scripts never redeclare a top-level name from another scr
   }
   assert.deepEqual(duplicates, []);
 });
+
+test('SPEC-184 the race cards and plan are drawn without the pace trend, and the trend without them', async () => {
+  const failing = missing => {
+    const drawn = racePrepContext({ race, pace });
+    const read = drawn.context.apiGet;
+    drawn.context.apiGet = async path => { if (path === missing) throw Error('offline'); return read(path); };
+    return drawn;
+  };
+  const withoutPace = failing('/analytics/pace');
+  await withoutPace.context.renderPaceAnalysis();
+  assert.match(withoutPace.nodes['race-cards'].innerHTML, /19 天/);
+  assert.equal(withoutPace.nodes['race-goal-summary'].textContent, '示範半馬 · 12/13 半馬 目標 2:00:00');
+  assert.deepEqual(withoutPace.charts.map(chart => chart.canvas.id), ['chart-race-long', 'chart-race-intensity']);
+  assert.equal(withoutPace.nodes['pace-trend-note'].textContent, '', 'a failed read is not "no timed runs"');
+
+  const withoutRace = failing('/analytics/race');
+  await withoutRace.context.renderPaceAnalysis();
+  assert.deepEqual(withoutRace.charts.map(chart => chart.canvas.id), ['chart-pace-trend']);
+  assert.equal(withoutRace.nodes['race-cards'].innerHTML, '');
+
+  // A half that fails later keeps what it showed before.
+  const { context, charts, nodes } = racePrepContext({ race, pace });
+  await context.renderPaceAnalysis();
+  const read = context.apiGet;
+  context.apiGet = async path => { if (path === '/analytics/pace') throw Error('offline'); return read(path); };
+  context.resourceStore.invalidate(['pace-analysis', 'race-readiness']);
+  await context.renderPaceAnalysis();
+  assert.equal(charts.find(chart => chart.canvas.id === 'chart-pace-trend').destroyed, false);
+  assert.match(nodes['race-cards'].innerHTML, /19 天/);
+});

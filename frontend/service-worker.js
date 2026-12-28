@@ -1,6 +1,6 @@
 const CACHE_PREFIX = 'running-shoes-shell-';
-const CACHE_NAME = 'running-shoes-shell-v189';
-const APP_ASSET_VERSION = '5.7.24';
+const CACHE_NAME = 'running-shoes-shell-v190';
+const APP_ASSET_VERSION = '5.8.0';
 const versioned = path => `${path}?v=${APP_ASSET_VERSION}`;
 const APP_SHELL = [
   '/',

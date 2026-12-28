@@ -6,7 +6,7 @@ from sqlalchemy.orm import Session
 
 from backend import models
 from backend.read_models.account_clock import account_today
-from backend.read_models.rounding import round_metric
+from backend.rounding import round_metric
 
 
 def spending_summary(db: Session, user_id: int, *, today: date | None = None) -> dict:

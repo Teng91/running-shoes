@@ -45,7 +45,7 @@ function formatKmTotal(km) {
 let runTotalsRequestId = 0;
 async function renderRunTotalCard() {
   const requestId = ++runTotalsRequestId;
-  const result = await resourceStore.read('run-totals', { refresh: false, loader: () => appApi.apiGet('/runs/totals') });
+  const result = await resourceStore.read('run-totals', { refresh: false, ownMessage: true, loader: () => appApi.apiGet('/runs/totals') });
   if (!resourceStore.current(result) || requestId !== runTotalsRequestId) return;
   if (result.status === 'rejected') appShell.markPanelStale('shoes'); // read again the next time it is shown
   const card = document.getElementById('run-total');
@@ -121,7 +121,7 @@ function shoeTableRow(s, i, table) {
     : `<td title="${shoeFormat.forecastSourceText(s.forecast_source)}">${shoeFormat.fmtDate(c.retireDate)}</td>`;
   return `<tr>
       <td><span class="brand-dot" style="background:${bc}"></span><span class="brand">${esc(s.brand)}</span></td>
-      <td><span>${esc(s.model)}</span>${s.nickname ? `<br><small>${esc(s.nickname)}</small>` : ''}</td>
+      <td><span>${esc(s.model)}</span></td>
       <td>${esc(s.date.replace(/-/g,'/'))}</td>
       <td class="editable numeric" data-dblclick="inline-edit" data-table="${table}" data-index="${i}" data-field="mileage">${shoeFormat.formatShoeMileage(s.mileage)}</td>
       <td class="numeric">${fmtCostPerKm(c.costPerKm)}</td>

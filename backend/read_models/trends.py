@@ -9,8 +9,8 @@ from sqlalchemy.orm import Session
 
 from backend import models
 from backend.read_models import goal_progress
-from backend.read_models.rounding import round_metric
 from backend.read_models.run_statistics import PACE_RUN, TRAINING_RUN
+from backend.rounding import round_metric
 from backend.run_metrics import pace_seconds_per_km
 
 WEEKS = 16

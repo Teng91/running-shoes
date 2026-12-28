@@ -8,7 +8,8 @@ from pydantic import BaseModel, ValidationError
 from sqlalchemy.orm import Session
 
 from backend import models, schemas
-from backend.forecasting import forecasts_for_shoes, shoe_response_fields
+from backend.forecasting import shoe_response_fields
+from backend.read_models.shoe_statistics import forecasts_for_shoes
 from backend.services import goals, history, monthly, runs, shoes
 from backend.services.errors import Conflict, Invalid
 from backend.services.fingerprints import payload_hash

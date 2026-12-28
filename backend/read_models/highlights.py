@@ -9,10 +9,10 @@ from sqlalchemy.orm import Session
 
 from backend import models
 from backend.read_models import goal_progress
-from backend.read_models.rounding import round_metric
 from backend.read_models.run_statistics import TRAINING_RUN, sum_run_distance
 from backend.read_models.shoe_statistics import shoes_by_status
 from backend.read_models.trends import days_run_before, run_streaks, trends_end
+from backend.rounding import round_metric
 from backend.shoe_metrics import shoe_lifecycle, shoe_metrics
 
 # Distance buckets (km) in 5 km steps; 20 km and longer share the last bucket.

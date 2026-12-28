@@ -149,7 +149,7 @@ def test_schema_five_upgrade_preserves_existing_business_data(workspace):
         connection.execute(text("ALTER TABLE users DROP COLUMN data_revision"))
     for _ in range(2):
         run_startup_migrations(workspace.engine, workspace.sessions)
-    assert schema_version(workspace.engine) == 16
+    assert schema_version(workspace.engine) == 17
     assert "audit_events" in inspect(workspace.engine).get_table_names()
     with workspace.sessions() as db:
         assert db.get(models.Shoe, identifier).mileage == 123
@@ -195,7 +195,7 @@ def test_startup_rebuilds_stale_audit_triggers_from_current_columns(workspace):
     """SPEC-047: a trigger created for an older column list is replaced, not kept."""
     with workspace.engine.begin() as connection:
         connection.exec_driver_sql("DROP TRIGGER audit_shoes_update")
-        # Simulate a trigger from an older schema: its snapshot lacks `nickname`.
+        # Simulate a trigger from an older schema: its snapshot lacks `size`.
         connection.exec_driver_sql("""
             CREATE TRIGGER audit_shoes_update AFTER UPDATE ON shoes BEGIN
               INSERT INTO audit_events (user_id,operation_id,reason,entity,entity_id,action,
@@ -207,10 +207,10 @@ def test_startup_rebuilds_stale_audit_triggers_from_current_columns(workspace):
     run_startup_migrations(workspace.engine, workspace.sessions)
     with workspace.sessions() as db:
         shoe = add_shoe(db)
-        shoes.update_shoe(db, 1, shoe.id, schemas.ShoeUpdate(nickname="Daily"))
+        shoes.update_shoe(db, 1, shoe.id, schemas.ShoeUpdate(size="US 9"))
         event = db.query(models.AuditEvent).filter_by(entity="shoes", action="update").one()
         assert event.operation_id != "stale"
-        assert event.before_json["nickname"] == "" and event.after_json["nickname"] == "Daily"
+        assert event.before_json["size"] == "" and event.after_json["size"] == "US 9"
 
 
 def test_run_deletion_tombstones_survive_audit_retention(workspace):

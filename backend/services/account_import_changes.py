@@ -173,7 +173,7 @@ def _shoe_changes(plan: ImportTargets, backup: AccountBackup, by_shoe: dict[Shoe
         if target is None:
             changes.new_shoe_mileages[shoe_item.id] = round(float(shoe_item.baseline_mileage or 0) + by_shoe.get(('source', shoe_item.id), 0), 2)
         elif target in plan.shoes:
-            patch = changed_fields(plan.shoes[target], shoe_item.model_dump(exclude={'id', 'mileage'}))
+            patch = changed_fields(plan.shoes[target], shoe_item.model_dump(exclude={'id', 'mileage', 'nickname'}))
             if patch:
                 changes.shoes[target] = patch
             baselines[target] = float(shoe_item.baseline_mileage or 0)

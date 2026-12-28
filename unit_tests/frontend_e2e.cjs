@@ -127,7 +127,6 @@ async function run() {
 
       await page.locator('.tab[data-tab="shoes"]').click();
       await page.getByRole('button', { name: '+ 新增跑鞋' }).click();
-      await page.locator('#f-nickname').fill('Morning pair');
       await page.locator('#f-brand').fill('E2E Brand');
       await page.locator('#f-model').fill('Browser Runner');
       await page.locator('#f-date').fill(today);
@@ -159,8 +158,8 @@ async function run() {
       // SPEC-060: the moving time gives a live hint, then the saved row shows the backend pace.
       await page.locator('#run-duration').fill('27:30');
       assert.equal(await page.locator('#run-pace-preview').textContent(), '配速 5:00 /km');
-      const shoeOption = page.locator('#run-shoe option').filter({ hasText: 'Morning pair' });
-      assert.equal(await shoeOption.textContent(), `Morning pair · E2E Brand Browser Runner v2 · ${today}`);
+      const shoeOption = page.locator('#run-shoe option').filter({ hasText: 'Browser Runner v2' });
+      assert.equal(await shoeOption.textContent(), `E2E Brand Browser Runner v2 · ${today}`);
       await page.locator('#run-shoe').selectOption(await shoeOption.getAttribute('value'));
       await page.locator('#add-run-btn').click();
       await page.locator('#run-table').getByText('5.50 km', { exact: true }).waitFor();

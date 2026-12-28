@@ -112,7 +112,7 @@ test('SPEC-060 editing a run shows the stored time and an emptied field clears i
     apiPut: async (path, payload) => { puts.push(payload); return { version: 3 }; },
   });
   context.runController.state.rows = [run];
-  vm.runInContext(['openRunModal', 'saveRun'].map(extract).join('\n'), context);
+  vm.runInContext(['showEditedRunDate', 'openRunModal', 'saveRun'].map(extract).join('\n'), context);
   context.openRunModal(4);
   assert.equal(elements['edit-run-duration'].value, '55:30');
   assert.equal(elements['edit-run-pace-preview'].textContent, '配速 5:33 /km');

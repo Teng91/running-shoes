@@ -48,8 +48,8 @@ from backend.read_models.race_readiness import (
     race_readiness,
     zone_for,
 )
-from backend.read_models.rounding import round_metric
 from backend.read_models.run_statistics import TRAINING_RUN
+from backend.rounding import round_metric
 from backend.run_metrics import PACE_ACTIVITY_TYPES
 
 BASELINE_WEEKS = 4

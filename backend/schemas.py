@@ -292,7 +292,6 @@ ShoePurchaseDate = Annotated[str, AfterValidator(_validate_iso_date)]
 
 
 class ShoeBase(BaseModel):
-    nickname: str = Field(default="", max_length=80)
     brand: NonBlankShoeName
     model: NonBlankShoeName
     date: str
@@ -318,7 +317,6 @@ class ShoeCreate(ShoeBase):
 
 class ShoeUpdate(BaseModel):
     expected_version: SqliteInteger | None = Field(default=None, ge=0)
-    nickname: str | None = Field(default=None, max_length=80)
     brand: NonBlankShoeName | None = None
     model: NonBlankShoeName | None = None
     date: ShoePurchaseDate | None = None

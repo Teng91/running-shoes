@@ -11,7 +11,6 @@ from backend import models
 from backend.backup_contract import (
     MAX_BACKUP_BYTES,
     AccountBackup,
-    backup_fingerprint,
     parse_backup,
 )
 from backend.services.account_import import execute_import
@@ -70,11 +69,11 @@ def apply_restore(db: Session, user_id: int, token: str, operation_id: str, conf
         if preview.revision != revision:
             raise Conflict("資料已在預覽後變更，請重新預覽")
         payload = preview.payload_json
-        mode = payload.get("mode", "merge")
-        backup = AccountBackup.model_validate(payload.get("backup", payload))
-        fingerprint_matches = payload_hash(payload) == preview.payload_hash if "backup" in payload else backup_fingerprint(backup) == preview.payload_hash
-        if not fingerprint_matches or mode not in {"merge", "update"} or (mode == "update" and backup.version < 2):
+        if payload_hash(payload) != preview.payload_hash or not {"mode", "backup"} <= payload.keys():
             raise Conflict("還原預覽內容已變更")
+        # preview_restore() checked the mode against this archive's version; the hash covers both.
+        mode = payload["mode"]
+        backup = AccountBackup.model_validate(payload["backup"])
         plan = build_import_plan(db, user_id, backup, mode)
         summary = summarize_import(plan, backup, config, mode)
         execute_import(db, user_id, backup, config, plan, update_existing=mode == "update")

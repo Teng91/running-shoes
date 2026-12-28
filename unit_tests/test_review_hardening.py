@@ -15,7 +15,7 @@ from backend.clock import DEFAULT_TIMEZONE
 from backend.credentials import get_password_hash
 from backend.dependencies import get_db
 from backend.main import app
-from backend.read_models.rounding import round_metric
+from backend.rounding import round_metric
 from backend.services import accounts, email_codes, runs
 from backend.services.errors import Invalid
 
@@ -216,5 +216,4 @@ def test_aggregates_round_halves_up_like_entered_values():
     assert round_metric(None) == 0.0 and round_metric(12.3456, 1) == 12.3
     bare = re.compile(r"(?<![\w.])round\([^()]*(?:\([^()]*\)[^()]*)*,\s*\d+\s*\)")
     for path in (ROOT / "backend" / "read_models").glob("*.py"):
-        if path.name != "rounding.py":
-            assert not bare.search(path.read_text(encoding="utf-8")), path.name
+        assert not bare.search(path.read_text(encoding="utf-8")), path.name

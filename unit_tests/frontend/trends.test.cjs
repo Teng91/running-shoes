@@ -103,8 +103,8 @@ test('trends that arrive after leaving the analysis tab are drawn on return', as
 test('SPEC-038 rotation timeline names active shoes and calls out idle ones without retired pairs', async () => {
   const nodes = elements();
   const context = trendsContext(nodes, { panel: 'shoes',
-    shoes: [{ id: 2, brand: 'Mizuno', model: 'Rider', nickname: '日常' }, { id: 3, brand: 'PUMA', model: 'Nitro', nickname: '' }],
-    retiredShoes: [{ id: 1, brand: 'Mizuno', model: 'Sky', nickname: '' }],
+    shoes: [{ id: 2, brand: 'Mizuno', model: 'Rider' }, { id: 3, brand: 'PUMA', model: 'Nitro' }],
+    retiredShoes: [{ id: 1, brand: 'Mizuno', model: 'Sky' }],
     apiGet: async () => ({ as_of: '2026-05-01', idle_days: 30, shoes: [
       { shoe_id: 3, first_run_date: '2025-06-01', last_run_date: '2026-03-01', km: 16, run_count: 2, days_since_last_run: 61, idle: true },
       { shoe_id: 2, first_run_date: '2026-02-01', last_run_date: '2026-04-30', km: 30, run_count: 3, days_since_last_run: 1, idle: false },
@@ -112,7 +112,7 @@ test('SPEC-038 rotation timeline names active shoes and calls out idle ones with
   vm.runInContext(`const DAY_MS = 86400000; let shoeTimelineRequestId = 0;\n${TIMELINE_STEPS.map(extract).join('\n')}`, context);
   await context.renderShoeTimeline();
   const { config } = context.chartInstances.timeline;
-  assert.deepEqual(config.data.labels, ['PUMA Nitro', 'Mizuno Rider（日常）']);
+  assert.deepEqual(config.data.labels, ['PUMA Nitro', 'Mizuno Rider']);
   assert.deepEqual(config.data.datasets[0].backgroundColor, ['--chart-warn', '#123456']);
   const [start, end] = config.data.datasets[0].data[1];
   assert.equal(end - start, (88 + 1) * 86400000, 'bars include their last day');
@@ -155,7 +155,7 @@ function shoesPanelContext() {
   const noop = () => {};
   const context = trendsContext(nodes, {
     document: { getElementById: id => nodes[id], querySelector: () => ({ dataset: { panel: state.panel } }) },
-    shoes: [{ id: 2, brand: 'Mizuno', model: 'Rider', nickname: '' }], retiredShoes: [],
+    shoes: [{ id: 2, brand: 'Mizuno', model: 'Rider' }], retiredShoes: [],
     shoeName: () => 'Mizuno Rider', panelRevision: 0, currentTheme: 'light', localDateISO: () => '2026-05-01',
     renderCards: noop, renderAlerts: noop, renderCategorySummary: noop, renderTable: noop, renderRetiredTable: noop,
     renderSpendingCharts: noop, populateRunShoeSelects: noop, renderRunLog: noop, renderHomeSummary: noop,

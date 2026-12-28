@@ -59,7 +59,7 @@ test('SPEC-025 Strava history invalidation rejects older reads', async () => {
 test('SPEC-025 retirement preserves edits made before the command', async () => {
   const definition = source.slice(source.indexOf('class ShoeModal {'), source.indexOf('// 初始化一次'));
   const elements = nodes(), writes = [], categories = [{ value: 'Daily', checked: true }, { value: 'Race', checked: false }];
-  const original = { id: 7, version: 3, nickname: '', brand: 'Test', model: 'Runner', date: '2026-01-01',
+  const original = { id: 7, version: 3, brand: 'Test', model: 'Runner', date: '2026-01-01',
     size: '', price: 1000, orig_price: 2000, mileage: 50, expected_mileage: 800, monthly_km: 60,
     is_retired: false, categories: ['Daily'] };
   const context = vm.createContext({ document: { getElementById: id => elements[id], querySelectorAll: () => categories },
@@ -68,11 +68,11 @@ test('SPEC-025 retirement preserves edits made before the command', async () => 
     apiPut: async (_, payload) => { writes.push(payload); return { ...original, ...writes[0], ...payload, version: 3 + writes.length }; } });
   vm.runInContext(definition + '\nglobalThis.Modal = ShoeModal;', context);
   const modal = new context.Modal(); modal.openForEdit(original, false);
-  elements['f-nickname'].value = 'before move'; categories[1].checked = true;
+  elements['f-size'].value = 'before move'; categories[1].checked = true;
   await modal.move(); assert.ok(modal.context); assert.equal(modal.mode, 'editRetired');
-  assert.equal(elements['f-nickname'].value, 'before move'); assert.equal(categories[1].checked, true);
+  assert.equal(elements['f-size'].value, 'before move'); assert.equal(categories[1].checked, true);
   await modal.submit(); assert.deepEqual(JSON.parse(JSON.stringify(writes[1])), {
-    nickname: 'before move', categories: ['Daily', 'Race'], expected_version: 4 });
+    size: 'before move', categories: ['Daily', 'Race'], expected_version: 4 });
 });
 
 test('SPEC-025 resource completion is delivered before slow peers', async () => {

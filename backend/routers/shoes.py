@@ -8,8 +8,8 @@ from sqlalchemy.orm import Session
 from backend import models, schemas
 from backend.auth import get_current_user
 from backend.dependencies import OperationKey, get_db, get_settings
-from backend.forecasting import forecasts_for_shoes, shoe_response_fields
-from backend.read_models.shoe_statistics import shoes_by_status
+from backend.forecasting import shoe_response_fields
+from backend.read_models.shoe_statistics import forecasts_for_shoes, shoes_by_status
 from backend.routers.errors import service_errors
 from backend.services import shoes as shoes_service
 from backend.services.operations import legacy_operation
