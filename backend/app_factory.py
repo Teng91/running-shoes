@@ -19,7 +19,7 @@ from starlette.staticfiles import StaticFiles
 
 from backend import llm, migrations
 from backend.backup_contract import MAX_BACKUP_BYTES
-from backend.database import create_database_engine
+from backend.database import create_database_engine, create_rate_limit_engine
 from backend.mailer import smtp_mailer
 from backend.middleware import (
     ApiRateLimitMiddleware,
@@ -204,6 +204,8 @@ def create_app(
     )
     app.state.settings = selected_settings
     app.state.db_engine = db_engine
+    # TENG-87: throttling never takes a second connection from the pool request sessions use.
+    app.state.rate_limit_engine = create_rate_limit_engine(db_engine)
     app.state.session_factory = selected_session_factory
     app.state.frontend_dir = selected_frontend
     app.state.static_files = StaticFiles(directory=selected_frontend)

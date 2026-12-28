@@ -2,9 +2,11 @@
 
 Every limit is a fixed window stored in SQLite (``rate_limit_buckets``), so all
 workers share one budget. Limits come from the application's injected settings.
-Each check runs on its own short transaction from the application engine: the
-request's session is never committed as a side effect, and all windows touched by
-one request are consumed atomically. A rejected request records nothing, so a
+Each check runs on its own short transaction from ``app.state.rate_limit_engine``, a
+pool separate from the request sessions' (TENG-87): the request's session is never
+committed as a side effect, a request holding its session's connection never waits for
+a second one from the same pool, and all windows touched by one request are consumed
+atomically. A rejected request records nothing, so a
 client that is over its own limit never spends a shared (global) budget.
 """
 
@@ -62,7 +64,7 @@ class Window:
 
 def _runtime(request: Request) -> tuple[Settings, Engine]:
     state = request.app.state
-    return state.settings, state.db_engine
+    return state.settings, state.rate_limit_engine
 
 
 def client_key(request: Request, settings: Settings) -> str:
