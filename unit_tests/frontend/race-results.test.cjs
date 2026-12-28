@@ -103,6 +103,29 @@ test('SPEC-155 recording sends the goal version, a correction the race version, 
   assert.equal(calls.posts.length, 1);
 });
 
+test('SPEC-188 correcting a race again before the list is reloaded starts from what was saved', async () => {
+  const { context, nodes, calls } = resultsContext({ current, races: [kept, untimed] });
+  await context.renderRaceResults();
+  const versions = { 5: 2, 9: 1 };
+  context.apiPost = async () => ({ ...kept, id: 9, race_date: current.race_date, version: 1, finish_seconds: 7065 });
+  context.apiPut = async (path, payload) => {
+    const id = Number(path.split('/').pop());
+    calls.puts.push([id, payload.expected_version]);
+    return { ...kept, id, race_date: id === 9 ? current.race_date : kept.race_date, finish_seconds: payload.finish_seconds, version: ++versions[id] };
+  };
+  const save = async (raceId, shown, typed) => {
+    context.openRaceResultForm(button(raceId));
+    assert.equal(nodes['race-result-time'].value, shown);
+    nodes['race-result-time'].value = typed;
+    await context.saveRaceResult();
+  };
+  await save(5, '1:57:30', '1:56:40');
+  await save(5, '1:56:40', '1:56:30');
+  await save(null, '', '1:57:45');
+  await save(null, '1:57:45', '1:57:40');
+  assert.deepEqual(calls.puts, [[5, 2], [5, 3], [9, 1]]);
+});
+
 test('SPEC-155 a kept race shows its plan with the goal plan layout and can be deleted', async () => {
   const { context, nodes, calls } = resultsContext({ current: null, races: [kept] });
   const zones = [{ key: 'easy', label: '輕鬆', min_pace: 386, max_pace: null }, { key: 'steady', label: '穩定', min_pace: 356, max_pace: 386 },

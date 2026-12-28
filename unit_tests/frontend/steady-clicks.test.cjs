@@ -98,6 +98,23 @@ function scriptActions(file, elements, globals = {}) {
   return { context, actions, held };
 }
 
+test('SPEC-188 the load error lines wait for the release, and signing out takes the banner away', () => {
+  const nodes = { 'data-load-error': { hidden: false }, 'run-load-error': { hidden: true } };
+  const { context, fire, elapse } = pressContext({ document: { getElementById: id => nodes[id] }, dropAllCharts() {}, notifyDataHooks() {} });
+  vm.runInContext(`let panelRevision = 0; const renderedPanels = new Map();
+    ${['showDataLoadErrors', 'showRunLoadError', 'invalidatePanels', 'resetPanelRendering'].map(extract).join('\n')}`, context);
+  const shown = () => Object.values(nodes).map(node => !node.hidden);
+  fire('pointerdown');
+  context.showDataLoadErrors(false); context.showRunLoadError(true);
+  assert.deepEqual(shown(), [true, false], 'the pressed button stays where it is');
+  fire('pointerup', { pointerType: 'mouse' }); elapse();
+  assert.deepEqual(shown(), [false, true]);
+
+  context.showDataLoadErrors(true);
+  fire('pointerdown'); context.showDataLoadErrors(false); context.resetPanelRendering();
+  assert.equal(nodes['data-load-error'].hidden, true, 'what still waited is dropped');
+});
+
 test('SPEC-186 the hints of a date field appear after the press that reported the date', () => {
   const elements = { 'run-date': { value: '2020-01-01' }, 'run-shoe': { value: '1' } };
   const run = scriptActions('app-runs.js', elements, { shoes: [{ id: 1, date: '2026-01-01' }], retiredShoes: [] });

@@ -58,6 +58,13 @@ function refreshPanels(resource = null) {
   });
 }
 
+// SPEC-184: the one banner for data that could not be read, whichever feature asked for it. It moves
+// everything below it, so it waits for a press like any redraw (SPEC-188).
+function showDataLoadErrors(failed) {
+  afterPress(() => { document.getElementById('data-load-error').hidden = !failed; });
+}
+registerDataHooks({ failures: showDataLoadErrors });
+
 // SPEC-156: a feature whose data arrived after its panel was drawn asks for a redraw the next
 // time the panel is shown, instead of editing the shell's cache of drawn panels.
 function markPanelStale(name) {
@@ -89,6 +96,7 @@ function resetPanelRendering() {
   invalidatePanels();
   renderedPanels.clear();
   heldDraws = []; // they belong to the session that ended
+  document.getElementById('data-load-error').hidden = true;
   appCharts.dropAllCharts();
 }
 

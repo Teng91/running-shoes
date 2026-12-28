@@ -187,9 +187,14 @@ function runsResourceReader() {
     apply({ page, summary, requestId }) {
       if (requestId !== runController.state.listRequest) return;
       Object.assign(runController.state, { rows: page.rows, summary, offset: 0, hasMore: page.hasMore, day: null });
-      document.getElementById('run-load-error').hidden = true;
+      showRunLoadError(false);
     },
   };
+}
+
+// The line above the panel moves everything below it, so it waits for a press like any redraw.
+function showRunLoadError(failed) {
+  appShell.afterPress(() => { document.getElementById('run-load-error').hidden = !failed; });
 }
 
 registerResourceReader('runs', runsResourceReader());
@@ -231,13 +236,13 @@ async function loadRunsForSelectedMonth({ offset = 0, day = null } = {}) {
     runController.state.offset = offset;
     runController.state.hasMore = page.hasMore;
     runController.state.day = day;
-    document.getElementById('run-load-error').hidden = true;
+    showRunLoadError(false);
     appShell.markPanelStale('runs');
     appShell.renderActivePanel();
   } catch (error) {
     if (requestId !== runController.state.listRequest) return;
     console.error('載入跑步紀錄失敗:', error);
-    document.getElementById('run-load-error').hidden = false;
+    showRunLoadError(true);
   }
 }
 

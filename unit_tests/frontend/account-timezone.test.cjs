@@ -247,7 +247,7 @@ function authCalendarPage(now, { apiGet = async () => null, includeRuns = false 
         });
         dataHooks.forEach(hook => hook.refreshed?.(resource));
       },
-      markPanelStale() {},
+      markPanelStale() {}, afterPress: draw => draw(),
       renderActivePanel() {},
     },
   });

@@ -1,35 +1,48 @@
-// SPEC-187: the last inline save of each shoe, by ID, and the version it started from. Whatever is
-// edited next was drawn before that save arrived, so it waits for the save and continues from it.
-const inlineSaves = new Map();
+// SPEC-187, SPEC-188: the last save of each shoe, by ID, with the versions it leads from and to. What
+// is opened next may still show the shoe as it was before that save, or before the reload after it.
+const shoeSaves = new Map();
 
-// The shoe as this page last saved it, when only its own inline saves changed the shoe since it was
-// shown; null when there is none or when the shoe also changed elsewhere.
-async function ownLaterSave(shoe) {
-  const save = inlineSaves.get(shoe.id);
-  const saved = await save?.done.catch(() => null);
-  return saved && save.from <= shoe.version && shoe.version < saved.version ? saved : null;
-}
-
-// Sends an edit with the version its shoe was shown at, or with the one of this page's own later
-// save. A change from elsewhere still ends in a version conflict.
-function sendShoeEdit(shoe, send) {
-  if (!inlineSaves.has(shoe.id)) return send(shoe.version);
-  const session = captureAuthSession();
-  return ownLaterSave(shoe).then(saved => {
-    requireAuthSession(session);
-    return send((saved || shoe).version);
-  });
-}
-
-function saveInline(shoe, changes) {
-  const earlier = inlineSaves.get(shoe.id);
-  const save = { from: shoe.version };
-  save.done = sendShoeEdit(shoe, version => {
-    if (version !== shoe.version) save.from = earlier.from;
+// Every update of a shoe is sent here. `ready` is the version to continue from, when it is not known yet.
+function saveShoe(shoe, changes, ready = null) {
+  const earlier = shoeSaves.get(shoe.id), save = { earlier, from: shoe.version, to: null };
+  const send = version => {
+    // Saves that follow each other with no change from elsewhere in between count as one.
+    save.from = earlier?.to === version ? earlier.from : version;
     return appApi.apiPut('/shoes/' + shoe.id, { ...changes, expected_version: version });
+  };
+  save.done = (ready ? ready.then(send) : send(shoe.version)).then(saved => {
+    save.to = saved?.version;
+    save.earlier = null;
+    return saved;
   });
-  inlineSaves.set(shoe.id, save);
+  shoeSaves.set(shoe.id, save);
   return save.done;
+}
+
+// The shoe as this page last saved it, when only its own saves changed the shoe since it was shown;
+// null when there is none or when the shoe also changed elsewhere. A refused save changed nothing.
+async function ownLaterSave(shoe) {
+  for (let save = shoeSaves.get(shoe.id); save; save = save.earlier) {
+    const saved = await save.done.catch(() => null);
+    if (saved) return save.from <= shoe.version && shoe.version < saved.version ? saved : null;
+  }
+  return null;
+}
+
+// The shoe in the reload that was under way when it was opened, e.g. after a run changed its mileage.
+async function reloadedShoe(reload, id) {
+  const result = await reload;
+  return result?.status === 'fulfilled' ? result.value.flat().find(shoe => shoe.id === id) : undefined;
+}
+
+// The version an edited cell continues from. A cell that also changed elsewhere keeps the version it
+// was shown at, so the server refuses the edit instead of overwriting that change.
+async function versionToContinue(shoe, field, reload) {
+  const session = captureAuthSession();
+  const own = await ownLaterSave(shoe) || shoe;
+  const loaded = await reloadedShoe(reload, shoe.id);
+  requireAuthSession(session);
+  return loaded?.version > own.version && loaded[field] === own[field] ? loaded.version : own.version;
 }
 
 // ====== Inline Edit (double-click) ======
@@ -42,7 +55,7 @@ async function inlineEditRow(arr, idx, field, el) {
   input.type = 'number';
   input.className = 'inline-input';
   input.value = arr[idx][field];
-  const shoe = { ...arr[idx] };
+  const shoe = { ...arr[idx] }, reload = resourceStore.pending('shoes');
   let committed = false;
   const editor = appInlineEdits.beginInlineEdit(el.closest('tbody').id, () => { committed = true; input.remove?.(); }, { kind: 'shoe', base: shoe, field, input });
   const commit = async () => {
@@ -54,7 +67,7 @@ async function inlineEditRow(arr, idx, field, el) {
     const changed = shoe[field] == null || val !== Number(shoe[field]);
     if (Number.isFinite(val) && val >= 0 && changed) {
       try {
-        await saveInline(shoe, { [field]: val });
+        await saveShoe(shoe, { [field]: val }, reload || shoeSaves.has(shoe.id) ? versionToContinue(shoe, field, reload) : null);
         if (operations.current(operation)) {
           discardWorkspaceEditor('shoe', shoe.id);
           persistWorkspaceDrafts();
@@ -91,8 +104,8 @@ class ShoeModal {
     this.el = document.getElementById('modal');
     this.formIds = {
       brand: 'f-brand', model: 'f-model', date: 'f-date', size: 'f-size',
-      price: 'f-price', orig: 'f-orig', mileage: 'f-mileage',
-      expected: 'f-expected'
+      price: 'f-price', orig_price: 'f-orig', mileage: 'f-mileage',
+      expected_mileage: 'f-expected'
     };
     this.btnDelete = document.getElementById('btn-delete');
     this.btnMove = document.getElementById('btn-move');
@@ -122,20 +135,46 @@ class ShoeModal {
       showMove: true,
       moveText: isRetired ? '移至現役' : '移至退役',
     });
-    this.context.draftBase = this._payload();
+    this._setBase(this.context);
     this._show();
-    void this._followInlineSave(this.context);
+    this._follow(this.context);
   }
 
-  // SPEC-187: a form opened while its row is still being saved shows the saved shoe once it arrives;
-  // what was typed in the meantime stays.
-  async _followInlineSave(context) {
-    if (!inlineSaves.has(context.shoe.id)) return;
-    const opened = this._formSnapshot();
-    const saved = await ownLaterSave(context.shoe);
-    if (!saved || this.context !== context || context.saving || !isCurrentAuthSession(context.session)) return;
-    this._rebase(context, saved, opened);
+  // SPEC-187, SPEC-188: a form opened while its shoe is still being saved or reloaded takes the new data
+  // over once it arrives; what was typed in the meantime stays. `context.following` lasts until then.
+  _follow(context) {
+    const reload = resourceStore.pending('shoes');
+    if (!reload && !shoeSaves.has(context.shoe.id)) return;
+    context.following = (async () => {
+      this._takeOver(context, await ownLaterSave(context.shoe));
+      const loaded = await reloadedShoe(reload, context.shoe.id);
+      if (loaded && !this._changedElsewhere(context, loaded)) this._takeOver(context, loaded);
+      context.following = null;
+    })();
+  }
+
+  _takeOver(context, shoe) {
+    if (this.context !== context || !isCurrentAuthSession(context.session) || !(shoe?.version > context.shoe.version)) return;
+    this._rebase(context, shoe, context.shown);
     persistWorkspaceDrafts();
+  }
+
+  // A typed field that the reload changed too: the form keeps its version, so saving is refused.
+  _changedElsewhere(context, loaded) {
+    const now = this._formSnapshot(), { shown, shoe } = context;
+    const changed = (a, b) => JSON.stringify(a ?? null) !== JSON.stringify(b ?? null);
+    return Object.entries(this.formIds).some(([field, id]) => now.fields[id] !== shown.fields[id] && changed(loaded[field], shoe[field]))
+      || (now.categories !== shown.categories && changed(loaded.categories, shoe.categories));
+  }
+
+  // Saving, moving and deleting wait for what the form still follows; false when it was closed or is
+  // being saved by then.
+  async _settle(context) {
+    this._setBusy(true);
+    await context.following;
+    if (this.context !== context || !this._canSubmit(context)) return false;
+    this._setBusy(false);
+    return true;
   }
 
   // ── 內部邏輯 ──────────────────────────────────────────────
@@ -149,8 +188,7 @@ class ShoeModal {
   }
 
   _fillForm(s) {
-    Object.entries(this.formIds).forEach(([k, id]) => {
-      const field = k === 'orig' ? 'orig_price' : k === 'expected' ? 'expected_mileage' : k;
+    Object.entries(this.formIds).forEach(([field, id]) => {
       document.getElementById(id).value = s[field] ?? '';
     });
     // Check category checkboxes based on the shoe's categories
@@ -223,13 +261,19 @@ class ShoeModal {
     this._fillForm(saved);
     this._updateUI({ title: retired ? '編輯退役跑鞋' : '編輯跑鞋', showDelete: true, showMove: true,
       moveText: retired ? '移至現役' : '移至退役' });
-    context.draftBase = this._payload();
+    this._setBase(context);
     for (const id of dirtyFields) document.getElementById(id).value = draft.fields[id];
     if (dirtyCategories) {
       const categories = JSON.parse(draft.categories);
       document.querySelectorAll('#f-category-group input[type="checkbox"]')
         .forEach(checkbox => checkbox.checked = categories.includes(checkbox.value));
     }
+  }
+
+  // The form as it shows the saved shoe, before anything is typed.
+  _setBase(context) {
+    context.draftBase = this._payload();
+    context.shown = this._formSnapshot();
   }
 
   _formSnapshot() {
@@ -255,24 +299,24 @@ class ShoeModal {
 
   async submit() {
     const context = this.context;
-    if (!this._canSubmit(context)) return;
+    if (!this._canSubmit(context) || (context.following && !await this._settle(context))) return;
     const data = this._payload();
     if (!data.brand || !data.model || !data.date) return alert('請填寫品牌、鞋款、日期');
     return this._mutate(context, () => {
       if (context.mode === 'create') return appApi.apiPost('/shoes', data);
       const changes = Object.fromEntries(Object.entries(data).filter(([key, value]) => JSON.stringify(value) !== JSON.stringify((context.draftBase || context.shoe)[key])));
-      return sendShoeEdit(context.shoe, version => appApi.apiPut('/shoes/' + context.shoe.id, { ...changes, expected_version: version }));
+      return saveShoe(context.shoe, changes);
     }, '儲存失敗');
   }
 
   async delete() {
     const context = this.context;
-    if (!this._canSubmit(context) || !context.shoe) return;
+    if (!this._canSubmit(context) || !context.shoe || (context.following && !await this._settle(context))) return;
     const shoe = context.shoe;
     if (!confirm(`確定刪除 ${shoe.brand} ${shoe.model}？跑步紀錄會保留；誤刪可到「資料與同步」的異動歷史復原。`)) return;
     return this._mutate(
       context,
-      () => sendShoeEdit(shoe, version => appApi.apiDelete('/shoes/' + shoe.id + '?expected_version=' + (version || 0))),
+      () => appApi.apiDelete('/shoes/' + shoe.id + '?expected_version=' + (shoe.version || 0)),
       '刪除失敗',
       null,
       { forceClose: true },
@@ -281,30 +325,23 @@ class ShoeModal {
 
   async move() {
     const context = this.context;
-    if (!this._canSubmit(context) || !context.shoe) return;
+    if (!this._canSubmit(context) || !context.shoe || (context.following && !await this._settle(context))) return;
     const shoe = context.shoe;
     const targetRetired = context.mode === 'editActive';
     if (!confirm(`確定要移至${targetRetired ? '退役' : '現役'}？`)) return;
     // Movement acknowledges only lifecycle fields; unsaved descriptive fields retain
     // their original baseline, including edits made before clicking Move.
-    const baseline = this._formSnapshot();
-    for (const [name, id] of Object.entries(this.formIds)) {
-      const key = ({ orig: 'orig_price', expected: 'expected_mileage' })[name] || name;
-      baseline.fields[id] = String(context.draftBase[key] ?? '');
-    }
-    baseline.categories = JSON.stringify(context.draftBase.categories);
-    return this._mutate(context, () => sendShoeEdit(shoe, version => appApi.apiPut('/shoes/' + shoe.id,
-      { is_retired: targetRetired, expected_version: version })), '移動失敗', baseline);
+    return this._mutate(context, () => saveShoe(shoe, { is_retired: targetRetired }), '移動失敗', context.shown);
   }
 }
 
 // 初始化一次
 const shoeModal = new ShoeModal();
-registerFeatureReset('shoe-editor', () => { shoeModal.close(); inlineSaves.clear(); });
+registerFeatureReset('shoe-editor', () => { shoeModal.close(); shoeSaves.clear(); });
 
 // 給舊呼叫處用的精簡 wrapper
 function openAddModal()      { shoeModal.openForCreate(); }
-// SPEC-186: a button's index is the row as it was drawn; the form opens with that shoe's newest data,
+// SPEC-186: an index is the row as it was drawn; the form or the cell opens with that shoe's newest data,
 // which may have arrived since (during this very press, after an inline edit of the same row).
 function shoeInRow(table, shoes, i) {
   const drawn = (appInlineEdits.inlineTableRows.get(table) || shoes)[i];
@@ -346,8 +383,10 @@ registerUiActions({
     'save-shoe': () => shoeModal.submit(),
   },
   dblclick: {
-    'inline-edit': element => inlineEditRow(
-      appInlineEdits.inlineTableRows.get(element.dataset.table), Number(element.dataset.index), element.dataset.field, element,
-    ),
+    'inline-edit': element => {
+      const { table, index, field } = element.dataset;
+      const shoe = shoeInRow(table, table === 'retired-table' ? coreData.retiredShoes : coreData.shoes, Number(index));
+      return inlineEditRow([shoe], 0, field, element);
+    },
   },
 });

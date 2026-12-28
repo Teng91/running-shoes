@@ -1,6 +1,7 @@
 // SPEC-186: a press that starts while the page is about to change still reaches its button, and a
 // month field asks for nothing while its year is typed. SPEC-187: editing a shoe again while its
-// inline save is on its way continues from that save. Synthetic HTTP, both engines.
+// inline save is on its way continues from that save. SPEC-188: so does editing a run or a shoe again
+// before the lists are reloaded. Synthetic HTTP, both engines.
 const assert = require('node:assert/strict');
 const { startArtifacts, saveFailure, closeBrowser } = require('../scripts/browser_artifacts.cjs');
 const { press } = require('./browser_waits.cjs');
@@ -21,21 +22,24 @@ const bodies = {
 };
 
 async function openApp(context, baseUrl) {
-  const seen = { writes: [], months: [], edits: [] }, errors = [];
-  const shoes = bodies['/api/shoes/active'].map(row => ({ ...row }));
+  const seen = { writes: [], months: [], edits: [], reload: 0 }, errors = [];
+  const lists = Object.fromEntries(['/api/shoes/active', '/api/runs'].map(path => [path, bodies[path].map(row => ({ ...row }))]));
   await context.addInitScript(() => { localStorage.setItem('token', 'synthetic-press'); localStorage.setItem('username', 'synthetic-press'); });
   await context.route('**/api/**', async route => {
     const request = route.request(), { pathname, searchParams } = new URL(request.url());
     if (pathname === '/api/runs' && request.method() === 'POST') {
       seen.writes.push(request.postDataJSON());
+      const worn = lists['/api/shoes/active'].find(row => row.id === request.postDataJSON().shoe_id);
+      Object.assign(worn, { version: worn.version + 1, mileage: worn.mileage + request.postDataJSON().km });
       return route.fulfill({ json: { id: 9, version: 0, ...request.postDataJSON() } });
     }
-    if (pathname.startsWith('/api/shoes/') && request.method() === 'PUT') {
-      const row = shoes.find(item => item.id === Number(pathname.split('/').pop())), edit = request.postDataJSON();
+    if (/^\/api\/(shoes|runs)\/\d+$/.test(pathname) && request.method() === 'PUT') {
+      const rows = lists[pathname.startsWith('/api/runs') ? '/api/runs' : '/api/shoes/active'];
+      const row = rows.find(item => item.id === Number(pathname.split('/').pop())), edit = request.postDataJSON();
       const { expected_version: version, ...changes } = edit;
       seen.edits.push(edit);
       await new Promise(resolve => setTimeout(resolve, 300));
-      if (version !== row.version) return route.fulfill({ status: 409, json: { detail: '鞋款已被更新，請重新載入後再編輯' } });
+      if (version !== row.version) return route.fulfill({ status: 409, json: { detail: '已被更新，請重新載入後再編輯' } });
       return route.fulfill({ json: Object.assign(row, changes, { version: version + 1 }) });
     }
     if (request.method() !== 'GET') throw new Error('Unexpected mutation: ' + pathname);
@@ -44,7 +48,8 @@ async function openApp(context, baseUrl) {
       seen.months.push(pathname.slice('/api/reports/'.length));
       return route.fulfill({ status: 404, json: { detail: 'none' } });
     }
-    return route.fulfill({ json: pathname === '/api/shoes/active' ? shoes : bodies[pathname] ?? [] });
+    if (lists[pathname]) await new Promise(resolve => setTimeout(resolve, seen.reload));
+    return route.fulfill({ json: lists[pathname] ?? bodies[pathname] ?? [] });
   });
   const page = await context.newPage();
   page.setDefaultTimeout(10000);
@@ -93,6 +98,60 @@ async function checkEditDuringSave(page, seen, errors) {
   assert.deepEqual(seen.edits, [{ mileage: 60, expected_version: 1 }, { expected_mileage: 700, expected_version: 2 },
     { size: 'US 9', expected_version: 3 }, { mileage: 70, expected_version: 4 }, { size: 'US 10', expected_version: 5 }]);
   assert.deepEqual(errors, [], 'nothing is refused');
+}
+
+// The lists take 800 ms to come back after a save, and the same row is opened again at once.
+async function checkEditBeforeReload(page, seen, errors) {
+  Object.assign(seen, { edits: [], reload: 800 });
+  const saveAgain = async (modal, button, fields) => {
+    for (const [id, value, shown] of fields) {
+      await press(page, button);
+      await page.locator(modal).waitFor({ state: 'visible', timeout: 2000 });
+      if (shown) await page.waitForFunction(([field, text]) => document.querySelector(field).value === text, shown, { timeout: 2000 });
+      await page.locator(id).fill(value);
+      await page.locator(id).press('Enter');
+      await page.locator(modal).waitFor({ state: 'hidden', timeout: 4000 });
+    }
+  };
+  await page.evaluate(() => appShell.switchTab('runs'));
+  await saveAgain('#run-modal', page.locator('#run-table .btn-edit').first(), [['#edit-run-km', '6'], ['#edit-run-km', '7', ['#edit-run-km', '6']]]);
+  assert.deepEqual(seen.edits.map(edit => [edit.km, edit.expected_version]), [[6, 0], [7, 1]]);
+  await idle(page);
+  await page.evaluate(() => appShell.switchTab('shoes'));
+  const shoeButton = page.locator('#shoe-table .btn-edit').first(), version = seen.edits.length;
+  await saveAgain('#modal', shoeButton, [['#f-size', 'US 11'], ['#f-price', '900', ['#f-size', 'US 11']]]);
+  await idle(page);
+  await page.evaluate(() => appShell.switchTab('runs'));
+  await page.locator('#run-km').fill('4');
+  await page.locator('#run-shoe').selectOption('1');
+  await press(page, page.locator('#add-run-btn'));
+  await page.waitForFunction(() => document.getElementById('run-km').value === '', null, { timeout: 2000 });
+  await page.evaluate(() => appShell.switchTab('shoes'));
+  await saveAgain('#modal', shoeButton, [['#f-price', '950']]); // the run made a new version of the shoe
+  await idle(page);
+  const [size, price, afterRun] = seen.edits.slice(version);
+  assert.deepEqual([size.size, price.price, afterRun.price], ['US 11', 900, 950]);
+  assert.deepEqual([price.expected_version - size.expected_version, afterRun.expected_version - price.expected_version], [1, 2]);
+  assert.deepEqual(errors, [], 'nothing is refused');
+  Object.assign(seen, { writes: [], reload: 0 });
+}
+
+// SPEC-188: the load error banner goes away while its data is read again, here during the press, and
+// everything below it moves. A browser does not always scroll along (WebKit), so here it never does.
+async function checkErrorBanner(page) {
+  await page.evaluate(() => { document.documentElement.style.overflowAnchor = 'none'; });
+  const edit = page.locator('#shoe-table .btn-edit').first(), banner = page.locator('#data-load-error');
+  await banner.waitFor({ state: 'visible' });
+  await page.evaluate(() => {
+    window.addEventListener('pointerdown', () => void appShell.loadData({ mutation: 'shoe' }), { once: true });
+    new MutationObserver((_, seen) => { window.bannerMoved = true; seen.disconnect(); }).observe(document.getElementById('data-load-error'), { attributes: true });
+  });
+  await press(page, edit, { hold: 150 });
+  await page.locator('#modal').waitFor({ state: 'visible', timeout: 2000 });
+  await page.waitForFunction(() => window.bannerMoved, null, { timeout: 2000 });
+  await page.keyboard.press('Escape');
+  await idle(page);
+  await page.evaluate(() => { document.documentElement.style.overflowAnchor = ''; });
 }
 
 // Coming back to the window reads everything again, and here the answers arrive within the press.
@@ -162,11 +221,13 @@ module.exports = async function checkPresses(browser, baseUrl) {
     page = app.page;
     await checkInlineEdit(page);
     await checkEditDuringSave(page, app.seen, app.errors);
+    await checkEditBeforeReload(page, app.seen, app.errors);
+    await checkErrorBanner(page);
     await checkReturn(page);
     await checkDateWarning(page, app.seen);
     await checkMonthTyping(page, app.seen);
     assert.deepEqual(app.errors, []);
-    console.log('PASS', browser.browserType().name(), 'SPEC-186 presses survive redraws; typed years ask for nothing; SPEC-187 edits continue from the inline save');
+    console.log('PASS', browser.browserType().name(), 'SPEC-186 presses survive redraws; typed years ask for nothing; SPEC-187/188 edits continue from this page\'s own saves');
   } catch (error) { await saveFailure(context, page, 'presses-' + browser.browserType().name(), error); throw error; }
   finally { await closeBrowser(context); }
 };

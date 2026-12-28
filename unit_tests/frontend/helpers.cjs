@@ -70,15 +70,15 @@ function featureContext(globals = {}) {
     }));
     return owners.get(name);
   };
-  vm.runInContext(['applyCoreResource', 'beginInlineEdit', 'finishInlineEdit', 'preserveInlineTable', 'readForm', 'matchesForm', 'shoeLabel', 'showDataLoadErrors', 'invalidateDataResources', 'refreshCoreData', 'registerResourceCaches', 'goalFormValues', 'goalStartYearOptions', 'setGoalField', 'setGoalSettingsOpen', 'updateGoalYearlyHint', 'prepareGoalForm', 'formatRunDuration', 'formatPace', 'writeStoredValue'].map(extract).join('\n'), context);
+  vm.runInContext(['applyCoreResource', 'beginInlineEdit', 'finishInlineEdit', 'preserveInlineTable', 'readForm', 'matchesForm', 'shoeLabel', 'showDataLoadErrors', 'showRunLoadError', 'invalidateDataResources', 'refreshCoreData', 'registerResourceCaches', 'goalFormValues', 'goalStartYearOptions', 'setGoalField', 'setGoalSettingsOpen', 'updateGoalYearlyHint', 'prepareGoalForm', 'formatRunDuration', 'formatPace', 'writeStoredValue'].map(extract).join('\n'), context);
   // SPEC-060 pace helpers are shared by run creation, editing and rendering.
   vm.runInContext(source.match(/const RUN_PACE_MIN_SECONDS = \d+;\s*const RUN_PACE_MAX_SECONDS = \d+;\s*(?:\/\/[^\n]*\n\s*)?const RUN_SHOE_ONLY_PACE_MAX_SECONDS = \d+;/)[0] + '\n'
     + ['parseRunDuration', 'groupDurationDigits', 'formatDurationInput', 'runPaceMaxSeconds', 'runPaceRangeText', 'plausibleRunPace', 'updateRunPacePreview', 'readRunDuration'].map(extract).join('\n'), context);
   // SPEC-096 activity types: constants and the form/label helpers shared by run features.
   vm.runInContext(source.match(/const RUN_ACTIVITY_TYPES = [^\n]+\n(?:const RUN_[A-Z_]+ = [^\n]+\n){3}/)[0]
     + ['allRunShoes', 'runShoe', 'prePurchaseWarning', 'updateRunDateWarning', 'lastActivityTypeForShoe', 'runActivityLabel', 'updateRunActivityHint', 'updateRunFormHints'].map(extract).join('\n'), context);
-  // SPEC-187: every shoe edit asks which version it continues from; a test starts without inline saves.
-  vm.runInContext('const inlineSaves = new Map();\n' + ['ownLaterSave', 'sendShoeEdit', 'saveInline'].map(extract).join('\n'), context);
+  // SPEC-187, SPEC-188: every shoe edit asks which version it continues from; a test starts without saves.
+  vm.runInContext('const shoeSaves = new Map();\n' + ['saveShoe', 'ownLaterSave', 'reloadedShoe', 'versionToContinue'].map(extract).join('\n'), context);
   // SPEC-093, SPEC-147: calendar days come from the account's zone, shared by every feature.
   installAccountCalendar(context);
   // SPEC-106: features register their cache hooks when they load; install them like initializeDataResources().

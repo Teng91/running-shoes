@@ -68,6 +68,11 @@ export function createResourceStore({ session, onErrors = () => {} }) {
   }
   return Object.freeze({
     read, current, invalidate, policy: dataRefreshPolicy,
+    // The read of a resource that is still under way, or null.
+    pending(resource) {
+      const ticket = records.get(resource);
+      return (ticket && session.current(ticket.session) && ticket.pending) || null;
+    },
     peek(resource) {
       const result = records.get(resource)?.result;
       return result?.status === 'fulfilled' && current(result) ? result.value : undefined;
