@@ -301,6 +301,7 @@ function accountSessionHarness() {
       id, value: '', textContent: '', innerHTML: '', hidden: false, style: {}, dataset: {},
       classList: { names: new Set(), add(name) { this.names.add(name); }, remove(name) { this.names.delete(name); } },
       replaceChildren() { this.innerHTML = ''; this.textContent = ''; },
+      checkValidity: () => true,
     },
   });
   const stored = new Map();
