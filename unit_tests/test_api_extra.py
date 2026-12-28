@@ -484,6 +484,44 @@ def test_failed_logins_lock_one_address_before_the_whole_account(client, db, mon
     assert int(locked.headers["Retry-After"]) > 60
 
 
+def test_changing_address_inside_one_ipv6_prefix_cannot_lock_the_account(client, db, monkeypatch):
+    """TENG-82: a /64 is one client, so it is locked out long before the account is."""
+    _limits(monkeypatch, fly_app_name="running-shoes", auth_rate_limit_per_minute=1000,
+            auth_global_rate_limit_per_minute=1000)
+    db.add(models.User(username="owner", hashed_password=get_password_hash("correct-horse")))
+    db.commit()
+
+    def login(address, password):
+        return client.post("/api/auth/login", headers={"Fly-Client-IP": address},
+                           json={"username": "owner", "password": password}).status_code
+
+    limit = rate_limits.LOGIN_FAILURE_LIMIT
+    attempts = [login(f"2001:db8:0:1::{index:x}", "wrong-pass") for index in range(1, limit + 3)]
+    assert attempts == [401] * limit + [429, 429]
+    assert _bucket(db, "auth-failure-account", "owner").event_count == limit, "refused attempts do not add up"
+    assert login("2001:db8:0:2::1", "correct-horse") == 200, "another /64 is another client"
+    assert login("198.51.100.64", "correct-horse") == 200
+
+
+def test_ipv6_prefix_shares_the_per_address_budgets(client, db, monkeypatch):
+    """TENG-82: the in-memory API budget and the SQLite sign-in budget both count a /64 once."""
+    _limits(monkeypatch, fly_app_name="running-shoes", auth_rate_limit_per_minute=2, api_rate_limit_per_minute=3)
+
+    def login(address):
+        return client.post("/api/auth/login", headers={"Fly-Client-IP": address},
+                           json={"username": "nobody", "password": "pass1234"})
+
+    assert [login(f"2001:db8:0:3::{index}").status_code for index in (1, 2)] == [401, 401]
+    assert login("2001:db8:0:3::3").json()["detail"] == "驗證請求過於頻繁，請稍後再試。"
+    assert login("2001:db8:0:3::4").json()["detail"] == "請求過於頻繁，請稍後再試。"
+    assert _bucket(db, "auth-ip", "2001:db8:0:3::/64").event_count == 2
+    assert login("2001:db8:0:4::1").status_code == 401, "another /64 keeps its own budget"
+
+    assert [login(address).status_code for address in ("198.51.100.65", "::ffff:198.51.100.65")] == [401, 401]
+    assert login("::ffff:198.51.100.65").status_code == 429, "a mapped address is the same IPv4 client"
+    assert login("::ffff:198.51.100.66").status_code == 401, "IPv4 clients never share one prefix"
+
+
 def test_unknown_username_still_runs_a_password_hash_check(client, monkeypatch):
     from backend.services import accounts
     calls = []
