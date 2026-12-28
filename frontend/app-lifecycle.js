@@ -126,7 +126,7 @@ function featureBusy() {
 // SPEC-113: delegated UI actions by event type. Each feature registers the actions its markup
 // names (data-click="run-page" and the like); app-actions.js dispatches them and freezes the
 // table once every feature has loaded. A name registered twice for one event type is an error.
-const UI_ACTIONS = { click: {}, dblclick: {}, change: {}, input: {}, submit: {}, keydown: {} };
+const UI_ACTIONS = { click: {}, dblclick: {}, change: {}, input: {}, submit: {}, keydown: {}, focusout: {} };
 
 function registerUiActions(actionsByType) {
   for (const [type, actions] of Object.entries(actionsByType)) {

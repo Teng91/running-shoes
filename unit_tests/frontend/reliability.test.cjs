@@ -197,7 +197,7 @@ function stalledBodyContext(status = 200) {
     clearTimeout: id => state.timers.delete(id),
     registerFeatureReset: (name, reset) => { state.resets[name] = reset; }, registerBusyCheck: check => { state.busy ||= check; },
     registerDialog() {}, registerUiActions() {}, registerPanel() {},
-    appCalendar: { localDateISO: () => '2026-12-27', appCalendarDate: () => ({ year: 2026, month: 12 }) },
+    appCalendar: { localDateISO: () => '2026-12-27', appCalendarDate: () => ({ year: 2026, month: 12 }), isChosenMonth: () => true },
     document: { getElementById: id => nodes[id], querySelector: () => state.dialogButton, body: { appendChild() {} },
       createElement: () => ({ click() { state.downloads++; }, remove() {} }) },
     resetAppLayout() {}, refreshDateLimits() {}, hideAppBoot() {}, showLoginView() {},

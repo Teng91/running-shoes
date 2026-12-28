@@ -124,6 +124,12 @@ function localDateISO(instant = new Date()) {
   return `${year}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
 }
 
+// SPEC-186: a month (YYYY-MM) of a year the API accepts. While a year is typed, a month field
+// reports 0002, 0020 and 0202 before 2026, and none of them is a choice yet.
+function isChosenMonth(value) {
+  return /^(?:19\d\d|20\d\d|2100)-(?:0[1-9]|1[0-2])$/.test(value);
+}
+
 // Core account data (SPEC-095): shoes, retiredShoes, monthlyMileages, runningGoal,
 // stravaImports, spendingSummary and monthlySpending live in the store of
 // runtime/core-data.mjs. Scripts read them as coreData.shoes and so on; the view is
@@ -143,4 +149,4 @@ const runRules = Object.freeze({
   RUN_ACTIVITY_TYPES, RUN_TRAINING_ACTIVITY_TYPES, RUN_PACE_ACTIVITY_TYPES, RUN_ACTIVITY_LABELS,
   plausibleRunPace, runPaceRangeText,
 });
-const appCalendar = Object.freeze({ appCalendarDate, localDateISO });
+const appCalendar = Object.freeze({ appCalendarDate, localDateISO, isChosenMonth });

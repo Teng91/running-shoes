@@ -2,6 +2,37 @@
 let panelRevision = 0;
 const renderedPanels = new Map();
 
+// SPEC-186: the browser drops a click when the pressed button is replaced or moves before the
+// release, so nothing on the page is redrawn in between: a redraw asked for during a press runs
+// right after its click. A touch reports its click a little after the finger is lifted. The limit
+// covers a press whose release never arrives (a context menu, for example) and a long press.
+const PRESS_LIMIT_MS = 1000;
+const TOUCH_CLICK_DELAY_MS = 100;
+let pressTimer = null;
+let heldDraws = [];
+
+function holdDraws(delay) {
+  clearTimeout(pressTimer);
+  pressTimer = setTimeout(() => {
+    pressTimer = null;
+    const draws = heldDraws;
+    heldDraws = [];
+    draws.forEach(draw => draw());
+  }, delay);
+}
+
+// Runs draw now, or right after the press in progress. What waits for data instead of drawing
+// awaits new Promise(appShell.afterPress) before it touches the page.
+function afterPress(draw) {
+  if (pressTimer === null) draw();
+  else heldDraws.push(draw);
+}
+
+for (const type of ['pointerdown', 'mousedown']) window.addEventListener(type, () => holdDraws(PRESS_LIMIT_MS), true);
+for (const type of ['pointerup', 'pointercancel', 'mouseup']) {
+  window.addEventListener(type, event => holdDraws(event.pointerType === 'touch' ? TOUCH_CLICK_DELAY_MS : 0), true);
+}
+
 function invalidatePanels(resource = null) {
   if (!resource) {
     panelRevision += 1;
@@ -19,10 +50,12 @@ function invalidatePanels(resource = null) {
 // SPEC-135: the one redraw after data changed (resource: what changed, null for everything).
 // Features call it instead of the dashboard; data hooks hear it as refreshed(resource).
 function refreshPanels(resource = null) {
-  document.getElementById('today-label').textContent = '資料日期：' + appCalendar.localDateISO().replace(/-/g, '/');
-  invalidatePanels(resource);
-  renderActivePanel();
-  appFeatures.notifyDataHooks('refreshed', resource);
+  afterPress(() => {
+    document.getElementById('today-label').textContent = '資料日期：' + appCalendar.localDateISO().replace(/-/g, '/');
+    invalidatePanels(resource);
+    renderActivePanel();
+    appFeatures.notifyDataHooks('refreshed', resource);
+  });
 }
 
 // SPEC-156: a feature whose data arrived after its panel was drawn asks for a redraw the next
@@ -44,6 +77,7 @@ async function loadPanelData(panel, resource, { path, key = '', label, valid, is
       return value;
     },
   });
+  await new Promise(afterPress);
   if (!resourceStore.current(result) || !isLatest()) return null;
   if (result.status === 'fulfilled') return result.value;
   console.error(`載入${label}失敗:`, result.error);
@@ -54,16 +88,19 @@ async function loadPanelData(panel, resource, { path, key = '', label, valid, is
 function resetPanelRendering() {
   invalidatePanels();
   renderedPanels.clear();
+  heldDraws = []; // they belong to the session that ended
   appCharts.dropAllCharts();
 }
 
 function renderActivePanel() {
-  const name = document.querySelector('.tab-panel.active')?.dataset.panel;
-  const hooks = appFeatures.panelHooksFor(name);
-  const key = [panelRevision, currentTheme, appCalendar.localDateISO(), ...hooks.map(hook => hook.key?.() ?? '')].join('|');
-  if (!name || renderedPanels.get(name) === key) return;
-  renderedPanels.set(name, key);
-  hooks.forEach(hook => hook.render?.());
+  afterPress(() => {
+    const name = document.querySelector('.tab-panel.active')?.dataset.panel;
+    const hooks = appFeatures.panelHooksFor(name);
+    const key = [panelRevision, currentTheme, appCalendar.localDateISO(), ...hooks.map(hook => hook.key?.() ?? '')].join('|');
+    if (!name || renderedPanels.get(name) === key) return;
+    renderedPanels.set(name, key);
+    hooks.forEach(hook => hook.render?.());
+  });
 }
 
 function setMobileMenu(open) {
@@ -208,6 +245,7 @@ const appShell = Object.freeze({
   refreshPanels: resource => refreshPanels(resource),
   renderActivePanel: () => renderActivePanel(),
   markPanelStale: name => markPanelStale(name),
+  afterPress: draw => afterPress(draw),
   loadPanelData: (panel, resource, request) => loadPanelData(panel, resource, request),
   switchTab: name => switchTab(name),
   setMobileMenu: open => setMobileMenu(open),

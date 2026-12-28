@@ -8,6 +8,8 @@ let reportGenerationController = null;
 let reportHistoryRequestId = 0;
 // SPEC-174: until someone picks a month, the field follows the account's last complete month.
 let reportMonthPicked = false;
+// SPEC-186: the month asked for last, shown again when the field is left with an unfinished year.
+let reportMonthLoaded = null;
 // SPEC-135: a report still generating postpones an automatic update (SPEC-059).
 registerBusyCheck(() => Boolean(reportGenerationController));
 registerFeatureReset('monthly-reports', () => {
@@ -19,6 +21,7 @@ registerFeatureReset('monthly-reports', () => {
   reportGenerationController = null;
   reportHistoryRequestId += 1;
   reportMonthPicked = false;
+  reportMonthLoaded = null;
   followReportMonth();
   document.getElementById('report-title').textContent = '報告內容';
   document.getElementById('report-content').textContent = '尚未選擇報告。';
@@ -65,8 +68,15 @@ function selectedReportMonth() {
 
 function reportMonthParts() {
   const month = selectedReportMonth();
-  if (!month) return null;
+  if (!appCalendar.isChosenMonth(month)) return null;
   return month.split('-').map(Number);
+}
+
+// A report that arrived while the year was unfinished was dropped, so the month loads again.
+function restoreReportMonth(input) {
+  if (!input.value || appCalendar.isChosenMonth(input.value)) return;
+  input.value = reportMonthLoaded || previousMonthValue();
+  loadSavedReport();
 }
 
 function setReportStatus(text, state = 'error') {
@@ -129,6 +139,7 @@ async function loadSavedReport() {
   const parts = reportMonthParts();
   if (!parts) return;
   const requestedMonth = selectedReportMonth();
+  reportMonthLoaded = requestedMonth;
   const requestId = ++reportLoadRequestId;
   reportLoadController?.abort();
   const controller = new AbortController();
@@ -316,4 +327,5 @@ registerUiActions({
     },
     'report-history': () => onReportHistoryChange(),
   },
+  focusout: { 'restore-report-month': element => restoreReportMonth(element) },
 });

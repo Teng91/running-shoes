@@ -1,6 +1,7 @@
 // SPEC-025: real DOM regressions, synthetic HTTP responses and no production writes.
 const assert = require('node:assert/strict');
 const { startArtifacts, saveFailure, closeBrowser } = require('../scripts/browser_artifacts.cjs');
+const { press } = require('./browser_waits.cjs');
 const deferred = () => { let resolve; const promise = new Promise(r => { resolve = r; }); return { promise, resolve }; };
 
 async function fixture(browser, url, scenario) {
@@ -143,15 +144,6 @@ async function fixture(browser, url, scenario) {
     console.log('PASS', browser.browserType().name(), 'SPEC-025', scenario);
   } catch (error) { await saveFailure(context, page, 'strava-ownership-' + scenario + '-' + browser.browserType().name(), error); throw error; }
   finally { gate.resolve(); await closeBrowser(context); }
-}
-
-// A person's press lasts long enough for the page to move the button away before the release.
-async function press(page, locator) {
-  await locator.evaluate(node => node.scrollIntoView({ block: 'center' }));
-  await page.waitForTimeout(100);
-  const box = await locator.boundingBox();
-  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
-  await page.mouse.down(); await page.waitForTimeout(80); await page.mouse.up();
 }
 
 // Moves a date by one key press. WebKit on Linux (the CI container) draws a date as one piece

@@ -85,6 +85,7 @@ async function loadDashboardAnalytics(month) {
     const [year, monthNumber] = month.split('-').map(Number);
     const result = await resourceStore.read('dashboard-analytics', { key: cacheKey, refresh: false, ownMessage: true,
       loader: () => appApi.apiGet(`/analytics/dashboard?year=${year}&month=${monthNumber}`) });
+    await new Promise(appShell.afterPress);
     if (!resourceStore.current(result)) return;
     if (result.status === 'rejected') throw result.error;
     const data = result.value;

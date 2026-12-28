@@ -14,6 +14,7 @@ const checkConsistency = require('./frontend_consistency.cjs');
 const checkReliability = require('./frontend_reliability.cjs');
 const checkDrafts = require('./frontend_drafts.cjs');
 const checkStravaOwnership = require('./frontend_strava_ownership.cjs');
+const checkPresses = require('./frontend_presses.cjs');
 const checkWorkspace = require('./frontend_workspace.cjs');
 const checkResourceEditing = require('./frontend_resource_editing.cjs');
 
@@ -234,6 +235,7 @@ async function run() {
       await withDeadline(() => checkReliability(targetBrowser, baseUrl), 60000, `${prefix} checkReliability`);
       await withDeadline(() => checkDrafts(targetBrowser, baseUrl), 60000, `${prefix} checkDrafts`);
       await withDeadline(() => checkStravaOwnership(targetBrowser, baseUrl), 60000, `${prefix} checkStravaOwnership`);
+      await withDeadline(() => checkPresses(targetBrowser, baseUrl), 60000, `${prefix} checkPresses`);
       await withDeadline(() => checkResourceEditing(targetBrowser, baseUrl), 60000, `${prefix} checkResourceEditing`);
       await withDeadline(() => checkWorkspace(targetBrowser, baseUrl), 120000, workspaceLabel);
     }

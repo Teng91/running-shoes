@@ -46,6 +46,7 @@ let runTotalsRequestId = 0;
 async function renderRunTotalCard() {
   const requestId = ++runTotalsRequestId;
   const result = await resourceStore.read('run-totals', { refresh: false, ownMessage: true, loader: () => appApi.apiGet('/runs/totals') });
+  await new Promise(appShell.afterPress);
   if (!resourceStore.current(result) || requestId !== runTotalsRequestId) return;
   if (result.status === 'rejected') appShell.markPanelStale('shoes'); // read again the next time it is shown
   const card = document.getElementById('run-total');

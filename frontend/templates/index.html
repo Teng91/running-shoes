@@ -388,7 +388,7 @@ window.__appBootLegacyPoll = window.setInterval(function () {
         <p>把每次跑步和鞋款記下來，就能看見訓練節奏，也更清楚每雙鞋子真正承擔了<span class="run-intro-tail">多少里程。</span></p>
         <div class="run-filter">
           <label for="run-month">查看月份</label>
-          <input id="run-month" class="year-select" type="month" data-change="load-runs">
+          <input id="run-month" class="year-select" type="month" data-change="load-runs" data-focusout="restore-run-month">
         </div>
       </div>
       <form class="run-entry" data-submit="add-run">
@@ -716,7 +716,7 @@ window.__appBootLegacyPoll = window.setInterval(function () {
         <p>選擇月份後由 AI 整理當月跑量趨勢、鞋款狀態與退役提醒，報告會自動保存，之後可隨時回看。</p>
         <div class="run-filter">
           <label for="report-month">報告月份</label>
-          <input id="report-month" class="year-select" type="month" data-change="load-saved-report">
+          <input id="report-month" class="year-select" type="month" data-change="load-saved-report" data-focusout="restore-report-month">
         </div>
       </div>
       <div class="run-entry">
