@@ -247,7 +247,7 @@ test('SPEC-047 markup declares UI actions instead of inline JavaScript handlers'
 test('SPEC-047 every declared data action has exactly one registered handler', () => {
   const { context, listeners } = loadUiActions();
   const declared = new Map();
-  for (const [, type, name] of `${htmlSource}\n${scriptSource}`.matchAll(/data-(click|dblclick|change|input|submit|keydown)="([a-z-]+)"/g)) {
+  for (const [, type, name] of `${htmlSource}\n${scriptSource}`.matchAll(/data-(click|dblclick|change|input|submit|keydown|focusout)="([a-z-]+)"/g)) {
     declared.set(`${type}:${name}`, [type, name]);
   }
   for (const [type, name] of declared.values()) {
@@ -255,7 +255,7 @@ test('SPEC-047 every declared data action has exactly one registered handler', (
   }
   const registered = Object.entries(context.UI_ACTIONS).flatMap(([type, actions]) => Object.keys(actions).map(name => `${type}:${name}`));
   assert.deepEqual(registered.filter(key => !declared.has(key)), [], 'no registered action is unused');
-  assert.deepEqual(Object.keys(listeners).sort(), ['change', 'click', 'dblclick', 'input', 'keydown', 'submit']);
+  assert.deepEqual(Object.keys(listeners).sort(), ['change', 'click', 'dblclick', 'focusout', 'input', 'keydown', 'submit']);
 });
 
 test('SPEC-113 features register their own UI actions; duplicates fail and the table freezes', () => {

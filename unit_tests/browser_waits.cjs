@@ -25,4 +25,13 @@ async function waitForAsync(page, predicate, arg = null, { timeout = 30000, inte
   }
 }
 
-module.exports = { waitForAsync };
+// A person's press lasts long enough for the page to replace or move the button before the release.
+async function press(page, locator, { hold = 80 } = {}) {
+  await locator.evaluate(node => node.scrollIntoView({ block: 'center' }));
+  await page.waitForTimeout(100);
+  const box = await locator.boundingBox();
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+  await page.mouse.down(); await page.waitForTimeout(hold); await page.mouse.up();
+}
+
+module.exports = { waitForAsync, press };

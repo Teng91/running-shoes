@@ -154,9 +154,20 @@ function populateRunShoeSelects(selectedId = null) {
   updateRunDateWarning('edit-run');
 }
 
+// An empty field means the current month. While a year is typed (SPEC-186) the month asked for last stays.
 function selectedRunMonth() {
   const value = document.getElementById('run-month').value;
-  return /^\d{4}-\d{2}$/.test(value) ? value : appCalendar.localDateISO().slice(0, 7);
+  if (appCalendar.isChosenMonth(value)) return value;
+  return (value && runController?.state.requestedMonth) || appCalendar.localDateISO().slice(0, 7);
+}
+
+function onRunMonthChange(value) {
+  if (!value || appCalendar.isChosenMonth(value)) return loadRunsForSelectedMonth();
+}
+
+// Leaving the field with an unfinished year shows the month of the list again.
+function restoreRunMonth(input) {
+  if (input.value && !appCalendar.isChosenMonth(input.value)) input.value = selectedRunMonth();
 }
 
 // SPEC-101: the shown month's runs are one of the dashboard resources that appShell.loadData() reads.
@@ -433,14 +444,16 @@ registerUiActions({
     'filter-run-day': element => filterRunDay(element.dataset.date),
   },
   change: {
-    'run-date-warning': element => updateRunDateWarning(element.dataset.form),
+    // SPEC-186: Safari reports a typed date when a button is pressed; the warning would move that button.
+    'run-date-warning': element => appShell.afterPress(() => updateRunDateWarning(element.dataset.form)),
     'run-shoe': element => onRunShoeChange(element.dataset.form),
     'run-activity-hint': element => {
       updateRunActivityHint(element.dataset.form);
       updateRunPacePreview(element.dataset.form);
     },
-    'load-runs': () => loadRunsForSelectedMonth(),
+    'load-runs': element => onRunMonthChange(element.value),
   },
+  focusout: { 'restore-run-month': element => restoreRunMonth(element) },
   input: {
     'run-pace-preview': element => updateRunPacePreview(element.dataset.form),
     'duration-digits': element => formatDurationInput(element),

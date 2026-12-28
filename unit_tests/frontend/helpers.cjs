@@ -45,6 +45,8 @@ function featureContext(globals = {}) {
     registerUiActions() {},
     // SPEC-135: whole scripts register their dialogs and update busy checks on load.
     registerDialog() {}, registerBusyCheck() {},
+    // SPEC-186: nobody presses a button while a test runs, unless it installs the real afterPress.
+    afterPress: draw => draw(),
     // Workspace draft hooks and boot overlay load before feature scripts in assets.json.
     persistWorkspaceDrafts() {}, discardWorkspaceEditor() {}, hideAppBoot() {},
     // SPEC-156: the year selector owns the analysis year; a test sets selectedYear as before.
@@ -182,6 +184,7 @@ function sharedRequestHelpers(context) {
     loadPanelData(...args) {
       panelLoader ||= vm.runInContext(`(() => {
         const markPanelStale = name => appShell.markPanelStale(name);
+        const afterPress = draw => (appShell.afterPress || (now => now()))(draw);
         ${extract('loadPanelData')}
         return loadPanelData;
       })()`, context);
@@ -214,6 +217,7 @@ function chartDoubles(context) {
     // The shell's cache of drawn panels and the analysis year, as a test gives them.
     markPanelStale: name => contextBinding(context, 'renderedPanels')?.delete(name),
     withRequestDeadline: (job, _ms, signal) => job(signal),
+    afterPress: draw => draw(),
     ...sharedRequestHelpers(context),
   };
 }
@@ -295,7 +299,7 @@ function tableHeaders(tbodyId) {
 // SPEC-147: the account calendar of app-state.js (default zone, per-instant offsets, zone switch).
 function installAccountCalendar(context) {
   const state = source.match(/const DEFAULT_ACCOUNT_TIMEZONE = '[^']+';\nlet calendarTimeZone = DEFAULT_ACCOUNT_TIMEZONE;\nconst calendarFormatters = new Map\(\);/)[0];
-  vm.runInContext(state + '\n' + ['calendarFormatter', 'timeZoneOffsetMinutes', 'useCalendarTimeZone', 'appCalendarDate', 'localDateISO']
+  vm.runInContext(state + '\n' + ['calendarFormatter', 'timeZoneOffsetMinutes', 'useCalendarTimeZone', 'appCalendarDate', 'localDateISO', 'isChosenMonth']
     .map(extract).join('\n'), context);
 }
 

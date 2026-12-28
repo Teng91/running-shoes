@@ -258,8 +258,14 @@ registerFeatureReset('shoe-editor', () => shoeModal.close());
 
 // 給舊呼叫處用的精簡 wrapper
 function openAddModal()      { shoeModal.openForCreate(); }
-function openEditModal(i)    { shoeModal.openForEdit((appInlineEdits.inlineTableRows.get('shoe-table') || coreData.shoes)[i], false); }
-function openRetiredEditModal(i) { shoeModal.openForEdit((appInlineEdits.inlineTableRows.get('retired-table') || coreData.retiredShoes)[i], true); }
+// SPEC-186: a button's index is the row as it was drawn; the form opens with that shoe's newest data,
+// which may have arrived since (during this very press, after an inline edit of the same row).
+function shoeInRow(table, shoes, i) {
+  const drawn = (appInlineEdits.inlineTableRows.get(table) || shoes)[i];
+  return shoes.find(shoe => shoe.id === drawn?.id) || drawn;
+}
+function openEditModal(i)    { shoeModal.openForEdit(shoeInRow('shoe-table', coreData.shoes, i), false); }
+function openRetiredEditModal(i) { shoeModal.openForEdit(shoeInRow('retired-table', coreData.retiredShoes, i), true); }
 function closeModal()        { shoeModal.close(); }
 
 // SPEC-107: an open shoe form is saved as a workspace draft and can be resumed later.

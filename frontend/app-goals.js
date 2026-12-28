@@ -97,6 +97,7 @@ async function loadGoalProgress(year) {
         if (value?.year !== year || !Array.isArray(value.months)) throw new Error('年度目標資料格式錯誤');
         return value;
       } });
+    await new Promise(appShell.afterPress);
     if (!resourceStore.current(result)) return;
     if (result.status === 'rejected') throw result.error;
     if (!isCurrentAuthSession(session) || requestId !== goalProgressRequestId || analysisYear() !== year) return;

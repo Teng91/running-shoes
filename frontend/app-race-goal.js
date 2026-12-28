@@ -216,6 +216,7 @@ registerUiActions({
     'save-race-goal': () => saveRaceGoal(),
   },
   change: {
-    'race-plan-hint': () => updateRacePlanHint(),
+    // SPEC-186: like the run date warning, a hint that wraps moves the button being pressed.
+    'race-plan-hint': () => appShell.afterPress(updateRacePlanHint),
   },
 });
