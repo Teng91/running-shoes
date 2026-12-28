@@ -8,7 +8,7 @@ async function inspect(browser,baseUrl,scenario){
  await context.addInitScript(()=>{localStorage.setItem('token','synthetic-audit');localStorage.setItem('username','synthetic-audit');});
  const gate=deferred(),started=deferred();let holdGoal=false,removeShoe=false,holdAnnual=false,annualCalls=0;
  const writes=[],errors=[];
- const shoe={id:1,version:0,brand:'Test',model:'Pair A',nickname:'',date:'2026-01-01',size:'',price:1000,orig_price:2000,mileage:50,expected_mileage:800,monthly_km:60,is_retired:false,categories:['Daily'],discount_percent:50,cost_per_km:20,expected_cost_per_km:1.25,usage_percent:6.25,remaining_mileage_km:750};
+ const shoe={id:1,version:0,brand:'Test',model:'Pair A',date:'2026-01-01',size:'',price:1000,orig_price:2000,mileage:50,expected_mileage:800,monthly_km:60,is_retired:false,categories:['Daily'],discount_percent:50,cost_per_km:20,expected_cost_per_km:1.25,usage_percent:6.25,remaining_mileage_km:750};
  const other={...shoe,id:2,model:'Pair B',date:'2026-02-01'};
  await context.route('**/api/**',async route=>{
   const request=route.request(),name=new URL(request.url()).pathname;let body=[];

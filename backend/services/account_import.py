@@ -71,7 +71,7 @@ def _import_shoes(db: Session, uid: int, backup: AccountBackup, plan: ImportPlan
     for shoe_item in backup.shoes:
         target = plan.existing("shoe", str(shoe_item.id))
         if target is None:
-            data = shoe_item.model_dump(exclude={"id", "is_deleted"})
+            data = shoe_item.model_dump(exclude={"id", "is_deleted", "nickname"})
             data["mileage"] = plan.changes.new_shoe_mileages[shoe_item.id] if update_existing else shoe_item.baseline_mileage
             shoe_row = models.Shoe(user_id=uid, **data, is_deleted=shoe_item.is_deleted)
             db.add(shoe_row)

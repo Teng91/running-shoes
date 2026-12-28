@@ -16,7 +16,6 @@ from backend.read_models import goal_progress
 from backend.read_models import mileage as mileage_stats
 from backend.read_models import shoes as shoe_stats
 from backend.read_models.account_clock import account_today
-from backend.read_models.rounding import round_metric
 from backend.read_models.run_statistics import (
     TRAINING_RUN,
     month_bounds,
@@ -24,6 +23,7 @@ from backend.read_models.run_statistics import (
     run_period,
 )
 from backend.read_models.shoe_statistics import usage_by_shoe
+from backend.rounding import round_metric
 
 REPORT_SECTIONS = ["本月總覽", "趨勢解讀", "鞋款壽命與退役提醒", "下月建議"]
 

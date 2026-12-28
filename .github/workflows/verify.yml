@@ -427,7 +427,7 @@ jobs:
           FLY_API_TOKEN: ${{ secrets.FLY_API_TOKEN }}
         run: |
           if [ -z "$FLY_API_TOKEN" ]; then
-            echo "::error::Secret FLY_API_TOKEN is not set (README: 一次性設定：production environment 與 FLY_API_TOKEN)"
+            echo "::error::Secret FLY_API_TOKEN is not set (docs/operations.md: 一次性設定：production environment 與 FLY_API_TOKEN)"
             exit 1
           fi
       - name: Wake production and record the running release

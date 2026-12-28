@@ -12,8 +12,8 @@ from datetime import date, timedelta
 from sqlalchemy.orm import Session
 
 from backend import models
-from backend.read_models.rounding import round_metric
 from backend.read_models.run_statistics import PACE_RUN
+from backend.rounding import round_metric
 from backend.run_metrics import pace_seconds_per_km
 
 # Riegel's endurance model: T2 = T1 * (D2 / D1) ** 1.06.

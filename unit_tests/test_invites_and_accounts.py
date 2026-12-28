@@ -189,12 +189,13 @@ def _engine(tmp_path, name):
 def test_schema_eleven_adds_invites_and_a_case_insensitive_name_index_then_rolls_back(tmp_path):
     engine, sessions = _engine(tmp_path, "schema11.sqlite")
     run_startup_migrations(engine, sessions)
-    assert schema_version(engine) == 16
+    assert schema_version(engine) == 17
     assert "invites" in inspect(engine).get_table_names()
     assert _name_index(engine)
     script = Path("scripts/rollback_schema_eleven.sql").read_text(encoding="utf-8")
     connection = engine.raw_connection()
     try:
+        connection.executescript(Path("scripts/rollback_schema_seventeen.sql").read_text(encoding="utf-8"))
         connection.executescript(Path("scripts/rollback_schema_sixteen.sql").read_text(encoding="utf-8"))
         connection.executescript(Path("scripts/rollback_schema_fifteen.sql").read_text(encoding="utf-8"))
         connection.executescript(Path("scripts/rollback_schema_fourteen.sql").read_text(encoding="utf-8"))
@@ -209,7 +210,7 @@ def test_schema_eleven_adds_invites_and_a_case_insensitive_name_index_then_rolls
     assert schema_version(engine) == 10
     assert not _name_index(engine)
     run_startup_migrations(engine, sessions)
-    assert schema_version(engine) == 16
+    assert schema_version(engine) == 17
     engine.dispose()
 
 
@@ -223,7 +224,7 @@ def test_schema_eleven_skips_the_name_index_when_old_accounts_differ_only_by_cas
         db.add_all([models.User(username="Same", hashed_password="x"), models.User(username="same", hashed_password="x")])
         db.commit()
     run_startup_migrations(engine, sessions)
-    assert schema_version(engine) == 16, "startup still succeeds"
+    assert schema_version(engine) == 17, "startup still succeeds"
     assert not _name_index(engine)
     engine.dispose()
 
@@ -461,3 +462,19 @@ def test_deleting_invite_preserves_registered_account_and_frees_custom_code(clie
     assert recreated.status_code == 200
     assert recreated.json()["code"] == "RUNNER26"
     assert _register(client, "secondrunner", recreated.json()["code"]).status_code == 200
+
+
+def test_a_stale_admin_page_never_reaches_a_newer_invite(client, monkeypatch):
+    """SPEC-184 AC-3: a deleted invite's id is not given to the next invite."""
+    _settings(monkeypatch, admin_usernames=frozenset({"boss"}))
+    client.post("/api/auth/register", json={"username": "boss", "password": PASSWORD})
+    headers = _login(client, "boss")
+    old = client.post("/api/admin/invites", headers=headers, json={"note": "old", "max_uses": 1}).json()
+    client.delete(f"/api/admin/invites/{old['id']}", headers=headers)
+    assert client.post(f"/api/admin/invites/{old['id']}/delete", headers=headers).status_code == 200
+
+    new = client.post("/api/admin/invites", headers=headers, json={"note": "new", "max_uses": 1}).json()
+    assert new["id"] > old["id"]
+    # The other tab still lists the deleted invite.
+    assert client.delete(f"/api/admin/invites/{old['id']}", headers=headers).status_code == 404
+    assert [(row["note"], row["revoked"]) for row in client.get("/api/admin/invites", headers=headers).json()] == [("new", False)]

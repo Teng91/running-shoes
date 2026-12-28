@@ -4,7 +4,7 @@ import pytest
 from sqlalchemy import event
 
 from backend import forecasting, models
-from backend.read_models import insights
+from backend.read_models import insights, shoe_statistics
 from backend.routers.shoes import list_active, list_retired
 
 
@@ -46,7 +46,7 @@ def test_idle_and_never_worn_pairs_get_no_forecast(db, user_with_token):
                 models.Run(user_id=user.id, shoe_id=new.id, date="2026-12-01", km=5)])  # future: not yet worn
     db.commit()
     as_of = date(2026, 11, 18)
-    batch = forecasting.forecasts_for_shoes(db, user.id, [hiking, new, daily], today=as_of)
+    batch = shoe_statistics.forecasts_for_shoes(db, user.id, [hiking, new, daily], today=as_of)
     assert [batch[shoe.id]["forecast_source"] for shoe in (hiking, new, daily)] == [
         "idle_90_days", "no_runs", "recent_90_days"]
     analysis = insights.shoe_analytics(db, user.id, hiking.id, today=as_of)["lifecycle"]
@@ -74,7 +74,7 @@ def test_a_pair_first_worn_inside_the_window_is_averaged_over_its_days_in_use(db
     db.add(models.Run(user_id=user.id, shoe_id=single.id, date="2026-11-17", km=21))
     db.commit()
     as_of = date(2026, 11, 18)
-    batch = forecasting.forecasts_for_shoes(db, user.id, [new, single], today=as_of)
+    batch = shoe_statistics.forecasts_for_shoes(db, user.id, [new, single], today=as_of)
     rate = round(100 / 20 * 30.4375, 2)
     assert batch[new.id]["forecast_monthly_km"] == batch[new.id]["actual_monthly_km_90_days"] == rate == 152.19
     assert batch[new.id]["forecast_retirement_date"] == (as_of + timedelta(days=round(700 / rate * 30.4375))).isoformat()
@@ -97,7 +97,7 @@ def test_a_pair_worn_under_two_weeks_says_its_rate_uses_the_14_day_floor(db, use
     db.add(models.Run(user_id=user.id, shoe_id=settled.id, date="2026-12-01", km=5))
     db.commit()
     as_of = date(2026, 12, 14)
-    batch = forecasting.forecasts_for_shoes(db, user.id, [fresh, settled], today=as_of)
+    batch = shoe_statistics.forecasts_for_shoes(db, user.id, [fresh, settled], today=as_of)
     assert batch[fresh.id]["forecast_source"] == "first_14_days"
     assert batch[fresh.id]["actual_monthly_km_90_days"] == round(5 / 14 * 30.4375, 2) == 10.87
     assert batch[settled.id]["forecast_source"] == "recent_90_days"
@@ -105,7 +105,7 @@ def test_a_pair_worn_under_two_weeks_says_its_rate_uses_the_14_day_floor(db, use
     assert lifecycle["forecast_source"] == "first_14_days"
     fresh.is_retired = True
     db.commit()
-    retired = forecasting.forecasts_for_shoes(db, user.id, [fresh], today=as_of)[fresh.id]
+    retired = shoe_statistics.forecasts_for_shoes(db, user.id, [fresh], today=as_of)[fresh.id]
     assert retired["forecast_source"] == "retired"
 
 
@@ -130,7 +130,7 @@ def test_batch_forecast_is_scoped_bounded_and_matches_analysis(db, user_with_tok
     ])
     db.commit()
     as_of = date(2026, 10, 19)
-    monkeypatch.setattr(forecasting, "account_today", lambda db, user_id: as_of)
+    monkeypatch.setattr(shoe_statistics, "account_today", lambda db, user_id: as_of)
     queries = []
 
     def count_query(*args):
@@ -143,12 +143,12 @@ def test_batch_forecast_is_scoped_bounded_and_matches_analysis(db, user_with_tok
     user_id = user.id
     event.listen(engine, "before_cursor_execute", count_query)
     try:
-        batch = forecasting.forecasts_for_shoes(db, user_id, [*shoes, foreign], today=as_of)
+        batch = shoe_statistics.forecasts_for_shoes(db, user_id, [*shoes, foreign], today=as_of)
     finally:
         event.remove(engine, "before_cursor_execute", count_query)
     assert len(queries) == 1
     assert set(batch) == {shoes[0].id, shoes[1].id}
-    assert forecasting.forecasts_for_shoes(db, user.id, []) == {}
+    assert shoe_statistics.forecasts_for_shoes(db, user.id, []) == {}
     active = list_active(user, db)
     retired = list_retired(user, db)
     for output in [*active, *retired]:

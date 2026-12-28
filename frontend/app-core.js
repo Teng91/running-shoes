@@ -33,7 +33,8 @@ function markPanelStale(name) {
 
 // SPEC-181: how a panel reads its own analytics: once per key, kept only when valid(value) holds.
 // Returns null when there is nothing to draw: the request is no longer the newest (isLatest) or
-// belongs to an ended session, or it failed, which is logged and read again when the panel is shown.
+// belongs to an ended session, or it failed: the page's load-error banner offers a reload (SPEC-184),
+// and the panel reads it again when it is shown.
 async function loadPanelData(panel, resource, { path, key = '', label, valid, isLatest }) {
   const result = await resourceStore.read(resource, {
     key, refresh: false,
@@ -138,7 +139,6 @@ registerFeatureReset('panel-rendering', resetPanelRendering);
 
 async function loadData({ mutation = null } = {}) {
   const session = captureAuthSession();
-  const error = document.getElementById('data-load-error');
   // Scopes are taken now: a value loaded for another scope (e.g. a run month the user has
   // since left) is not applied.
   const scopes = {};
@@ -156,7 +156,6 @@ async function loadData({ mutation = null } = {}) {
     const [accepted] = resourceStore.accept([result], mutation);
     if (!accepted || !isCurrentAuthSession(session)) return;
     const { resource, value } = accepted;
-    error.hidden = !resourceStore.hasErrors();
     if (accepted.status === 'rejected') {
       if (accepted.error.name !== 'AbortError') console.error('載入資料失敗:', accepted.error);
       return;

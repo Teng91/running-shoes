@@ -20,5 +20,5 @@
 
 - 表格背景資料更新會延後到使用者完成該行內操作；CAS 衝突須重新載入，不能默默套用新版本。
 - 同 key 的重繪共用 pending，但日誌成功失效後可啟動新讀取。不同年度切換採最後 key 的 cache，不新增無上限前端快取。
-- Schema 4 為 additive；每 user/month 一筆 receipt，不隨重試成長。新舊生成服務不可混跑。備份、隔離還原及 schema 3 marker 回滾步驟見 README；回滾會失去生成順序保護。
+- Schema 4 為 additive；每 user/month 一筆 receipt，不隨重試成長。新舊生成服務不可混跑。備份、隔離還原及 schema 3 marker 回滾步驟見[維運手冊](../operations.md)；回滾會失去生成順序保護。
 - 瀏覽器雙引擎驗證真實 DOM／blur，Python 暫存資料庫驗證交錯完成及連線隔離，不能只靠 source pattern 或同 process mutex。

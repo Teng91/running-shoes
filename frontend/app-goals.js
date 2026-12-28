@@ -91,7 +91,7 @@ async function loadGoalProgress(year) {
   const target = document.getElementById('goal-overview');
   target.innerHTML = '<div class="goal-card"><div class="card-sub">目標進度載入中…</div></div>';
   try {
-    const result = await resourceStore.read('goal-progress', { key, refresh: false,
+    const result = await resourceStore.read('goal-progress', { key, refresh: false, ownMessage: true,
       loader: async () => {
         const value = await appApi.apiGet(`/running-goal/year?year=${year}`);
         if (value?.year !== year || !Array.isArray(value.months)) throw new Error('年度目標資料格式錯誤');

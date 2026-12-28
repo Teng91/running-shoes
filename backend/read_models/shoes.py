@@ -4,9 +4,9 @@ from sqlalchemy.orm import Session
 
 from backend import models
 from backend.read_models import insights
-from backend.read_models.rounding import round_metric
 from backend.read_models.shoe_matching import resolve_shoe, shoe_label
 from backend.read_models.shoe_statistics import shoes_by_status
+from backend.rounding import round_metric
 from backend.schemas import SHOE_CATEGORIES
 from backend.shoe_metrics import lifecycle_usage_percent, shoe_lifecycle, shoe_metrics
 
@@ -253,10 +253,7 @@ def shoe_category_status(
                     "other_active_shoes": [f"{s.brand} {s.model}" for s in backup],
                 }
             )
-        all_covered = all(
-            any(s.id != target.id and cat in (s.categories or []) for s in active)
-            for cat in target_cats
-        )
+        all_covered = all(item["covered_after_target_retirement"] for item in coverage)
         return dict(
             ok=True,
             mode="specific_shoe",

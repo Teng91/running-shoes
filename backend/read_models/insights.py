@@ -11,9 +11,9 @@ from backend import models
 from backend.forecasting import retirement_forecast
 from backend.read_models import goal_progress
 from backend.read_models.account_clock import account_today
-from backend.read_models.rounding import round_metric
 from backend.read_models.run_statistics import TRAINING_RUN, month_bounds, run_period
 from backend.read_models.shoe_statistics import shoe_run_statistics, shoes_by_status, usage_by_shoe
+from backend.rounding import round_metric
 from backend.shoe_metrics import lifecycle_usage_percent, shoe_lifecycle, shoe_metrics
 
 

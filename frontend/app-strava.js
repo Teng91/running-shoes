@@ -25,7 +25,6 @@ async function loadStravaHistory() {
   const result = await resourceStore.read('strava-history', { loader: () => appApi.apiGet('/runs/import/strava/history') });
   const [accepted] = resourceStore.accept([result]);
   if (!accepted) return;
-  document.getElementById('data-load-error').hidden = !resourceStore.hasErrors();
   if (result.status === 'rejected') {
     if (result.error.name !== 'AbortError') console.warn('載入 Strava 匯入歷史失敗:', result.error);
     return;

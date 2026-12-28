@@ -3,7 +3,7 @@
 from sqlalchemy.orm import Session
 
 from backend import models
-from backend.read_models.rounding import round_metric
+from backend.rounding import round_metric
 
 
 def monthly_mileage_stats(db: Session, user_id: int) -> dict:

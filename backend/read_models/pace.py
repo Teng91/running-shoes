@@ -12,8 +12,8 @@ from sqlalchemy.orm import Session
 
 from backend import models
 from backend.read_models.race_readiness import goal_pace, race_goal_values, zone_bounds, zone_for
-from backend.read_models.rounding import round_metric
 from backend.read_models.run_statistics import PACE_RUN
+from backend.rounding import round_metric
 from backend.run_metrics import pace_seconds_per_km
 
 ROLLING_DAYS = 30

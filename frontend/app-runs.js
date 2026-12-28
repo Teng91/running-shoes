@@ -299,12 +299,18 @@ async function addRun() {
   }
 }
 
-function openRunModal(runId) {
+function showEditedRunDate(run) {
+  const input = document.getElementById('edit-run-date');
+  input.dataset.savedDate = run.date;
+  input.value = run.date;
   refreshDateLimits();
+}
+
+function openRunModal(runId) {
   const run = runController.state.rows.find(item => item.id === runId);
   if (!run) return;
   runController.openEditor(run);
-  document.getElementById('edit-run-date').value = run.date;
+  showEditedRunDate(run);
   document.getElementById('edit-run-km').value = run.km;
   document.getElementById('edit-run-duration').value = runFormat.formatRunDuration(run.duration_seconds);
   document.getElementById('edit-run-activity').value = run.activity_type || 'road';
@@ -335,7 +341,8 @@ async function saveRun() {
   if (!payload.date || !Number.isFinite(payload.km) || payload.km <= 0 || !payload.shoe_id) {
     error.textContent = '請完整填寫紀錄。'; error.style.display = 'block'; return;
   }
-  if (payload.date > appCalendar.localDateISO()) {
+  // SPEC-184: the date the run already has stays valid after the account moves to an earlier zone.
+  if (payload.date !== snapshot.date && payload.date > appCalendar.localDateISO()) {
     error.textContent = '跑步日期不可晚於今天。'; error.style.display = 'block'; return;
   }
   const duration = readRunDuration('edit-run', payload.km);
@@ -401,7 +408,7 @@ registerWorkspaceEditor('run', {
   },
   resume: draft => {
     runController.openEditor(draft.base);
-    document.getElementById('edit-run-date').value = draft.base.date;
+    showEditedRunDate(draft.base);
     document.getElementById('edit-run-km').value = draft.base.km;
     document.getElementById('edit-run-duration').value = runFormat.formatRunDuration(draft.base.duration_seconds);
     document.getElementById('edit-run-activity').value = draft.base.activity_type || 'road';

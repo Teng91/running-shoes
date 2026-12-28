@@ -7,10 +7,12 @@ from typing import NamedTuple
 from sqlalchemy import case, func
 from sqlalchemy.orm import Session
 
+from backend.forecasting import ShoeForecast, retirement_forecast
 from backend.models import Run, Shoe
-from backend.read_models.rounding import round_metric
+from backend.read_models.account_clock import account_today
 from backend.read_models.run_statistics import PACE_RUN
 from backend.read_models.shoe_matching import DELETED_SHOE_NAME, shoe_label
+from backend.rounding import round_metric
 from backend.run_metrics import pace_seconds_per_km
 
 
@@ -166,3 +168,29 @@ def shoe_run_statistics(
              "activity_type": row.activity_type}
         )
     return result
+
+
+def forecasts_for_shoes(
+    db: Session, user_id: int, shoes: Sequence[Shoe], *, today: date | None = None
+) -> dict[int, ShoeForecast]:
+    """Batch recent mileage in one scoped query, never one query per shoe."""
+    rows = [shoe for shoe in shoes if shoe.user_id == user_id and not shoe.is_deleted]
+    if not rows:
+        return {}
+    as_of = today or account_today(db, user_id)
+    start = (as_of - timedelta(days=89)).isoformat()
+    recent = func.sum(case((Run.date >= start, Run.km), else_=0))
+    totals = {shoe_id: (km, count, first) for shoe_id, km, count, first in db.query(
+        Run.shoe_id, recent, func.count(Run.id), func.min(Run.date)
+    ).filter(
+        Run.user_id == user_id,
+        Run.shoe_id.in_([shoe.id for shoe in rows]),
+        Run.date <= as_of.isoformat(),
+    ).group_by(Run.shoe_id).all()}
+    forecasts = {}
+    for shoe in rows:
+        km_90, count, first = totals.get(shoe.id, (0, 0, None))
+        forecasts[shoe.id] = retirement_forecast(
+            shoe, round_metric(km_90), as_of, has_runs=bool(count), first_run=first
+        )
+    return forecasts

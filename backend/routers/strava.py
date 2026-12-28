@@ -1,9 +1,6 @@
 """Strava CSV upload and import HTTP routes."""
 
 import json
-from collections.abc import Iterator
-from contextlib import contextmanager
-from threading import Lock
 from typing import Any
 from zoneinfo import ZoneInfo
 
@@ -18,27 +15,14 @@ from backend.dependencies import get_db, get_settings
 from backend.rate_limits import enforce_strava_upload_limits
 from backend.read_models.runs import recent_strava_imports
 from backend.routers.errors import service_errors
+from backend.routers.slots import exclusive_slot
 from backend.services import strava_imports
 from backend.settings import Settings, megabytes_label
 
 router = APIRouter(tags=["strava"])
 
+# SPEC-074: one Strava CSV is parsed per process; a 10 MB file takes several copies in memory.
 STRAVA_BUSY_DETAIL = "另一個 Strava 匯入正在處理，請稍後再試。"
-
-
-@contextmanager
-def strava_upload_slot(request: Request) -> Iterator[None]:
-    """Parse one Strava CSV per process (SPEC-074); a 10 MB file takes several copies in memory.
-
-    A busy slot is rejected at once instead of queued, like the backup restore slot.
-    """
-    slot: Lock = request.app.state.strava_upload_slot
-    if not slot.acquire(blocking=False):
-        raise HTTPException(429, detail=STRAVA_BUSY_DETAIL, headers={"Retry-After": "5"})
-    try:
-        yield
-    finally:
-        slot.release()
 
 
 def _parse_strava_csv(
@@ -164,7 +148,7 @@ async def preview_strava_import(
     db: Session = Depends(get_db),
 ):
     user_id = current_user.id
-    with strava_upload_slot(request):
+    with exclusive_slot(request.app.state.strava_upload_slot, STRAVA_BUSY_DETAIL):
         # Inside the slot, so a busy rejection does not spend the account's budget.
         await run_in_threadpool(enforce_strava_upload_limits, request, user_id)
         raw = await _read_strava_upload(file, config.max_strava_csv_bytes)
@@ -188,7 +172,7 @@ async def import_strava_runs(
     db: Session = Depends(get_db),
 ):
     user_id = current_user.id
-    with strava_upload_slot(request):
+    with exclusive_slot(request.app.state.strava_upload_slot, STRAVA_BUSY_DETAIL):
         await run_in_threadpool(enforce_strava_upload_limits, request, user_id)
         raw = await _read_strava_upload(file, config.max_strava_csv_bytes)
         return await run_in_threadpool(

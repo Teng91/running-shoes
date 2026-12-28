@@ -14,7 +14,7 @@ from backend.clock import DEFAULT_TIMEZONE, MAX_TIMEZONE_LENGTH
 from backend.credentials import get_password_hash
 from backend.database import Base
 
-CURRENT_SCHEMA_VERSION = 16
+CURRENT_SCHEMA_VERSION = 17
 
 
 def _migrate_preview_tokens(engine: Engine) -> None:
@@ -197,6 +197,21 @@ def _migrate_schema_sixteen(engine: Engine) -> None:
     cast(Table, models.RaceResult.__table__).create(bind=engine, checkfirst=True)
 
 
+def _migrate_schema_seventeen(engine: Engine) -> None:
+    """Shoe nicknames, added by schema 3, are gone (SPEC-183).
+
+    The audit triggers name every audited column and SQLite refuses to drop a column a trigger
+    uses, so the shoe triggers go first; install_audit_triggers() rebuilds them right after.
+    """
+    if "nickname" not in _columns(engine, "shoes"):
+        return
+    with engine.begin() as connection:
+        connection.exec_driver_sql("BEGIN IMMEDIATE")
+        for action in ("insert", "update", "delete"):
+            connection.exec_driver_sql(f"DROP TRIGGER IF EXISTS audit_shoes_{action}")
+        connection.exec_driver_sql("ALTER TABLE shoes DROP COLUMN nickname")
+
+
 def _ensure_lookup_indexes(engine: Engine) -> None:
     """Indexes that only speed up reads (SPEC-089, SPEC-178).
 
@@ -280,12 +295,6 @@ def run_startup_migrations(
     _add_mileage_baselines(engine)
     _add_run_provenance_and_indexes(engine)
     _migrate_shoe_categories(engine)
-    # Schema 3 adds display-only nicknames without rewriting mileage or versions.
-    if applied_version < 3 and "nickname" not in _columns(engine, "shoes"):
-        with engine.begin() as connection:
-            connection.execute(text(
-                "ALTER TABLE shoes ADD COLUMN nickname VARCHAR(80) NOT NULL DEFAULT ''"
-            ))
     # Schema 4 adds one latest-generation receipt per user/month. Saved reports
     # remain untouched, and no empty placeholder report becomes visible.
     if applied_version < 4:
@@ -305,6 +314,7 @@ def run_startup_migrations(
     _migrate_schema_fourteen(engine)
     _migrate_schema_fifteen(engine)
     _migrate_schema_sixteen(engine)
+    _migrate_schema_seventeen(engine)
     _ensure_lookup_indexes(engine)
     _sync_entity_sequences(engine)
     install_audit_triggers(engine)
@@ -492,7 +502,7 @@ def _migrate_shoe_categories(engine: Engine) -> None:
 
 def _sync_entity_sequences(engine: Engine) -> None:
     with engine.begin() as connection:
-        for table in ("users", "runs", "monthly_mileages", "race_results"):
+        for table in ("users", "runs", "monthly_mileages", "race_results", "invites"):
             connection.execute(text(
                 f"INSERT INTO entity_sequences (name,next_id) SELECT :name,coalesce(max(id),0)+1 FROM {table} WHERE 1 "
                 "ON CONFLICT(name) DO UPDATE SET next_id=max(entity_sequences.next_id,excluded.next_id)"

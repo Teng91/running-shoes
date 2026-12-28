@@ -11,11 +11,11 @@ from unit_tests.test_run_pace import client, headers
 __all__ = ["client"]
 
 
-def _owner(db, name, nickname=""):
+def _owner(db, name):
     user = User(username=name, hashed_password="synthetic")
     db.add(user)
     db.flush()
-    shoe = Shoe(user_id=user.id, brand="Mizuno", model="Sky", nickname=nickname, date="2025-01-01")
+    shoe = Shoe(user_id=user.id, brand="Mizuno", model="Sky", date="2025-01-01")
     db.add(shoe)
     db.flush()
     return user, shoe
@@ -33,7 +33,7 @@ def _bests(result, key):
 
 
 def test_a_longer_run_holds_a_shorter_best_at_its_average_pace(db):
-    user, shoe = _owner(db, "pb-longer", nickname="比賽鞋")
+    user, shoe = _owner(db, "pb-longer")
     _runs(db, user, shoe,
           # A half at 4:40/km beats every 5K and 10K run below, so it holds both bests.
           ("2026-03-01", 21.0975, 5907, "road"),
@@ -50,7 +50,7 @@ def test_a_longer_run_holds_a_shorter_best_at_its_average_pace(db):
     assert [(row["rank"], row["seconds"], row["date"]) for row in five] == [
         (1, 1350, "2026-04-03"), (2, 1375, "2026-04-05"), (3, 1400, "2026-03-01")]
     assert five[0] == {"rank": 1, "seconds": 1350, "pace": 270, "date": "2026-04-03", "run_km": 4.97,
-                       "from_longer_run": False, "shoe": "Mizuno Sky（比賽鞋）"}
+                       "from_longer_run": False, "shoe": "Mizuno Sky"}
     assert five[2]["from_longer_run"] is True and five[2]["run_km"] == 21.1
 
     # 16 km at 4:35 beats the half at 4:40 over 10K and 15K; the 10 km run at 4:50 is third.
@@ -94,7 +94,7 @@ def test_a_tie_goes_to_the_run_that_set_it_first_and_only_three_are_kept(db):
 
 
 def test_a_deleted_shoe_keeps_its_best_but_never_shows_its_name(db, client):
-    user, shoe = _owner(db, "pb-deleted", nickname="比賽鞋")
+    user, shoe = _owner(db, "pb-deleted")
     kept = Shoe(user_id=user.id, brand="Asics", model="Novablast", date="2025-01-01")
     db.add(kept)
     db.flush()
@@ -106,13 +106,13 @@ def test_a_deleted_shoe_keeps_its_best_but_never_shows_its_name(db, client):
     response = client.get("/api/analytics/personal-bests", headers=headers(user))
     assert response.status_code == 200
     five = next(item for item in response.json()["distances"] if item["key"] == "5k")["bests"]
-    # The run still counts; only the deleted shoe's name and nickname are masked.
+    # The run still counts; only the deleted shoe's name is masked.
     assert [(row["seconds"], row["shoe"]) for row in five] == [(1400, "鞋款已刪除"), (1500, "Asics Novablast")]
-    assert "Mizuno" not in response.text and "比賽鞋" not in response.text
+    assert "Mizuno" not in response.text
 
 
 def test_shoe_names_masks_deleted_shoes_like_every_other_read_model(db):
-    user, shoe = _owner(db, "pb-names", nickname="比賽鞋")
+    user, shoe = _owner(db, "pb-names")
     kept = Shoe(user_id=user.id, brand="Asics", model="Novablast", date="2025-01-01")
     db.add(kept)
     shoe.is_deleted = True

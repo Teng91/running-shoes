@@ -56,7 +56,7 @@ class ShoeModal {
   constructor() {
     this.el = document.getElementById('modal');
     this.formIds = {
-      nickname: 'f-nickname', brand: 'f-brand', model: 'f-model', date: 'f-date', size: 'f-size',
+      brand: 'f-brand', model: 'f-model', date: 'f-date', size: 'f-size',
       price: 'f-price', orig: 'f-orig', mileage: 'f-mileage',
       expected: 'f-expected'
     };
@@ -194,7 +194,6 @@ class ShoeModal {
     const get = id => document.getElementById(id).value;
     const num = id => parseFloat(get(id)) || 0;
     return {
-      nickname: get('f-nickname').trim(),
       brand: get('f-brand').trim(),
       model: get('f-model').trim(),
       date: get('f-date'),

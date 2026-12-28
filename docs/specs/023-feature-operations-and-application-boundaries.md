@@ -55,14 +55,16 @@
 - [x] AC-7：Given 有效或不存在的具名測試引用，When docs-check 執行，Then 有效引用通過，錯誤引用顯示檔案與測試名稱。
 - [x] AC-8：Given 合成 browser 失敗，When CI upload／download diagnostics，Then screenshot、trace 與錯誤可驗證，無真實帳號內容。
 
+暱稱由 [SPEC-183](183-remove-shoe-nickname.md) 移除（schema 17），AC-3 與 AC-4 改由選單名稱的 escaping 與 schema 17 的升級測試驗證。
+
 ## Test traceability
 
 | AC | Named regression / gate |
 | --- | --- |
 | AC-1 | `unit_tests/frontend/feature-operations.test.cjs::SPEC-023 operation owners preserve identity after reset and isolate independent features`；`unit_tests/frontend/monthly-records.test.cjs::SPEC-039 the monthly tab has no records table, add form or edit dialog` |
 | AC-2 | `unit_tests/frontend/feature-operations.test.cjs::SPEC-023 operation owners preserve identity after reset and isolate independent features`；`unit_tests/frontend/feature-operations.test.cjs::SPEC-023 shoe save preserves an edited draft and rebases its optimistic version`；`unit_tests/frontend/draft-resources.test.cjs::SPEC-024 shoe transitions preserve only new edits and retain the server state`；`unit_tests/frontend/auth-editors.test.cjs::all shoe mutations lock their snapshot and leave replacement drafts and sessions untouched` |
-| AC-3 | `unit_tests/frontend/feature-operations.test.cjs::SPEC-023 shoe selectors distinguish duplicate models and escape nicknames`；`unit_tests/test_feature_boundaries.py::test_nickname_persists_is_scoped_and_survives_account_and_safe_csv_exports` |
-| AC-4 | `unit_tests/test_feature_boundaries.py::test_schema_three_nickname_upgrade_preserves_ids_mileage_versions_and_is_idempotent` |
+| AC-3 | `unit_tests/frontend/feature-operations.test.cjs::SPEC-023 shoe selectors distinguish duplicate models and escape their names`；`unit_tests/test_account_restore.py::test_an_archive_from_before_schema_seventeen_restores_without_its_nicknames` |
+| AC-4 | `unit_tests/test_migrations.py::test_schema_seventeen_drops_the_nickname_and_the_rollback_brings_an_empty_one_back` |
 | AC-5 | `unit_tests/test_feature_boundaries.py::test_account_services_enforce_capacity_credentials_and_revocation`；`unit_tests/test_feature_boundaries.py::test_goal_service_is_user_scoped_rejects_stale_versions_and_rolls_back`；`unit_tests/test_auth_concurrency.py::test_overlapping_password_changes_reject_stale_snapshot_and_revoke_tokens`；`python3 scripts/task.py architecture-check` |
 | AC-6 | `unit_tests/frontend/feature-operations.test.cjs::SPEC-023 mutation refresh limits requests and preserves unrelated caches`；`unit_tests/frontend/feature-operations.test.cjs::SPEC-023 overlapping full and mutation reloads reject stale resources and retain unrelated results` |
 | AC-7 | `unit_tests/test_docs_harness.py::test_named_traceability_resolves_python_classes_parameters_and_node_titles`；`unit_tests/test_docs_harness.py::test_new_spec_traceability_rejects_file_only_and_missing_named_cases` |

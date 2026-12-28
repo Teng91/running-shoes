@@ -9,11 +9,11 @@ function elements() {
 }
 
 const shoes = [
-  { id: 1, brand: 'Mizuno', model: 'Rider', nickname: '日常' },
-  { id: 4, brand: 'Mizuno', model: 'Neo', nickname: '' },
-  { id: 3, brand: 'PUMA', model: 'Nitro', nickname: '<b>x</b>' },
+  { id: 1, brand: 'Mizuno', model: 'Rider' },
+  { id: 4, brand: 'Mizuno', model: 'Neo' },
+  { id: 3, brand: 'PUMA', model: 'Nitro <b>x</b>' },
 ];
-const retiredShoes = [{ id: 2, brand: 'Mizuno', model: 'Sky', nickname: '' }];
+const retiredShoes = [{ id: 2, brand: 'Mizuno', model: 'Sky' }];
 const esc = value => String(value).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 
 function context(nodes, globals = {}) {
@@ -93,7 +93,7 @@ test('SPEC-040 year review lays out the backend summary for the shared year', as
   const html = nodes['year-review'].innerHTML;
   assert.match(html, /總跑量<\/div><div class="review-value">1200\.0 km<\/div><div class="review-sub">比 2024 年 \+20%（1000\.0 km）<br>年度目標 1500\.0 km 的 80%/);
   assert.match(html, /150 次.*140 天有跑（38\.4% 的日子）/);
-  assert.match(html, /最長一次.*42\.2 km.*10\/12 · PUMA Nitro（&lt;b&gt;x&lt;\/b&gt;）/);
+  assert.match(html, /最長一次.*42\.2 km.*10\/12 · PUMA Nitro &lt;b&gt;x&lt;\/b&gt;/);
   assert.match(html, /最多的月份.*10 月.*180\.0 km/);
   assert.match(html, /買鞋.*2 雙.*NT\$ 9,000 · 每 km NT\$ 7\.5/);
 });
@@ -162,13 +162,13 @@ test('SPEC-040 distance mix stacks bucket counts per active shoe and names the l
   vm.runInContext(`let distanceMixRequestId = 0;\nconst DISTANCE_COLORS = ${colors};\n${['brandColor', 'shoeColor', 'shoeName', 'renderDistanceMix'].map(extract).join('\n')}`, ctx);
   await ctx.renderDistanceMix();
   const { config } = ctx.chartInstances.distanceMix;
-  assert.deepEqual(config.data.labels, ['Mizuno Rider（日常）', 'PUMA Nitro（<b>x</b>）']);
+  assert.deepEqual(config.data.labels, ['Mizuno Rider', 'PUMA Nitro <b>x</b>']);
   assert.deepEqual(Array.from(config.data.datasets, row => row.label), ['<5 km', '5–10 km', '10–15 km', '15–20 km', '≥20 km']);
   assert.deepEqual(Array.from(config.data.datasets, row => row.backgroundColor), ['#ef4444', '#eab308', '#22c55e', '#3b82f6', '#a855f7']);
   assert.deepEqual(config.data.datasets[3].data, [0, 2]);
   assert.equal(config.options.scales.x.stacked, true);
   assert.equal(nodes['distance-mix-canvas'].style.height, '140px');
-  assert.equal(nodes['distance-mix-note'].textContent, '15 km 以上的長跑最常穿 PUMA Nitro（<b>x</b>）（3 次）。');
+  assert.equal(nodes['distance-mix-note'].textContent, '15 km 以上的長跑最常穿 PUMA Nitro <b>x</b>（3 次）。');
 });
 
 test('SPEC-040 phones use a fixed bottom tab bar while the header menu keeps account actions', () => {

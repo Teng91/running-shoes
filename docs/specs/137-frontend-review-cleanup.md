@@ -94,7 +94,7 @@
 - [x] AC-1：Given 樣式與樣板，When 檢查 token，Then CSS 用到的每個 token 都有定義（或由 script 在執行時設定），定義的都有用到，review 列出的未使用 token 不存在。
 - [x] AC-2：Given 淺色主題，When 計算對比，Then 警示、錯誤、`--accent-light` 文字對卡片至少 4.5:1，Strava 徽章對自己的底色至少 4.5:1；樣式不再寫死 `#0b1015`、`#ff7a3d` 或引用未定義的 `--warning`。
 - [x] AC-3：Given 死碼與重複規則，When 檢查，Then `.inline-add`、`.metric-source`、文字輸入框規則、`fetchRunPages` 不存在，`[hidden]` 只宣告一次，啟動畫面的版面只寫在 inline style。
-- [x] AC-4：Given 跑鞋視窗，When 在欄位按 Enter、按刪除／移動／取消或點背景，Then 經 `data-submit`／`data-click`／對話框登記處理，`app-shoes.js` 沒有 `.onclick` 或 `style.display`；暱稱獨立一列，品牌與鞋款同列。
+- [x] AC-4：Given 跑鞋視窗，When 在欄位按 Enter、按刪除／移動／取消或點背景，Then 經 `data-submit`／`data-click`／對話框登記處理，`app-shoes.js` 沒有 `.onclick` 或 `style.display`；品牌與鞋款同列（暱稱欄位由 SPEC-183 移除）。
 - [x] AC-5：Given 樣板，When 產生頁面，Then 沒有 inline style，隱私說明與 logo 各一份來源，登入／主畫面以 `hidden` 切換，文案是「訓練分析」與「今日免費模型」。
 - [x] AC-6：Given 頁面，When 載入，Then 每個原生模組以與 `import()` 相同的 URL 預先載入，且樣式載入 script 仍最先執行。
 

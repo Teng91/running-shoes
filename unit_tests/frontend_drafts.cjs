@@ -11,7 +11,7 @@ module.exports = async function checkDrafts(browser, baseUrl) {
       localStorage.setItem('token', 'synthetic-drafts');
       localStorage.setItem('username', 'drafts-user');
     });
-    let shoe = { id: 7, brand: 'Test', model: 'Runner', nickname: '', date: '2026-01-01',
+    let shoe = { id: 7, brand: 'Test', model: 'Runner', date: '2026-01-01',
       size: '', price: 1000, orig_price: 2000, mileage: 50, expected_mileage: 800,
       monthly_km: 60, is_retired: false, version: 3, categories: ['Daily'],
       discount_percent: 50, cost_per_km: 20, expected_cost_per_km: 1.25,
@@ -81,7 +81,7 @@ module.exports = async function checkDrafts(browser, baseUrl) {
     await page.evaluate(() => switchTab('shoes'));
     await page.locator('#shoe-table .btn-edit').first().click();
     await page.locator('#btn-move').click(); await shoePending;
-    await page.locator('#f-nickname').fill('new nickname draft'); holdShoe();
+    await page.locator('#f-size').fill('new size draft'); holdShoe();
     await page.waitForFunction(() => !shoeModal.saving);
     assert.equal(await page.locator('#modal').isVisible(), true);
     assert.equal(await page.locator('#btn-move').textContent(), '移至現役');
@@ -90,10 +90,10 @@ module.exports = async function checkDrafts(browser, baseUrl) {
     assert.equal(shoe.is_retired, true);
     await page.locator('#modal .btn-primary').click();
     await page.locator('#modal').waitFor({ state: 'hidden' });
-    assert.deepEqual(shoeWrites[1], { nickname: 'new nickname draft', expected_version: 4 });
+    assert.deepEqual(shoeWrites[1], { size: 'new size draft', expected_version: 4 });
     assert.equal(shoe.is_retired, true); assert.equal(shoe.monthly_km, 60);
     assert.deepEqual(errors, []);
-    console.log(`PASS ${browser.browserType().name()} SPEC-024: blurred goal drafts, pending goal edits and retirement followed by nickname save`);
+    console.log(`PASS ${browser.browserType().name()} SPEC-024: blurred goal drafts, pending goal edits and retirement followed by a size save`);
   } catch (error) {
     await saveFailure(context, page, 'drafts-' + browser.browserType().name(), error);
     throw error;

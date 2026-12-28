@@ -59,7 +59,8 @@ function featureContext(globals = {}) {
   };
   context.resourceStore = createResourceStore({ session: {
     capture: () => context.captureAuthSession(), current: value => context.isCurrentAuthSession(value),
-  } });
+  // SPEC-184: the real banner owner, when the test's document has that element.
+  }, onErrors: failed => { if (context.document?.getElementById?.('data-load-error')) context.showDataLoadErrors(failed); } });
   const owners = new Map();
   context.getFormOperations = name => {
     if (!owners.has(name)) owners.set(name, createFormOperations({
@@ -67,7 +68,7 @@ function featureContext(globals = {}) {
     }));
     return owners.get(name);
   };
-  vm.runInContext(['applyCoreResource', 'beginInlineEdit', 'finishInlineEdit', 'preserveInlineTable', 'readForm', 'matchesForm', 'shoeLabel', 'invalidateDataResources', 'refreshCoreData', 'registerResourceCaches', 'goalFormValues', 'goalStartYearOptions', 'setGoalField', 'setGoalSettingsOpen', 'updateGoalYearlyHint', 'prepareGoalForm', 'formatRunDuration', 'formatPace', 'writeStoredValue'].map(extract).join('\n'), context);
+  vm.runInContext(['applyCoreResource', 'beginInlineEdit', 'finishInlineEdit', 'preserveInlineTable', 'readForm', 'matchesForm', 'shoeLabel', 'showDataLoadErrors', 'invalidateDataResources', 'refreshCoreData', 'registerResourceCaches', 'goalFormValues', 'goalStartYearOptions', 'setGoalField', 'setGoalSettingsOpen', 'updateGoalYearlyHint', 'prepareGoalForm', 'formatRunDuration', 'formatPace', 'writeStoredValue'].map(extract).join('\n'), context);
   // SPEC-060 pace helpers are shared by run creation, editing and rendering.
   vm.runInContext(source.match(/const RUN_PACE_MIN_SECONDS = \d+;\s*const RUN_PACE_MAX_SECONDS = \d+;\s*(?:\/\/[^\n]*\n\s*)?const RUN_SHOE_ONLY_PACE_MAX_SECONDS = \d+;/)[0] + '\n'
     + ['parseRunDuration', 'groupDurationDigits', 'formatDurationInput', 'runPaceMaxSeconds', 'runPaceRangeText', 'plausibleRunPace', 'updateRunPacePreview', 'readRunDuration'].map(extract).join('\n'), context);
@@ -274,14 +275,14 @@ function streamContext() {
 
 function editContext() {
   const elements = new Proxy({}, { get: (target, id) => target[id] ||= {
-    value: '', style: {}, classList: { add() {}, remove() {} },
+    value: '', style: {}, dataset: {}, classList: { add() {}, remove() {} },
   } });
   const context = runContext({ document: { getElementById: id => elements[id] },
     captureAuthSession: () => ({ current: true }), isCurrentAuthSession: session => session.current,
     refreshDateLimits() {}, populateRunShoeSelects() {}, localDateISO: () => '2026-10-19', loadData: async () => {},
     translateError: value => value, confirm: () => true, alert() {},
   });
-  vm.runInContext(['openRunModal', 'closeRunModal', 'saveRun', 'deleteEditingRun'].map(extract).join('\n'), context);
+  vm.runInContext(['showEditedRunDate', 'openRunModal', 'closeRunModal', 'saveRun', 'deleteEditingRun'].map(extract).join('\n'), context);
   return { context, elements };
 }
 

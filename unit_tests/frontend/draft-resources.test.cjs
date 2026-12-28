@@ -1,4 +1,4 @@
-const { test, assert, vm, extract, panelWiring, source, runContext } = require('./helpers.cjs');
+const { test, assert, vm, extract, panelWiring, source, runContext, htmlSource } = require('./helpers.cjs');
 function deferred() { let resolve; const promise = new Promise(r => { resolve = r; }); return { promise, resolve }; }
 function nodes() {
   const primary = {};
@@ -19,7 +19,7 @@ test('SPEC-024 shoe transitions preserve only new edits and retain the server st
       shoes: [], confirm: () => true, alert: assert.fail, loadData: async () => {},
     });
     vm.runInContext(definition + '\nglobalThis.Modal = ShoeModal;', context);
-    const original = { id: 7, version: 3, nickname: '', brand: 'Test', model: 'Runner', date: '2026-01-01',
+    const original = { id: 7, version: 3, brand: 'Test', model: 'Runner', date: '2026-01-01',
       size: '', price: 1000, orig_price: 2000, mileage: 50, expected_mileage: 800,
       monthly_km: retired ? 0 : 60, is_retired: retired, categories: ['Daily'] };
     context.apiPut = (_, payload) => {
@@ -27,18 +27,18 @@ test('SPEC-024 shoe transitions preserve only new edits and retain the server st
       return writes.length === 1 ? pending.promise : Promise.resolve({ ...original, ...writes[0], ...payload, version: 5 });
     };
     const modal = new context.Modal(); modal.openForEdit(original, retired);
-    const moving = modal.move(); elements['f-nickname'].value = 'new nickname';
+    const moving = modal.move(); elements['f-size'].value = 'US 9';
     if (editMileage) {
       elements['f-mileage'].value = '80';
       categories[0].checked = false; categories[1].checked = true;
     }
     pending.resolve({ ...original, ...writes[0], version: 4 }); await moving;
     assert.equal(modal.mode, retired ? 'editActive' : 'editRetired');
-    assert.equal(modal.context.shoe.version, 4); assert.equal(elements['f-nickname'].value, 'new nickname');
+    assert.equal(modal.context.shoe.version, 4); assert.equal(elements['f-size'].value, 'US 9');
     assert.equal('monthly_km' in writes[0], false, 'moving no longer sends a monthly km');
     await modal.submit();
     assert.deepEqual(JSON.parse(JSON.stringify(writes[1])), {
-      nickname: 'new nickname', ...(editMileage ? { mileage: 80, categories: ['Race'] } : {}), expected_version: 4,
+      size: 'US 9', ...(editMileage ? { mileage: 80, categories: ['Race'] } : {}), expected_version: 4,
     });
   }
 });
@@ -138,4 +138,46 @@ test('SPEC-024 coalesced dashboard loads apply run rows once despite partial fai
   assert.equal(elements['data-load-error'].hidden, false);
   context.invalidateDataResources(['goal']);
   assert.equal(elements['data-load-error'].hidden, true, 'acknowledged goal write clears its recovered read error');
+});
+
+test('SPEC-184 the store tells its owner about every failed read except those with their own message', async () => {
+  const { createResourceStore } = await import('../../frontend/runtime/resource-store.mjs');
+  let session = { id: 1 }; const heard = [];
+  const store = createResourceStore({ session: { capture: () => session, current: value => value === session },
+    onErrors: failed => heard.push(failed) });
+  const fail = () => { throw Error('offline'); };
+  await store.read('race-readiness', { loader: fail });
+  assert.deepEqual(heard.splice(0), [true], 'a chart read that fails is announced on its own');
+  await store.read('goal-progress', { loader: fail, ownMessage: true });
+  assert.match(store.getError('goal-progress').message, /offline/);
+  store.invalidate(['race-readiness']);
+  assert.equal(heard.at(-1), false, 'a view with its own error text never raises the banner');
+  await store.read('race-readiness', { loader: fail });
+  await store.read('race-readiness', { loader: () => 1 });
+  assert.equal(heard.at(-1), false, 'a successful reload clears it');
+  await store.read('race-readiness', { loader: fail });
+  store.reset();
+  assert.equal(heard.at(-1), false, 'signing out hides it');
+  // A read that belongs to the previous account says nothing.
+  heard.length = 0;
+  const late = deferred(), pending = store.read('pace-analysis', { loader: () => late.promise.then(fail) });
+  await new Promise(setImmediate); session = { id: 2 }; late.resolve(); await pending;
+  assert.equal(store.hasErrors(), false); assert.equal(heard.includes(true), false);
+});
+
+test('SPEC-184 a failed chart read shows the banner at once, and an unrelated save neither shows nor hides it', async () => {
+  const elements = nodes(); elements['data-load-error'].hidden = true;
+  let offline = true;
+  const context = runContext({ document: { getElementById: id => elements[id] }, refreshPanels() {}, console: { error() {} },
+    apiGet: async () => { if (offline) throw Error('offline'); return { runs: [], rolling: [] }; } });
+  const read = () => context.resourceStore.read('pace-analysis', { loader: () => context.apiGet('/analytics/pace') });
+  await read();
+  assert.equal(elements['data-load-error'].hidden, false, 'nothing else has to be saved first');
+  context.invalidateDataResources(['goal']);
+  assert.equal(elements['data-load-error'].hidden, false, 'the chart is still missing');
+  offline = false; await read();
+  assert.equal(elements['data-load-error'].hidden, true);
+  context.invalidateDataResources(['goal']);
+  assert.equal(elements['data-load-error'].hidden, true);
+  assert.match(htmlSource, /id="data-load-error"[^>]*hidden>[\s\S]{0,80}部分資料載入失敗，畫面可能不是最新的。/);
 });

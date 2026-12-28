@@ -11,7 +11,7 @@ from zoneinfo import ZoneInfo
 
 from backend import schemas
 from backend.clock import DEFAULT_TIMEZONE, DEFAULT_ZONE, local_today
-from backend.read_models.rounding import round_metric
+from backend.rounding import round_metric
 from backend.run_metrics import counts_toward_training, is_plausible_duration
 
 

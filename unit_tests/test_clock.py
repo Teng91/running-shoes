@@ -5,7 +5,7 @@ from zoneinfo import ZoneInfo
 import pytest
 
 from backend import clock
-from backend.read_models.rounding import round_metric
+from backend.rounding import round_metric
 
 
 def _frozen_now(monkeypatch, instant: datetime) -> None:

@@ -1,7 +1,7 @@
 """Canonical shoe cost and lifecycle arithmetic (no HTTP or AI concerns)."""
 
 from backend.models import Shoe
-from backend.read_models.rounding import round_metric
+from backend.rounding import round_metric
 
 # One lifespan policy for every page, alert and AI tool (SPEC-055): from 80% of the
 # expected mileage watch the pair; from 90% prepare a replacement. The frontend mirrors

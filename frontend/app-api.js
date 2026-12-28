@@ -138,7 +138,7 @@ function authHeaders() {
 // unit_tests/fixtures/refused_fields.json ties these patterns to the backend's own messages.
 const FIELD_LABELS_ZH = {
   username: '帳號', password: '密碼', old_password: '密碼', new_password: '密碼',
-  nickname: '暱稱', brand: '品牌', model: '鞋款', date: '日期', size: '尺寸', price: '買價', orig_price: '原價',
+  brand: '品牌', model: '鞋款', date: '日期', size: '尺寸', price: '買價', orig_price: '原價',
   mileage: '跑鞋里程', expected_mileage: '預期里程', categories: '用途',
   km: '距離', duration_seconds: '跑步時間', monthly_km: '每月目標', start_year: '開始年份',
   race_name: '比賽名稱', race_date: '比賽日期', distance_km: '比賽距離', target_seconds: '目標時間',

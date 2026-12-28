@@ -69,7 +69,7 @@
 | AC-6 | `unit_tests/test_task_runner.py::test_browser_jobs_are_independent_and_keep_timeout_diagnostics` |
 | AC-7 | `unit_tests/test_docs_harness.py::test_current_document_contracts_are_valid` |
 
-雙引擎整合：`python3 scripts/task.py frontend-e2e` 於 `unit_tests/frontend_drafts.cjs` 以合成 API／真實 DOM 驗證退役→保留暱稱→再儲存、目標失焦→切主題及等待儲存→修改→再儲存。
+雙引擎整合：`python3 scripts/task.py frontend-e2e` 於 `unit_tests/frontend_drafts.cjs` 以合成 API／真實 DOM 驗證退役→保留未儲存的欄位→再儲存、目標失焦→切主題及等待儲存→修改→再儲存。
 
 本機驗證：`python3 scripts/task.py verify-all` 通過，462 Python／95 Node／95.26% backend branch coverage，40 組版面、Chromium／WebKit E2E 及 PWA 無跳過；10 個 Agent evals 通過，合成 diagnostics 產生與內容驗證通過。拆分後 CI 的實際執行結果以該 commit 的 Actions run 為準。
 

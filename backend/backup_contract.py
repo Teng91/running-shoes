@@ -9,7 +9,7 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_valida
 
 from backend import models, schemas
 from backend.clock import latest_today
-from backend.read_models.rounding import round_metric
+from backend.rounding import round_metric
 from backend.run_metrics import DEFAULT_ACTIVITY_TYPE, counts_toward_training, is_plausible_duration
 from backend.services.errors import Invalid
 from backend.services.fingerprints import payload_hash
@@ -37,6 +37,9 @@ ARCHIVE_LIMITS = {"shoes": 5000,
 class BackupShoe(schemas.ShoeCreate):
     model_config = ConfigDict(extra="forbid")
     id: schemas.SqliteInteger = Field(gt=0)
+    # Shoes had a nickname until schema 17 (SPEC-183). Older archives still carry it and v1
+    # fingerprints cover it, so it is read, but no shoe stores it and new archives leave it out.
+    nickname: str = Field(default="", max_length=80)
     baseline_mileage: float | None = Field(default=None, ge=0, le=1_000_000, allow_inf_nan=False)
     is_deleted: bool = False
 

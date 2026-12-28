@@ -5,7 +5,6 @@
 // Pace axes are reversed so that faster is higher.
 let racePrepRequestId = 0;
 let personalBestsRequestId = 0;
-const PACE_CHART_KEYS = ['paceTrend', 'raceLong', 'raceIntensity'];
 const PACE_DAY_MS = 86400000;
 
 // SPEC-161: these cards change only when new data arrives, so the next account must not see this
@@ -26,10 +25,6 @@ function paceDayNumber(iso) {
 function paceDayLabel(dayNumber) {
   const value = new Date(dayNumber * PACE_DAY_MS);
   return `${value.getUTCFullYear()}/${value.getUTCMonth() + 1}`;
-}
-
-function destroyPaceCharts() {
-  appCharts.dropCharts(...PACE_CHART_KEYS);
 }
 
 function paceAxis(textColor, gridColor) {
@@ -54,20 +49,32 @@ async function renderPaceAnalysis() {
     load('race-readiness', '/analytics/race', value => value && 'goal' in value),
     load('pace-analysis', '/analytics/pace', value => Array.isArray(value?.runs) && Array.isArray(value?.rolling)),
   ]);
-  if (!race || !pace) return;
+  // SPEC-184: the race cards and the plan do not need the pace trend, nor the other way round; a
+  // read that failed leaves its own half as it was, and the load-error banner offers a reload.
+  if (requestId !== racePrepRequestId || (!race && !pace)) return;
   // Race preparation that arrives on another tab is drawn when the panel is shown again.
   if (document.querySelector('.tab-panel.active')?.dataset.panel !== 'monthly') {
     appShell.markPanelStale('monthly');
     return;
   }
-  destroyPaceCharts();
-  raceGoalViews.forEach(view => view(race.goal));
   const colors = {
     text: getThemeColor('--text-dim', '#8b8d9a'), grid: getThemeColor('--chart-grid', '#f1f5f9'),
     primary: getThemeColor('--chart-1', '#c8ff3c'), soft: getThemeColor('--chart-1-soft', 'rgba(200, 255, 60, .38)'),
     secondary: getThemeColor('--chart-2', '#2fd8f0'), warn: getThemeColor('--chart-warn', '#ff8a1f'),
     muted: getThemeColor('--chart-muted', '#6b7684'),
   };
+  const raceDrawn = race && renderRacePreparation(race, colors, requestId);
+  if (pace) {
+    appCharts.dropCharts('paceTrend');
+    if (pace.timed_run_count) renderPaceTrendChart(pace, colors);
+    else document.getElementById('pace-trend-note').textContent = '還沒有填跑步時間的紀錄。';
+  }
+  await raceDrawn;
+}
+
+async function renderRacePreparation(race, colors, requestId) {
+  appCharts.dropCharts('raceLong', 'raceIntensity');
+  raceGoalViews.forEach(view => view(race.goal));
   renderRaceCards(race);
   const planShown = renderRacePlan(race, requestId);
   if (race.goal) {
@@ -77,8 +84,6 @@ async function renderPaceAnalysis() {
     document.getElementById('race-long-note').textContent = '按「設定比賽」填目標賽事，就會依比賽距離檢查長距離準備。';
     document.getElementById('race-intensity-note').textContent = '設定目標時間後，會依目標配速把每次跑步分成輕鬆、穩定、比賽配速與更快。';
   }
-  if (pace.timed_run_count) renderPaceTrendChart(pace, colors);
-  else document.getElementById('pace-trend-note').textContent = '還沒有填跑步時間的紀錄。';
   try {
     await planShown;
   } catch (error) {

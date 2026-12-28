@@ -439,6 +439,20 @@ def test_read_models_never_depend_on_application_services():
         assert check_architecture.forbidden_dependency_chain(path, ("backend.services",)) is None, path
 
 
+def test_root_rules_never_import_read_models(tmp_path, monkeypatch):
+    """SPEC-184 AC-6: read models build on the backend root modules, never the other way round."""
+    backend = check_architecture.ROOT / "backend"
+    assert check_architecture.root_read_model_imports(backend) == []
+    assert all((backend / name).is_file() for name in check_architecture.READ_MODEL_ADAPTERS)
+    monkeypatch.setattr(check_architecture, "ROOT", tmp_path)
+    (tmp_path / "backend" / "read_models").mkdir(parents=True)
+    (tmp_path / "backend" / "read_models" / "shoes.py").write_text("", encoding="utf-8")
+    (tmp_path / "backend" / "metrics.py").write_text("from backend.read_models import shoes\n", encoding="utf-8")
+    (tmp_path / "backend" / "report_llm.py").write_text("import backend.read_models.shoes\n", encoding="utf-8")
+    assert check_architecture.root_read_model_imports(tmp_path / "backend") == [
+        "backend/metrics.py imports backend.read_models", "backend/metrics.py imports backend.read_models.shoes"]
+
+
 def test_tool_adapters_never_build_queries(tmp_path, monkeypatch):
     """SPEC-139: agent tools read through read models; a query in a tool is reported."""
     assert check_architecture.tool_query_violations(check_architecture.ROOT / "backend" / "tools") == []

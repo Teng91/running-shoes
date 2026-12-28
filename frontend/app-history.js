@@ -6,7 +6,7 @@ async function loadWorkspaceHistory(more = false) {
   const target = document.getElementById('workspace-history');
   if (!more) target.textContent = '載入異動紀錄…';
   try {
-    const result = await resourceStore.read('history', { key: String(cursor || ''),
+    const result = await resourceStore.read('history', { key: String(cursor || ''), ownMessage: true,
       loader: () => appApi.apiGet('/history?limit=30' + (cursor ? '&before=' + cursor : '')) });
     if (!resourceStore.current(result) || !isCurrentAuthSession(session) || request !== workspaceHistory.request) return;
     if (result.status === 'rejected') throw result.error;

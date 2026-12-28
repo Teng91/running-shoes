@@ -9,9 +9,9 @@ async function fixture(browser, url, scenario) {
   await context.addInitScript(() => { localStorage.setItem('token', 'synthetic-review'); localStorage.setItem('username', 'synthetic-review'); });
   const gate = deferred(), started = deferred();
   let km = 0, importCalls = 0, historyCalls = 0;
-  let retired = false, nickname = '', shoeWrites = [], runWrites = [], runShoeId = scenario === 'deleted-run' ? 999 : 1;
+  let retired = false, size = '', shoeWrites = [], runWrites = [], runShoeId = scenario === 'deleted-run' ? 999 : 1;
   if (['deleted-run', 'slow'].includes(scenario)) km = 5;
-  const shoe = { id: 1, version: 1, nickname: '', brand: 'Test', model: 'Runner', date: '2026-01-01', size: '', price: 800, orig_price: 1000,
+  const shoe = { id: 1, version: 1, brand: 'Test', model: 'Runner', date: '2026-01-01', size: '', price: 800, orig_price: 1000,
     mileage: 0, expected_mileage: 800, monthly_km: 60, is_retired: false, categories: ['Daily'], discount_percent: 80,
     cost_per_km: null, expected_cost_per_km: 1, usage_percent: 0, remaining_mileage_km: 800 };
   const errors = [];
@@ -24,8 +24,8 @@ async function fixture(browser, url, scenario) {
     } else if (name === '/api/shoes/1' && request.method() === 'PUT') {
       const payload = request.postDataJSON(); shoeWrites.push(payload);
       if (payload.is_retired !== undefined) retired = payload.is_retired;
-      if (payload.nickname !== undefined) nickname = payload.nickname;
-      body = { ...shoe, ...payload, is_retired: retired, nickname, version: 2 };
+      if (payload.size !== undefined) size = payload.size;
+      body = { ...shoe, ...payload, is_retired: retired, size, version: 2 };
     } else if (name === '/api/runs/import/strava/history') {
       historyCalls++;
       body = importCalls ? [{ id: 1, imported_at: '2026-10-23T00:00:00+00:00', start_date: '2026-09-01', end_date: '2026-09-30', latest_run_date: '2026-09-28', imported_count: 1, imported_km: 5, duplicate_count: 0, unmapped_count: 0, invalid_count: 0 }] : [];
@@ -42,8 +42,8 @@ async function fixture(browser, url, scenario) {
       km = request.postDataJSON().km; body = { id: 1, version: 0, ...request.postDataJSON() };
     } else if (request.method() !== 'GET') throw Error('Unexpected mutation: ' + name);
     else if (name === '/api/auth/me') body = { username: 'synthetic-review' };
-    else if (name === '/api/shoes/active') body = retired ? [] : [{ ...shoe, nickname, mileage: km, version: km ? 2 : 1 }];
-    else if (name === '/api/shoes/retired') body = retired ? [{ ...shoe, nickname, is_retired: true, monthly_km: 0, version: 2 }] : [];
+    else if (name === '/api/shoes/active') body = retired ? [] : [{ ...shoe, size, mileage: km, version: km ? 2 : 1 }];
+    else if (name === '/api/shoes/retired') body = retired ? [{ ...shoe, size, is_retired: true, monthly_km: 0, version: 2 }] : [];
     else if (name === '/api/monthly-mileage') body = [{ id: 1, year: 2026, month: 10, km, adjustment_km: 0, version: km ? 1 : 0 }];
     else if (name === '/api/running-goal' && scenario === 'slow') { started.resolve(); await gate.promise; body = { version: 0, start_year: 2026, monthly_km: 125, yearly_km: 1500 }; }
     else if (name === '/api/running-goal') body = { version: 0, start_year: 2026, monthly_km: 125, yearly_km: 1500 };
@@ -82,16 +82,16 @@ async function fixture(browser, url, scenario) {
     } else if (scenario === 'move') {
       await page.evaluate(() => switchTab('shoes'));
       await page.locator('#shoe-table .btn-edit').first().click();
-      await page.locator('#f-nickname').fill('unsaved nickname before move');
+      await page.locator('#f-size').fill('unsaved size before move');
       await page.locator('#btn-move').click();
       await page.waitForFunction(() => !shoeModal.saving);
       assert.equal(await page.locator('#modal').isVisible(), true);
-      assert.equal(await page.locator('#f-nickname').inputValue(), 'unsaved nickname before move');
-      assert.equal(retired, true); assert.equal(nickname, '');
-      assert.equal(shoeWrites.length, 1); assert.equal(shoeWrites[0].nickname, undefined);
+      assert.equal(await page.locator('#f-size').inputValue(), 'unsaved size before move');
+      assert.equal(retired, true); assert.equal(size, '');
+      assert.equal(shoeWrites.length, 1); assert.equal(shoeWrites[0].size, undefined);
       await page.locator('#modal .btn-primary').click();
       await page.locator('#modal').waitFor({ state: 'hidden' });
-      assert.deepEqual(shoeWrites[1], { nickname: 'unsaved nickname before move', expected_version: 2 });
+      assert.deepEqual(shoeWrites[1], { size: 'unsaved size before move', expected_version: 2 });
       assert.equal(retired, true);
     } else {
       const chooseFile = async name => {

@@ -457,7 +457,7 @@ def test_a_week_is_split_into_runs_without_the_plan_or_the_database():
     assert race_plan_runs.runs_per_week(13, 4) == 3 and race_plan_runs.runs_per_week(40, 4) == 6
     imported = {node.module for node in ast.walk(ast.parse(inspect.getsource(race_plan_runs)))
                 if isinstance(node, ast.ImportFrom)}
-    assert imported == {"__future__", "backend.read_models.race_readiness", "backend.read_models.rounding"}
+    assert imported == {"__future__", "backend.read_models.race_readiness", "backend.rounding"}
 
 
 def test_the_race_form_mirrors_the_default_plan_lengths():

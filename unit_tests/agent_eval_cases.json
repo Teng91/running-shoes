@@ -96,6 +96,33 @@
     "expected_database_tools": ["race_training_plan"],
     "expected_web_queries": 0,
     "tools_offered": true
+  },
+  {
+    "id": "last-year-without-pronoun",
+    "message": "去年跑了多少？",
+    "expected_database_tools": ["year_review"],
+    "expected_web_queries": 0,
+    "tools_offered": true
+  },
+  {
+    "id": "whole-year-without-pronoun",
+    "message": "整年跑得怎麼樣？",
+    "expected_database_tools": ["year_review"],
+    "expected_web_queries": 0,
+    "tools_offered": true
+  },
+  {
+    "id": "this-past-year-without-pronoun",
+    "message": "這一年跑量如何？",
+    "expected_database_tools": ["monthly_mileage_stats", "year_review"],
+    "expected_web_queries": 0,
+    "tools_offered": true
+  },
+  {
+    "id": "last-year-product-research",
+    "message": "去年上市的 Adidas Evo SL 評價如何？",
+    "expected_database_tools": [],
+    "expected_web_queries": 2,
+    "tools_offered": true
   }
 ]
-

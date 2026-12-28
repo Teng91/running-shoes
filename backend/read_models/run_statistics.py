@@ -8,7 +8,7 @@ from sqlalchemy import case, func
 from sqlalchemy.orm import Session
 
 from backend.models import Run
-from backend.read_models.rounding import round_metric
+from backend.rounding import round_metric
 from backend.run_metrics import PACE_ACTIVITY_TYPES, TRAINING_ACTIVITY_TYPES
 
 # SPEC-096: shared filters. Volume, goals and streaks read training runs; pace

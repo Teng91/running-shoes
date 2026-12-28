@@ -2,15 +2,13 @@
 
 from backend import models
 
-# 已軟刪除或找不到的鞋款一律以此標示，不揭露原名與暱稱；所有 read model 共用。
+# 已軟刪除或找不到的鞋款一律以此標示，不揭露原名；所有 read model 共用。
 DELETED_SHOE_NAME = "鞋款已刪除"
 
 
-def shoe_label(brand: str, model: str, *, deleted: bool = False, nickname: str | None = None) -> str:
-    """A shoe's display name; a soft-deleted shoe never shows its original name or nickname."""
-    if deleted:
-        return DELETED_SHOE_NAME
-    return f"{brand} {model}" + (f"（{nickname}）" if nickname else "")
+def shoe_label(brand: str, model: str, *, deleted: bool = False) -> str:
+    """A shoe's display name; a soft-deleted shoe never shows its original name."""
+    return DELETED_SHOE_NAME if deleted else f"{brand} {model}"
 
 
 def resolve_shoe(
