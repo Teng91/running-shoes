@@ -1,5 +1,6 @@
 """Application middleware that is independent from the composition root."""
 
+import logging
 import threading
 import time
 from collections import OrderedDict
@@ -10,6 +11,8 @@ from fastapi.responses import JSONResponse
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 from backend.settings import Settings, megabytes_label
+
+logger = logging.getLogger("running_shoes.http")
 
 # Applied to every HTTP response (SPEC-054). The page's script/style policy is a
 # build-time <meta> CSP in index.html because it carries hashes of the shell's
@@ -46,6 +49,43 @@ class SecurityHeadersMiddleware:
             await send(message)
 
         await self.app(scope, receive, send_with_security_headers)
+
+
+class UnhandledErrorMiddleware:
+    """Answer an unhandled exception from inside the header middlewares.
+
+    Starlette's own 500 comes from outside every ``add_middleware()`` layer, even with an
+    ``Exception`` handler registered, so it would carry neither the hardening headers nor
+    X-Request-ID. The exception goes to the server log only, never into the response.
+    """
+
+    def __init__(self, app: ASGIApp):
+        self.app = app
+
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        if scope["type"] != "http":
+            await self.app(scope, receive, send)
+            return
+        response_started = False
+
+        async def track_start(message: Message) -> None:
+            nonlocal response_started
+            if message["type"] == "http.response.start":
+                response_started = True
+            await send(message)
+
+        try:
+            await self.app(scope, receive, track_start)
+        except Exception:
+            # A response that is already streaming cannot become a 500: let the server cut it off.
+            if response_started:
+                raise
+            logger.exception("Unhandled error (request_id=%s)", scope.get("state", {}).get("request_id"))
+            detail = "伺服器發生錯誤，請稍後再試。"
+            response = JSONResponse(
+                {"detail": detail, "error": {"code": "internal_error", "message": detail}}, status_code=500,
+            )
+            await response(scope, receive, send)
 
 
 def _client_network(value: str) -> str | None:

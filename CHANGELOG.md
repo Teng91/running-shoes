@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+### Fixed
+- **網址過長時不再回 500**（TENG-85、#292）：網址其中一段超過 255 位元組時和其他未知網址一樣回首頁，不會在 server log 留下 traceback。
+- **500 回應也帶 `X-Request-ID` 與安全標頭**（TENG-85、#292）：未處理的錯誤改回 JSON（`error.code` 為 `internal_error`）和中性訊息，不含例外內容；server log 以同一個 request ID 記錄原因，回報問題時可以對照。已開始串流的回應仍直接中斷。
+
 ### Security
 - **每 IP 限流與登入鎖定把 IPv6 的 `/64` 網段視為同一來源**（TENG-82、#289）：以前用完整位址計算，同一台電腦在自己的網段內換位址就不受每 IP 上限限制，還能累積 100 次失敗，讓已知帳號從任何地方都不能登入。IPv4 不變，IPv4-mapped 位址（`::ffff:a.b.c.d`）視為原本的 IPv4。
 
