@@ -154,6 +154,23 @@ async function press(page, locator) {
   await page.mouse.down(); await page.waitForTimeout(80); await page.mouse.up();
 }
 
+// Moves a date by one key press. WebKit on Linux (the CI container) draws a date as one piece
+// without parts to edit, so keys do nothing there: the next day is set instead, and reported at
+// once like a picker, or on blur, when Safari on a Mac reports a typed date.
+async function stepDate(page, input, key, { reportOnBlur = false } = {}) {
+  await input.focus();
+  const before = await input.inputValue();
+  await page.keyboard.press(key);
+  if (await input.inputValue() !== before) return;
+  await input.evaluate((node, { days, onBlur }) => {
+    const day = new Date(node.value + 'T00:00:00Z');
+    day.setUTCDate(day.getUTCDate() + days);
+    node.value = day.toISOString().slice(0, 10);
+    const report = () => node.dispatchEvent(new Event('change', { bubbles: true }));
+    if (onBlur) node.addEventListener('blur', report, { once: true }); else report();
+  }, { days: key === 'ArrowUp' ? 1 : -1, onBlur: reportOnBlur });
+}
+
 // SPEC-185: Chromium reports a typed date at every key, WebKit when the field loses the focus.
 async function checkDateEdits(page, previewCalls) {
   const start = page.locator('#strava-start-date'), modal = page.locator('#strava-modal');
@@ -166,14 +183,13 @@ async function checkDateEdits(page, previewCalls) {
   };
   await open();
   const before = previewCalls(), original = await start.inputValue();
-  await start.focus();
-  for (let key = 0; key < 8; key++) { await page.keyboard.press('ArrowUp'); await page.waitForTimeout(60); }
+  for (let key = 0; key < 8; key++) { await stepDate(page, start, 'ArrowUp'); await page.waitForTimeout(60); }
   await start.evaluate(node => node.blur());
   assert.notEqual(await start.inputValue(), original);
   await previewed();
   assert.equal(previewCalls() - before, 1, 'typing a date uploads the file once');
 
-  await start.focus(); await page.keyboard.press('ArrowUp');
+  await stepDate(page, start, 'ArrowUp', { reportOnBlur: true });
   await press(page, modal.getByRole('button', { name: '取消', exact: true }));
   await modal.waitFor({ state: 'hidden', timeout: 2000 });
   const closed = previewCalls();
@@ -182,7 +198,7 @@ async function checkDateEdits(page, previewCalls) {
 
   // The same press after editing the date of a new run, with its form scrolled out of view.
   await page.setViewportSize({ width: 1280, height: 420 });
-  await page.locator('#run-date').focus(); await page.keyboard.press('ArrowDown');
+  await stepDate(page, page.locator('#run-date'), 'ArrowDown', { reportOnBlur: true });
   await press(page, page.locator('#run-table .btn-edit').first());
   await page.locator('#run-modal').waitFor({ state: 'visible', timeout: 2000 });
 }
