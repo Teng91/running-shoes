@@ -706,6 +706,7 @@ flowchart LR
 - **限流**：`rate_limits.consume()` 把同一請求的所有視窗放在一個交易，滿了就整筆回滾；限額來自 `app.state.settings`，不再保留記憶體桶。SPEC-071 再加上 AI 的每帳號與全站 24 小時視窗，限流桶保留 24 小時。限流使用 `create_rate_limit_engine()` 另建的 5 條連線，不和請求 session 共用連線池：請求常在 session 還占著連線時計數，共用時足夠多的同時請求會互相等待（TENG-87）。請求也不得再向自己 session 的連線池取第二條；`services/accounts.py` 在 bcrypt 前先歸還連線。
 - **稽核 trigger**：每次啟動依目前欄位重建，避免舊欄位清單使快照不完整或使寫入失敗。
 - **Strava**：`strava_import.parse_activity_dates()` 把 UTC 時間戳轉為帳號時區的日期（SPEC-147，路由以 `clock.zone_for(current_user)` 傳入）。`date_corrections()` 只修正仍停在舊 UTC 日期的既有活動（只對 `Asia/Taipei` 帳號），`services/strava_imports.py` 在匯入交易中移動日期與月跑量。
+- **v5.8.3**：接續自己的表格內儲存（SPEC-187）。`app-shoes.js` 的 `sendShoeEdit()` 是鞋款修改、移動與刪除送出版本的唯一入口：先等 `inlineSaves` 裡同一雙鞋的儲存，只有期間全是本頁自己的儲存時才用新版本。伺服器的版本檢查與依賴方向不變。
 - **v5.8.2**：按住按鈕時不重畫（SPEC-186）。`app-core.js` 的 `appShell.afterPress(draw)` 是唯一的延後點：`refreshPanels()`、`renderActivePanel()`、`loadPanelData()` 與會移動版面的日期提醒都經過它，自行讀取的功能先 `await new Promise(appShell.afterPress)` 再重畫。`appCalendar.isChosenMonth()` 判斷月份是否輸入完成。依賴方向不變。
 - **v5.8.1**：登入前切換主題與日期編輯修正（SPEC-185）。`runtime/strava-controller.mjs` 的 `schedulePreview()` 擁有改日期後的等待，新的預覽、匯入與關閉視窗會取消它；`app-core.js` 沒登入時只套用主題不重畫分頁；`app-dates.js` 只在日期上限改變時寫入。依賴方向不變。
 - **v5.8.0**：移除鞋款暱稱（SPEC-183）與總檢查修正（SPEC-184）。

@@ -1,5 +1,6 @@
 // SPEC-186: a press that starts while the page is about to change still reaches its button, and a
-// month field asks for nothing while its year is typed. Synthetic HTTP, both engines.
+// month field asks for nothing while its year is typed. SPEC-187: editing a shoe again while its
+// inline save is on its way continues from that save. Synthetic HTTP, both engines.
 const assert = require('node:assert/strict');
 const { startArtifacts, saveFailure, closeBrowser } = require('../scripts/browser_artifacts.cjs');
 const { press } = require('./browser_waits.cjs');
@@ -20,7 +21,8 @@ const bodies = {
 };
 
 async function openApp(context, baseUrl) {
-  const seen = { writes: [], months: [] }, errors = [];
+  const seen = { writes: [], months: [], edits: [] }, errors = [];
+  const shoes = bodies['/api/shoes/active'].map(row => ({ ...row }));
   await context.addInitScript(() => { localStorage.setItem('token', 'synthetic-press'); localStorage.setItem('username', 'synthetic-press'); });
   await context.route('**/api/**', async route => {
     const request = route.request(), { pathname, searchParams } = new URL(request.url());
@@ -28,17 +30,26 @@ async function openApp(context, baseUrl) {
       seen.writes.push(request.postDataJSON());
       return route.fulfill({ json: { id: 9, version: 0, ...request.postDataJSON() } });
     }
+    if (pathname.startsWith('/api/shoes/') && request.method() === 'PUT') {
+      const row = shoes.find(item => item.id === Number(pathname.split('/').pop())), edit = request.postDataJSON();
+      const { expected_version: version, ...changes } = edit;
+      seen.edits.push(edit);
+      await new Promise(resolve => setTimeout(resolve, 300));
+      if (version !== row.version) return route.fulfill({ status: 409, json: { detail: '鞋款已被更新，請重新載入後再編輯' } });
+      return route.fulfill({ json: Object.assign(row, changes, { version: version + 1 }) });
+    }
     if (request.method() !== 'GET') throw new Error('Unexpected mutation: ' + pathname);
     if (pathname === '/api/runs') seen.months.push(`${searchParams.get('year')}-${searchParams.get('month')}`);
     if (pathname.startsWith('/api/reports/')) {
       seen.months.push(pathname.slice('/api/reports/'.length));
       return route.fulfill({ status: 404, json: { detail: 'none' } });
     }
-    return route.fulfill({ json: bodies[pathname] ?? [] });
+    return route.fulfill({ json: pathname === '/api/shoes/active' ? shoes : bodies[pathname] ?? [] });
   });
   const page = await context.newPage();
   page.setDefaultTimeout(10000);
   page.on('pageerror', error => errors.push(error.message));
+  page.on('dialog', dialog => { errors.push(dialog.message()); return dialog.dismiss(); });
   await page.clock.setFixedTime(new Date('2026-10-23T12:00:00Z'));
   await page.goto(baseUrl, { waitUntil: 'networkidle' });
   await page.locator('#app-boot').waitFor({ state: 'hidden' });
@@ -58,6 +69,30 @@ async function checkInlineEdit(page) {
   // The held redraw runs right after the click and takes the finished field away.
   await page.waitForFunction(() => !document.querySelector('.inline-input'), null, { timeout: 2000 });
   await page.keyboard.press('Escape');
+}
+
+// Two cells and the form of one row, each edited before the save of the previous one has arrived.
+async function checkEditDuringSave(page, seen, errors) {
+  const cell = field => page.locator(`#shoe-table td[data-field="${field}"]`).first();
+  const edit = async (field, value) => { await cell(field).dblclick(); await cell(field).locator('.inline-input').fill(value); };
+  await edit('mileage', '60');
+  await edit('expected_mileage', '700');
+  await press(page, page.locator('#shoe-table .btn-edit').first());
+  await page.locator('#f-size').fill('US 9');
+  await page.waitForFunction(() => document.getElementById('f-expected').value === '700', null, { timeout: 3000 });
+  assert.deepEqual([await page.locator('#f-mileage').inputValue(), await page.locator('#f-size').inputValue()], ['60', 'US 9']);
+  await page.locator('#f-size').press('Enter');
+  await page.locator('#modal').waitFor({ state: 'hidden', timeout: 3000 });
+  await idle(page);
+  await edit('mileage', '70');
+  await press(page, page.locator('#shoe-table .btn-edit').first());
+  await page.locator('#f-size').fill('US 10');
+  await page.locator('#f-size').press('Enter'); // before the inline save has arrived
+  await page.locator('#modal').waitFor({ state: 'hidden', timeout: 3000 });
+  await idle(page);
+  assert.deepEqual(seen.edits, [{ mileage: 60, expected_version: 1 }, { expected_mileage: 700, expected_version: 2 },
+    { size: 'US 9', expected_version: 3 }, { mileage: 70, expected_version: 4 }, { size: 'US 10', expected_version: 5 }]);
+  assert.deepEqual(errors, [], 'nothing is refused');
 }
 
 // Coming back to the window reads everything again, and here the answers arrive within the press.
@@ -126,11 +161,12 @@ module.exports = async function checkPresses(browser, baseUrl) {
     const app = await openApp(context, baseUrl);
     page = app.page;
     await checkInlineEdit(page);
+    await checkEditDuringSave(page, app.seen, app.errors);
     await checkReturn(page);
     await checkDateWarning(page, app.seen);
     await checkMonthTyping(page, app.seen);
     assert.deepEqual(app.errors, []);
-    console.log('PASS', browser.browserType().name(), 'SPEC-186 presses survive redraws; typed years ask for nothing');
+    console.log('PASS', browser.browserType().name(), 'SPEC-186 presses survive redraws; typed years ask for nothing; SPEC-187 edits continue from the inline save');
   } catch (error) { await saveFailure(context, page, 'presses-' + browser.browserType().name(), error); throw error; }
   finally { await closeBrowser(context); }
 };

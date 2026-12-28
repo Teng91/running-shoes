@@ -1,3 +1,37 @@
+// SPEC-187: the last inline save of each shoe, by ID, and the version it started from. Whatever is
+// edited next was drawn before that save arrived, so it waits for the save and continues from it.
+const inlineSaves = new Map();
+
+// The shoe as this page last saved it, when only its own inline saves changed the shoe since it was
+// shown; null when there is none or when the shoe also changed elsewhere.
+async function ownLaterSave(shoe) {
+  const save = inlineSaves.get(shoe.id);
+  const saved = await save?.done.catch(() => null);
+  return saved && save.from <= shoe.version && shoe.version < saved.version ? saved : null;
+}
+
+// Sends an edit with the version its shoe was shown at, or with the one of this page's own later
+// save. A change from elsewhere still ends in a version conflict.
+function sendShoeEdit(shoe, send) {
+  if (!inlineSaves.has(shoe.id)) return send(shoe.version);
+  const session = captureAuthSession();
+  return ownLaterSave(shoe).then(saved => {
+    requireAuthSession(session);
+    return send((saved || shoe).version);
+  });
+}
+
+function saveInline(shoe, changes) {
+  const earlier = inlineSaves.get(shoe.id);
+  const save = { from: shoe.version };
+  save.done = sendShoeEdit(shoe, version => {
+    if (version !== shoe.version) save.from = earlier.from;
+    return appApi.apiPut('/shoes/' + shoe.id, { ...changes, expected_version: version });
+  });
+  inlineSaves.set(shoe.id, save);
+  return save.done;
+}
+
 // ====== Inline Edit (double-click) ======
 // 現役與退役共用的表格內即時編輯：差別只在操作哪個陣列（arr）
 async function inlineEditRow(arr, idx, field, el) {
@@ -20,7 +54,7 @@ async function inlineEditRow(arr, idx, field, el) {
     const changed = shoe[field] == null || val !== Number(shoe[field]);
     if (Number.isFinite(val) && val >= 0 && changed) {
       try {
-        await appApi.apiPut('/shoes/' + shoe.id, { [field]: val, expected_version: shoe.version });
+        await saveInline(shoe, { [field]: val });
         if (operations.current(operation)) {
           discardWorkspaceEditor('shoe', shoe.id);
           persistWorkspaceDrafts();
@@ -90,6 +124,18 @@ class ShoeModal {
     });
     this.context.draftBase = this._payload();
     this._show();
+    void this._followInlineSave(this.context);
+  }
+
+  // SPEC-187: a form opened while its row is still being saved shows the saved shoe once it arrives;
+  // what was typed in the meantime stays.
+  async _followInlineSave(context) {
+    if (!inlineSaves.has(context.shoe.id)) return;
+    const opened = this._formSnapshot();
+    const saved = await ownLaterSave(context.shoe);
+    if (!saved || this.context !== context || context.saving || !isCurrentAuthSession(context.session)) return;
+    this._rebase(context, saved, opened);
+    persistWorkspaceDrafts();
   }
 
   // ── 內部邏輯 ──────────────────────────────────────────────
@@ -215,7 +261,7 @@ class ShoeModal {
     return this._mutate(context, () => {
       if (context.mode === 'create') return appApi.apiPost('/shoes', data);
       const changes = Object.fromEntries(Object.entries(data).filter(([key, value]) => JSON.stringify(value) !== JSON.stringify((context.draftBase || context.shoe)[key])));
-      return appApi.apiPut('/shoes/' + context.shoe.id, { ...changes, expected_version: context.shoe.version });
+      return sendShoeEdit(context.shoe, version => appApi.apiPut('/shoes/' + context.shoe.id, { ...changes, expected_version: version }));
     }, '儲存失敗');
   }
 
@@ -226,7 +272,7 @@ class ShoeModal {
     if (!confirm(`確定刪除 ${shoe.brand} ${shoe.model}？跑步紀錄會保留；誤刪可到「資料與同步」的異動歷史復原。`)) return;
     return this._mutate(
       context,
-      () => appApi.apiDelete('/shoes/' + shoe.id + '?expected_version=' + (shoe.version || 0)),
+      () => sendShoeEdit(shoe, version => appApi.apiDelete('/shoes/' + shoe.id + '?expected_version=' + (version || 0))),
       '刪除失敗',
       null,
       { forceClose: true },
@@ -239,7 +285,6 @@ class ShoeModal {
     const shoe = context.shoe;
     const targetRetired = context.mode === 'editActive';
     if (!confirm(`確定要移至${targetRetired ? '退役' : '現役'}？`)) return;
-    const payload = { is_retired: targetRetired, expected_version: shoe.version };
     // Movement acknowledges only lifecycle fields; unsaved descriptive fields retain
     // their original baseline, including edits made before clicking Move.
     const baseline = this._formSnapshot();
@@ -248,13 +293,14 @@ class ShoeModal {
       baseline.fields[id] = String(context.draftBase[key] ?? '');
     }
     baseline.categories = JSON.stringify(context.draftBase.categories);
-    return this._mutate(context, () => appApi.apiPut('/shoes/' + shoe.id, payload), '移動失敗', baseline);
+    return this._mutate(context, () => sendShoeEdit(shoe, version => appApi.apiPut('/shoes/' + shoe.id,
+      { is_retired: targetRetired, expected_version: version })), '移動失敗', baseline);
   }
 }
 
 // 初始化一次
 const shoeModal = new ShoeModal();
-registerFeatureReset('shoe-editor', () => shoeModal.close());
+registerFeatureReset('shoe-editor', () => { shoeModal.close(); inlineSaves.clear(); });
 
 // 給舊呼叫處用的精簡 wrapper
 function openAddModal()      { shoeModal.openForCreate(); }
