@@ -240,7 +240,8 @@ def ready_schema_version(db: Session) -> int:
     """Probe responsiveness, required tables and the current schema version."""
     try:
         db.execute(text("SELECT 1"))
-        tables = set(inspect(db.get_bind()).get_table_names())
+        # The session's own connection: inspecting the engine would take a second one (TENG-87).
+        tables = set(inspect(db.connection()).get_table_names())
         if not READY_TABLES.issubset(tables):
             raise DatabaseNotReady("database schema is incomplete")
         if "schema_metadata" not in tables:
