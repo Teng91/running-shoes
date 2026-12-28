@@ -25,6 +25,7 @@ from backend.middleware import (
     ApiRateLimitMiddleware,
     ApiRequestLimiter,
     SecurityHeadersMiddleware,
+    UnhandledErrorMiddleware,
     UploadLimitMiddleware,
 )
 from backend.observability import RequestContextMiddleware
@@ -114,13 +115,15 @@ async def http_exception_handler(request: Request, exc: Exception) -> Response:
     if request.method not in ("GET", "HEAD") or path.startswith(("/api/", "/docs", "/redoc", "/openapi.json")):
         return JSONResponse({"detail": exc.detail, "error": {"code": "not_found", "message": exc.detail}}, status_code=404, headers=exc.headers)
     frontend_dir: Path = request.app.state.frontend_dir
+    root = frontend_dir.resolve()
     try:
         candidate = (frontend_dir / path.lstrip("/")).resolve()
+        # is_file() raises too: a path segment over 255 bytes is ENAMETOOLONG.
+        found = root in candidate.parents and candidate.is_file()
     except (OSError, ValueError):
         return _index_response(frontend_dir)
-    root = frontend_dir.resolve()
     # The SPA shell must always revalidate, whether requested as "/" or "/index.html".
-    if root in candidate.parents and candidate.is_file() and candidate != root / "index.html":
+    if found and candidate != root / "index.html":
         if candidate.relative_to(root).parts[0].casefold() not in UNSERVED_FRONTEND_ENTRIES:
             return _asset_response(request, root, candidate)
     return _index_response(frontend_dir)
@@ -223,9 +226,11 @@ def create_app(
     )
     # The SPA and API share one origin, so no CORS middleware is installed:
     # browsers refuse cross-origin API reads (SPEC-054).
-    # Outermost after the headers: a flood is turned away before uploads, sessions or routing.
+    # Outermost after the headers and the 500 guard: a flood is turned away before uploads, sessions or routing.
     app.state.api_rate_limiter = ApiRequestLimiter()
     app.add_middleware(ApiRateLimitMiddleware)
+    # Inside the headers, so an unhandled error's 500 carries them and its X-Request-ID.
+    app.add_middleware(UnhandledErrorMiddleware)
     app.add_middleware(SecurityHeadersMiddleware)
     app.add_middleware(RequestContextMiddleware)
     for router in (

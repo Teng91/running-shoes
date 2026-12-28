@@ -97,8 +97,8 @@ def test_failed_run_transaction_does_not_poison_its_request_key(db, request_clie
         raise RuntimeError("synthetic transaction failure")
 
     monkeypatch.setattr(runs.runs_service, "apply_run_mileage_deltas", fail)
-    with pytest.raises(RuntimeError, match="synthetic"):
-        client.post("/api/runs", json=payload, headers=headers)
+    failed = client.post("/api/runs", json=payload, headers=headers)
+    assert failed.status_code == 500 and "synthetic" not in failed.text
     assert db.query(models.MutationReceipt).count() == 0
     assert db.query(models.Run).count() == 0
     monkeypatch.setattr(runs.runs_service, "apply_run_mileage_deltas", original)

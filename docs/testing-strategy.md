@@ -808,7 +808,7 @@ SPEC-032：合成資料驗證歷史筆數上限（v4.7.3 起 10,000／10,001）�
 - Node 測試解析產生的 `index.html`，用 `node:crypto` 重新計算每段 inline script 的 SHA-256，必須與 CSP 完全相同。
 - 確認政策位於第一個 script 之前、沒有 `'unsafe-inline'` 或外部來源，模板、產生的列與離線頁也沒有 inline 事件屬性。
 - 以 vm 執行樣式表載入器，驗證 preload 在 script 之前或之後完成時都只套用一次。
-- pytest 對 JSON、頁面、SPA fallback、script、401、404、422、413 回應檢查安全標頭，確認跨來源請求沒有 CORS 標頭、`.mjs` 在 `nosniff` 下仍是 `text/javascript`。
+- pytest 對 JSON、頁面、SPA fallback、script、401、404、422、413、500 回應檢查安全標頭（500 另外確認 `X-Request-ID` 且不含例外內容），確認跨來源請求沒有 CORS 標頭、`.mjs` 在 `nosniff` 下仍是 `text/javascript`。
 - `frontend-e2e`、`frontend-layout` 與部署後 `release-check` 以 `trackCspViolations()` 收集真實 Chromium／WebKit 的 CSP 違規，有任何違規即失敗。
 
 ## SPEC-052 主畫面與分頁圖示改版
