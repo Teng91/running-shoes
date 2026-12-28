@@ -1,15 +1,20 @@
 """Application middleware that is independent from the composition root."""
 
+import asyncio
 import logging
 import threading
 import time
 from collections import OrderedDict
 from ipaddress import IPv6Address, IPv6Network, ip_address
-from typing import ClassVar
+from typing import ClassVar, NamedTuple
 
 from fastapi.responses import JSONResponse
+from fastapi.security.utils import get_authorization_scheme_param
+from jwt import InvalidTokenError
+from starlette.datastructures import Headers
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
+from backend import credentials
 from backend.settings import Settings, megabytes_label
 
 logger = logging.getLogger("running_shoes.http")
@@ -27,6 +32,13 @@ SECURITY_HEADERS: tuple[tuple[bytes, bytes], ...] = (
     # SPEC-071: browsers only honour this over HTTPS; Fly already redirects HTTP.
     (b"strict-transport-security", b"max-age=31536000; includeSubDomains"),
 )
+
+# SPEC-182: an upload of up to 11 MB is held in memory whole and copied while it is parsed;
+# production has 256 MB. The time limit matches the client's TRANSFER_TIMEOUT_MS.
+MAX_CONCURRENT_UPLOADS = 2
+UPLOAD_TIMEOUT_SECONDS = 90.0
+UPLOAD_BUSY_DETAIL = "目前有其他檔案正在上傳，請稍後再試。"
+UPLOAD_TIMEOUT_DETAIL = "上傳逾時，請確認網路後再試一次。"
 
 
 class SecurityHeadersMiddleware:
@@ -175,12 +187,25 @@ class ApiRateLimitMiddleware:
         await response(scope, receive, send)
 
 
+class BodyLimit(NamedTuple):
+    """How large a request body may be, and whether it is a file upload (SPEC-182)."""
+
+    max_bytes: int
+    detail: str
+    is_upload: bool = False
+
+
 class UploadLimitMiddleware:
     """Reject oversized request bodies before form or JSON parsing (SPEC-142).
 
     Strava CSV and backup-restore uploads keep their own limits; every other /api/ body
     (JSON commands, chat turns, sign-in forms) is capped at ``max_api_bytes`` so an
     unauthenticated request cannot make the process parse megabytes of JSON.
+
+    An upload is held in memory whole, so none of it is read until the request carries a
+    token this app signed and one of ``max_uploads`` slots is free (SPEC-182). The slot is
+    kept until the response is done, and a body that takes longer than
+    ``upload_timeout_seconds`` to arrive is given up, so a stalled client cannot keep it.
     """
 
     _paths: ClassVar[frozenset[str]] = frozenset({
@@ -190,23 +215,26 @@ class UploadLimitMiddleware:
     _body_methods: ClassVar[frozenset[str]] = frozenset({"POST", "PUT", "PATCH", "DELETE"})
 
     def __init__(self, app: ASGIApp, max_bytes: int, max_backup_bytes: int,
-                 max_api_bytes: int = 1024 * 1024):
+                 max_api_bytes: int = 1024 * 1024, max_uploads: int = MAX_CONCURRENT_UPLOADS,
+                 upload_timeout_seconds: float = UPLOAD_TIMEOUT_SECONDS):
         self.app = app
         self.max_bytes = max_bytes
         self.max_backup_bytes = max_backup_bytes
         self.max_api_bytes = max_api_bytes
+        self.upload_timeout_seconds = upload_timeout_seconds
+        self.upload_slots = threading.BoundedSemaphore(max_uploads)
 
-    def _limit(self, scope: Scope) -> tuple[int, str] | None:
+    def _limit(self, scope: Scope) -> BodyLimit | None:
         """The byte limit and rejection text for this request, or None when it is not limited."""
         path = scope.get("path") or ""
         if scope["type"] != "http" or scope.get("method") not in self._body_methods:
             return None
         if path == "/api/account-restore/preview" and scope.get("method") == "POST":
-            return self.max_backup_bytes, f"備份不可超過 {megabytes_label(self.max_backup_bytes)}"
+            return BodyLimit(self.max_backup_bytes, f"備份不可超過 {megabytes_label(self.max_backup_bytes)}", True)
         if path in self._paths and scope.get("method") == "POST":
-            return self.max_bytes, f"Strava 上傳請求不可超過 {megabytes_label(self.max_bytes)}"
+            return BodyLimit(self.max_bytes, f"Strava 上傳請求不可超過 {megabytes_label(self.max_bytes)}", True)
         if path.startswith("/api/"):
-            return self.max_api_bytes, f"請求內容不可超過 {megabytes_label(self.max_api_bytes)}"
+            return BodyLimit(self.max_api_bytes, f"請求內容不可超過 {megabytes_label(self.max_api_bytes)}")
         return None
 
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
@@ -214,16 +242,43 @@ class UploadLimitMiddleware:
         if limit is None:
             await self.app(scope, receive, send)
             return
-        max_bytes, detail = limit
         declared_size = _declared_size(dict(scope.get("headers", [])))
-        if declared_size is not None and declared_size > max_bytes:
-            await _too_large(detail)(scope, receive, send)
+        if declared_size is not None and declared_size > limit.max_bytes:
+            await _too_large(limit.detail)(scope, receive, send)
             return
-        status, body = await _read_limited_body(receive, max_bytes)
+        if limit.is_upload:
+            await self._upload(limit, scope, receive, send)
+            return
+        await self._read_and_forward(limit, scope, receive, send)
+
+    async def _upload(self, limit: BodyLimit, scope: Scope, receive: Receive, send: Send) -> None:
+        """Read an upload only for a signed-in client, while holding one of the slots."""
+        refusal = _token_refusal(scope)
+        if refusal is not None:
+            await _refused(401, "unauthorized", refusal, {"WWW-Authenticate": "Bearer"})(scope, receive, send)
+            return
+        # Refused at once instead of queued, like the restore and Strava parsing slots.
+        if not self.upload_slots.acquire(blocking=False):
+            await _refused(429, "rate_limited", UPLOAD_BUSY_DETAIL, {"Retry-After": "5"})(scope, receive, send)
+            return
+        try:
+            await self._read_and_forward(limit, scope, receive, send, self.upload_timeout_seconds)
+        finally:
+            self.upload_slots.release()
+
+    async def _read_and_forward(self, limit: BodyLimit, scope: Scope, receive: Receive, send: Send,
+                                timeout_seconds: float | None = None) -> None:
+        try:
+            async with asyncio.timeout(timeout_seconds):
+                status, body = await _read_limited_body(receive, limit.max_bytes)
+        except TimeoutError:
+            # The rest of the body may never come, so the connection cannot be reused.
+            await _refused(408, "http_error", UPLOAD_TIMEOUT_DETAIL, {"Connection": "close"})(scope, receive, send)
+            return
         if status == "disconnected":
             return
         if status == "too_large":
-            await _too_large(detail)(scope, receive, send)
+            await _too_large(limit.detail)(scope, receive, send)
             return
         # Hand the body over once and drop this reference, so the request does not keep
         # an extra copy of an upload of up to max_bytes while it is being processed.
@@ -248,8 +303,29 @@ def _declared_size(headers: dict) -> int | None:
         return None
 
 
+def _refused(status_code: int, code: str, detail: str, headers: dict[str, str] | None = None) -> JSONResponse:
+    return JSONResponse({"detail": detail, "error": {"code": code, "message": detail}},
+                        status_code=status_code, headers=headers)
+
+
 def _too_large(detail: str) -> JSONResponse:
-    return JSONResponse({"detail": detail, "error": {"code": "too_large", "message": detail}}, status_code=413)
+    return _refused(413, "too_large", detail)
+
+
+def _token_refusal(scope: Scope) -> str | None:
+    """Why the bearer token cannot belong to a session, or None when its signature and expiry hold.
+
+    No database work: the route's ``get_current_user`` still checks the account and its
+    token version. The texts are the ones that dependency answers with.
+    """
+    scheme, token = get_authorization_scheme_param(Headers(scope=scope).get("authorization"))
+    if scheme.lower() != "bearer" or not token:
+        return "Not authenticated"
+    try:
+        credentials.decode_access_token(token, secret_key=scope["app"].state.settings.secret_key)
+    except InvalidTokenError:
+        return "Could not validate credentials"
+    return None
 
 
 async def _read_limited_body(receive: Receive, max_bytes: int) -> tuple[str, bytearray]:
