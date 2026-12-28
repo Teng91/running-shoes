@@ -14,6 +14,7 @@ from backend import schemas
 from backend.app_factory import create_app
 from backend.middleware import UploadLimitMiddleware
 from backend.settings import settings
+from unit_tests.token_helpers import create_access_token
 
 
 @pytest.fixture
@@ -45,7 +46,8 @@ def test_reads_and_upload_routes_keep_their_own_rules(client):
     # reaches the route (which rejects the malformed form itself).
     response = client.post(
         "/api/runs/import/strava/preview", content=b"x" * 8192,
-        headers={"content-type": "multipart/form-data; boundary=x"},
+        headers={"content-type": "multipart/form-data; boundary=x",
+                 "authorization": f"Bearer {create_access_token({'sub': 'runner'})}"},
     )
     assert response.status_code == 400
 

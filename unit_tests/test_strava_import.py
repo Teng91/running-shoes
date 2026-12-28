@@ -20,6 +20,7 @@ from backend.routers import strava as strava_routes
 from backend.routers.strava import _parse_strava_csv
 from backend.services.strava_imports import ImportResult
 from unit_tests.test_api import _auth_header
+from unit_tests.token_helpers import create_access_token
 
 CSV = "活動 ID,活動日期,活動類型,活動裝備,距離\n" \
     "1001,2026年8月30日 上午11:40:36,跑步,Mizuno Wave Sky 7,5250\n" \
@@ -459,7 +460,8 @@ def test_strava_request_limit_counts_chunked_body_without_content_length(monkeyp
         "type": "http",
         "method": "POST",
         "path": "/api/runs/import/strava/preview",
-        "headers": [],
+        "headers": [(b"authorization", f"Bearer {create_access_token({'sub': 'runner'})}".encode())],
+        "app": app,
     }
     middleware = UploadLimitMiddleware(downstream, max_bytes=10, max_backup_bytes=10)
     asyncio.run(middleware(scope, receive, send))
