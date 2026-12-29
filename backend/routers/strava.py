@@ -53,7 +53,7 @@ async def _read_strava_upload(file: UploadFile, max_bytes: int) -> bytes:
 def _parsed_mapping(raw_mapping: str) -> dict[str, Any]:
     try:
         parsed = json.loads(raw_mapping)
-    except (TypeError, ValueError, json.JSONDecodeError) as exc:
+    except (TypeError, ValueError, RecursionError) as exc:
         raise HTTPException(status_code=400, detail="鞋款配對格式錯誤") from exc
     if not isinstance(parsed, dict):
         raise HTTPException(status_code=400, detail="鞋款配對格式錯誤")
@@ -82,7 +82,7 @@ def _preview_upload(db: Session, user_id: int, zone: ZoneInfo, raw: bytes, start
 def _conflict_choices(raw_choices: str) -> dict[str, object]:
     try:
         parsed = json.loads(raw_choices or "{}")
-    except (TypeError, ValueError, json.JSONDecodeError) as exc:
+    except (TypeError, ValueError, RecursionError) as exc:
         raise HTTPException(status_code=400, detail="重複活動的選擇格式錯誤") from exc
     if not isinstance(parsed, dict):
         raise HTTPException(status_code=400, detail="重複活動的選擇格式錯誤")

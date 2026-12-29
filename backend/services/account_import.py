@@ -9,7 +9,7 @@ from backend import models
 from backend.backup_contract import AccountBackup
 from backend.read_models.account_clock import account_today
 from backend.read_models.goal_progress import yearly_goal_km
-from backend.services.account_import_plan import ImportPlan
+from backend.services.account_import_plan import ImportPlan, month_key
 from backend.services.errors import Conflict
 from backend.services.fingerprints import payload_hash
 from backend.services.identifiers import allocate_id, first_race_goal_version
@@ -138,7 +138,7 @@ def _import_months(db: Session, uid: int, backup: AccountBackup, plan: ImportPla
                    original_periods: set[tuple[int, int]], update_existing: bool) -> None:
     """A merge carries over adjustments for months the account did not have; both modes map each month."""
     for month_item in backup.monthly_mileages:
-        key = f"{month_item.year}-{month_item.month}"
+        key = month_key(month_item.year, month_item.month)
         if plan.existing("month", key) is not None and not update_existing:
             continue
         month_row = db.query(models.MonthlyMileage).filter_by(user_id=uid, year=month_item.year, month=month_item.month).first()
