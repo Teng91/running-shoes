@@ -4,7 +4,7 @@ from sqlalchemy import func
 from sqlalchemy.orm import Session
 
 from backend import models, schemas
-from backend.services.errors import Conflict, Invalid, NotFound
+from backend.services.errors import SHOE_NOT_FOUND, Conflict, Invalid, NotFound
 from backend.services.transactions import write_transaction
 
 
@@ -36,7 +36,7 @@ def update_shoe(db: Session, user_id: int, shoe_id: int, payload: schemas.ShoeUp
             .first()
         )
         if not shoe:
-            raise NotFound("Shoe not found")
+            raise NotFound(SHOE_NOT_FOUND)
         update_data = payload.model_dump(exclude_unset=True)
         supplied_version = update_data.pop("expected_version", None)
         current_version = int(getattr(shoe, "version", 0))
@@ -81,7 +81,7 @@ def delete_shoe(db: Session, user_id: int, shoe_id: int, expected_version: int |
             .first()
         )
         if not shoe:
-            raise NotFound("Shoe not found")
+            raise NotFound(SHOE_NOT_FOUND)
         version = getattr(shoe, "version", 0) if expected_version is None else expected_version
         changed = (
             db.query(models.Shoe)

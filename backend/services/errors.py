@@ -1,5 +1,9 @@
 """Application errors translated by transport adapters."""
 
+# Shown to the user as they are (SPEC-190).
+RUN_NOT_FOUND = "找不到這筆跑步，可能已經刪除"
+SHOE_NOT_FOUND = "找不到這雙跑鞋，可能已經刪除"
+
 
 class DomainError(Exception):
     pass

@@ -99,6 +99,12 @@ test('SPEC-137 every native module is preloaded at the URL its import builds', (
   assert.ok(preloads.every(match => match[2] === version));
   const imported = [...scripts.matchAll(/import\('\.\/(runtime\/[\w-]+\.mjs)\?v=' \+ encodeURIComponent\(version\)\)/g)].map(match => match[1]);
   assert.deepEqual([...new Set(imported)].sort(), [...manifest.modules].sort(), 'every import uses the preloaded URL');
+  // SPEC-190: so is every classic script, in the order the page runs them. Chromium does not look
+  // ahead in a page with a CSP <meta>, and fetched them one after another.
+  const head = htmlSource.slice(0, htmlSource.indexOf('</head>'));
+  const started = [...htmlSource.matchAll(/<script src="([^"]+)"><\/script>/g)].map(match => match[1]);
+  assert.deepEqual([...head.matchAll(/<link rel="preload" as="script" href="([^"]+)">/g)].map(match => match[1]), started);
+  assert.ok(started.length > manifest.scripts.length && head.indexOf('as="script"') > head.indexOf("link.rel = 'stylesheet'"));
   // The stylesheet loader still runs first; the preloads follow it in <head>.
   assert.ok(htmlSource.indexOf('rel="modulepreload"') > htmlSource.indexOf("link.rel = 'stylesheet'"));
   assert.ok(htmlSource.indexOf('rel="modulepreload"') < htmlSource.indexOf('</head>'));

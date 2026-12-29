@@ -1,9 +1,11 @@
 // Goal presentation consumes the same backend policy as dashboard and reports.
 let goalProgressRequestId = 0;
+let goalYearShown = null; // SPEC-190: its progress stays while it is read again, so the charts below stay put
 
 registerFeatureReset('goal-progress', () => {
   resourceStore?.invalidate(['goal-progress']);
   goalProgressRequestId += 1;
+  goalYearShown = null;
   document.getElementById('save-goal-btn').disabled = false;
   document.getElementById('goal-settings-status').textContent = '';
   document.getElementById('goal-overview')?.replaceChildren();
@@ -89,7 +91,10 @@ async function loadGoalProgress(year) {
   const requestId = ++goalProgressRequestId;
   const key = `${session.generation}|${coreData.runningGoal.version}|${appCalendar.localDateISO()}|${year}`;
   const target = document.getElementById('goal-overview');
-  target.innerHTML = '<div class="goal-card"><div class="card-sub">目標進度載入中…</div></div>';
+  if (goalYearShown !== year) {
+    goalYearShown = null;
+    target.innerHTML = '<div class="goal-card"><div class="card-sub">目標進度載入中…</div></div>';
+  }
   try {
     const result = await resourceStore.read('goal-progress', { key, refresh: false, ownMessage: true,
       loader: async () => {
@@ -102,9 +107,11 @@ async function loadGoalProgress(year) {
     if (result.status === 'rejected') throw result.error;
     if (!isCurrentAuthSession(session) || requestId !== goalProgressRequestId || analysisYear() !== year) return;
     renderGoalOverview(result.value);
+    goalYearShown = year;
   } catch (error) {
     if (error.name === 'AbortError' || !isCurrentAuthSession(session) || requestId !== goalProgressRequestId) return;
     appShell.markPanelStale('monthly');
+    goalYearShown = null;
     target.innerHTML = `<div class="goal-card"><div class="card-sub">目標載入失敗：${esc(error.message)}</div><button class="btn btn-sm btn-edit" data-click="render-goal-progress">重試</button></div>`;
   }
 }

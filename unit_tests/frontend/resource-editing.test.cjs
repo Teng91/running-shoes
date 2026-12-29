@@ -102,7 +102,7 @@ test('SPEC-026 derived reads coalesce and reject invalidated responses', async (
     apiGet: url => { calls.push(url); return pending.promise; },
     renderGoalOverview: value => rendered.push(value), renderDashboardInsights: value => rendered.push(value), esc: String,
   });
-  vm.runInContext('let goalProgressRequestId = 0;\n' + ['loadGoalProgress', 'loadDashboardAnalytics', 'renderShoeStackedChart'].map(extract).join('\n'), context);
+  vm.runInContext('let goalProgressRequestId = 0, goalYearShown = null, insightsMonth = null;\n' + ['loadGoalProgress', 'loadDashboardAnalytics', 'renderShoeStackedChart'].map(extract).join('\n'), context);
   const requests = [];
   for (let index = 0; index < 5; index++) requests.push(context.loadGoalProgress(2026), context.loadDashboardAnalytics('2026-10'), context.renderShoeStackedChart());
   await flush(); assert.equal(calls.length, 3);

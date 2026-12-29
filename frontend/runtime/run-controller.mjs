@@ -58,7 +58,10 @@ export function createRunController({ transport, session, newKey }) {
     async deleteEditor(snapshot) {
       if (!current(snapshot)) return false;
       await transport.delete('/runs/' + snapshot.id + '?expected_version=' + (snapshot.version || 0));
-      return current(snapshot);
+      if (!current(snapshot)) return false;
+      // SPEC-190: it cannot be opened and deleted again before the list is reloaded.
+      state.rows = state.rows.filter(row => row.id !== snapshot.id);
+      return true;
     },
     reset() {
       operations.reset();

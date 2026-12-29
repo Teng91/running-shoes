@@ -6,6 +6,7 @@ function fmtMoney(v) {
 
 let spendingLoadRequestId = 0;
 let spendingLoadPending = false;
+let spendingShown = false; // SPEC-190: what is on screen stays while it is read again
 // The chosen year of the spending chart; only this feature reads it (SPEC-154).
 let selectedSpendingYear = null;
 
@@ -13,10 +14,19 @@ registerFeatureReset('spending', () => {
   selectedSpendingYear = null;
   spendingLoadRequestId += 1;
   spendingLoadPending = false;
+  spendingShown = false;
   applyCoreResource('spending', null);
   document.getElementById('spending-table').replaceChildren();
   document.getElementById('spending-cards').replaceChildren();
 });
+
+// Nothing to show yet, or it could not be read: one card says so.
+function clearSpending(card) {
+  spendingShown = false;
+  appCharts.dropCharts('spending', 'spendingYearly');
+  document.getElementById('spending-table').replaceChildren();
+  document.getElementById('spending-cards').innerHTML = `<div class="card">${card}</div>`;
+}
 
 async function loadSpendingData() {
   if (spendingLoadPending) return;
@@ -34,7 +44,7 @@ async function loadSpendingData() {
     await new Promise(appShell.afterPress);
     if (error.name === 'AbortError' || !isCurrentAuthSession(session) || requestId !== spendingLoadRequestId) return;
     appShell.markPanelStale('shoes');
-    document.getElementById('spending-cards').innerHTML = `<div class="card"><div class="card-sub">支出載入失敗：${esc(error.message)}</div><button class="btn btn-edit" data-click="load-spending">重試</button></div>`;
+    clearSpending(`<div class="card-sub">支出載入失敗：${esc(error.message)}</div><button class="btn btn-edit" data-click="load-spending">重試</button>`);
   } finally {
     if (requestId === spendingLoadRequestId) spendingLoadPending = false;
   }
@@ -43,9 +53,7 @@ async function loadSpendingData() {
 // Spending summaries, charts, and detail table.
 function renderSpendingCharts() {
   if (!coreData.spendingSummary) {
-    appCharts.dropCharts('spending', 'spendingYearly');
-    document.getElementById('spending-table').replaceChildren();
-    document.getElementById('spending-cards').innerHTML = '<div class="card"><div class="card-sub">支出載入中…</div></div>';
+    if (!spendingShown) clearSpending('<div class="card-sub">支出載入中…</div>');
     loadSpendingData();
     return;
   }
@@ -55,6 +63,7 @@ function renderSpendingCharts() {
   populateSpendingYearSelect();
   if (typeof Chart !== 'undefined') { renderSpendingChart(); renderSpendingYearlyChart(); }
   renderSpendingTable();
+  spendingShown = true;
 }
 
 function populateSpendingYearSelect() {

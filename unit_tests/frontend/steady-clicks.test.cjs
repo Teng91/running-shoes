@@ -140,11 +140,11 @@ test('SPEC-188 a loading shoe analysis can be closed: its content waits for the 
 
 test('SPEC-188 spending waits for the release, also when it could not be read', async () => {
   for (const offline of [false, true]) {
-    const cards = { innerHTML: '支出載入中' }, held = [], calls = [];
+    const cards = { innerHTML: '支出載入中', replaceChildren() {} }, held = [], calls = [];
     const context = runContext({ document: { getElementById: () => cards, querySelector: () => ({ dataset: { panel: 'shoes' } }) },
       apiGet: async () => { if (offline) throw new Error('offline'); return {}; }, esc: String, afterPress: draw => held.push(draw),
-      applyCoreResource: () => calls.push('applied'), renderSpendingCharts: () => calls.push('drawn') });
-    vm.runInContext('let spendingLoadRequestId = 0, spendingLoadPending = false;\n' + extract('loadSpendingData'), context);
+      applyCoreResource: () => calls.push('applied'), renderSpendingCharts: () => calls.push('drawn'), dropCharts() {} });
+    vm.runInContext('let spendingLoadRequestId = 0, spendingLoadPending = false, spendingShown = false;\n' + ['clearSpending', 'loadSpendingData'].map(extract).join('\n'), context);
     const loading = context.loadSpendingData();
     await new Promise(setImmediate);
     assert.deepEqual([calls, cards.innerHTML], [[], '支出載入中']);
@@ -152,6 +152,58 @@ test('SPEC-188 spending waits for the release, also when it could not be read', 
     assert.deepEqual(calls, offline ? [] : ['applied', 'drawn']);
     assert.equal(/支出載入失敗：offline/.test(cards.innerHTML), offline);
   }
+});
+
+// The insight cards and the goal progress, with answers that arrive when a test says so.
+function reloadContext() {
+  const target = { innerHTML: '' }, answers = [], view = { month: '2026-10', year: 2026 };
+  const context = runContext({ document: { getElementById: () => target }, authToken: 'synthetic', localDateISO: () => '2026-10-23',
+    runningGoal: { version: 1 }, selectedRunMonth: () => view.month, analysisYear: () => view.year, esc: String, markPanelStale() {}, afterPress: draw => draw(),
+    apiGet: () => new Promise((resolve, reject) => answers.push({ resolve, reject })),
+    renderDashboardInsights: value => { target.innerHTML = value.shown; }, renderGoalOverview: value => { target.innerHTML = value.shown; } });
+  vm.runInContext('let goalProgressRequestId = 0, goalYearShown = null, dashboardAnalyticsRequest = 0, insightsMonth = null;\n'
+    + ['loadGoalProgress', 'loadDashboardAnalytics'].map(extract).join('\n'), context);
+  const settle = () => new Promise(setImmediate);
+  return { target, view, settle, reload: () => context.resourceStore.invalidate(['goal-progress', 'dashboard-analytics']),
+    insights: () => context.loadDashboardAnalytics(view.month), goal: () => context.loadGoalProgress(view.year),
+    answer: async shown => { answers.shift().resolve({ shown, year: view.year, months: [] }); await settle(); },
+    fail: async () => { answers.shift().reject(new Error('offline')); await settle(); } };
+}
+
+test('SPEC-190 the insight cards and the goal progress stay while they are read again', async () => {
+  for (const [name, loading, move] of [['insights', /分析載入中/, view => { view.month = '2026-09'; }], ['goal', /目標進度載入中/, view => { view.year = 2025; }]]) {
+    const page = reloadContext(), draw = async () => { void page[name](); await page.settle(); };
+    await draw(); assert.match(page.target.innerHTML, loading, 'nothing was shown yet');
+    await page.answer('first');
+    page.reload(); await draw(); assert.equal(page.target.innerHTML, 'first', name + ': no line takes their place');
+    await page.answer('second'); assert.equal(page.target.innerHTML, 'second');
+    move(page.view); await draw(); assert.match(page.target.innerHTML, loading, 'another period never shows the old numbers');
+    await page.fail(); assert.match(page.target.innerHTML, /offline/);
+    page.reload(); await draw(); assert.match(page.target.innerHTML, loading, 'a failure is not kept');
+  }
+});
+
+test('SPEC-190 spending stays while it is read again, and a new account starts empty', async () => {
+  const nodes = new Proxy({}, { get: (all, id) => all[id] ||= { innerHTML: '', replaceChildren() { this.innerHTML = ''; } } }), dropped = [], answers = [];
+  let reset;
+  const context = runContext({ document: { getElementById: id => nodes[id], querySelector: () => ({ dataset: { panel: 'shoes' } }) }, esc: String,
+    registerFeatureReset: (name, run) => { reset = run; }, registerPanel() {}, registerUiActions() {}, registerResourceCache() {}, markPanelStale() {}, afterPress: draw => draw(),
+    dropCharts: (...keys) => dropped.push(...keys), apiGet: () => new Promise((resolve, reject) => answers.push({ resolve, reject })), applyCoreResource() {} });
+  vm.runInContext(readText('frontend/app-spending.js'), context);
+  for (const name of ['renderSpendingCards', 'populateSpendingYearSelect', 'renderSpendingChart', 'renderSpendingYearlyChart', 'renderSpendingTable']) context[name] = () => {};
+  const cards = nodes['spending-cards'];
+  context.seedCoreData({ spendingSummary: { monthly: [] } });
+  context.renderSpendingCharts(); cards.innerHTML = 'cards'; dropped.length = 0;
+  context.seedCoreData({ spendingSummary: null });
+  context.renderSpendingCharts();
+  assert.deepEqual([cards.innerHTML, dropped], ['cards', []], 'the cards, table and charts stay');
+  answers.shift().reject(new Error('offline')); await new Promise(setImmediate);
+  assert.match(cards.innerHTML, /支出載入失敗：offline/);
+  context.renderSpendingCharts(); assert.match(cards.innerHTML, /支出載入中/, 'a failure is not kept');
+  context.seedCoreData({ spendingSummary: { monthly: [] } }); context.renderSpendingCharts(); cards.innerHTML = 'cards';
+  reset(); assert.equal(cards.innerHTML, '');
+  context.seedCoreData({ spendingSummary: null });
+  context.renderSpendingCharts(); assert.match(cards.innerHTML, /支出載入中/);
 });
 
 test('SPEC-186 the hints of a date field appear after the press that reported the date', () => {

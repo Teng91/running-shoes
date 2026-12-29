@@ -8,7 +8,14 @@ from backend import models, schemas
 from backend.clock import local_today
 from backend.read_models.account_clock import account_zone
 from backend.run_metrics import DEFAULT_ACTIVITY_TYPE, is_plausible_duration, pace_range_text
-from backend.services.errors import Conflict, Invalid, NotFound, Unprocessable
+from backend.services.errors import (
+    RUN_NOT_FOUND,
+    SHOE_NOT_FOUND,
+    Conflict,
+    Invalid,
+    NotFound,
+    Unprocessable,
+)
 from backend.services.identifiers import allocate_id
 from backend.services.mileage import apply_run_mileage_deltas
 from backend.services.run_identity import record_tombstone
@@ -26,7 +33,7 @@ def _user_shoe_or_404(db: Session, user_id: int, shoe_id: int):
         .first()
     )
     if not shoe:
-        raise NotFound("Shoe not found")
+        raise NotFound(SHOE_NOT_FOUND)
     return shoe
 
 
@@ -69,7 +76,7 @@ def update_run(db: Session, user_id: int, run_id: int, payload: schemas.RunUpdat
             .first()
         )
         if not run:
-            raise NotFound("Run not found")
+            raise NotFound(RUN_NOT_FOUND)
         update_data = payload.model_dump(exclude_unset=True)
         expected_version = update_data.pop("expected_version", getattr(run, "version", 0))
         if "shoe_id" in update_data and update_data["shoe_id"] != run.shoe_id:
@@ -141,7 +148,7 @@ def delete_run(db: Session, user_id: int, run_id: int, expected_version: int | N
             .first()
         )
         if not run:
-            raise NotFound("Run not found")
+            raise NotFound(RUN_NOT_FOUND)
         run_values = (run.shoe_id, run.date, run.km, getattr(run, "activity_type", DEFAULT_ACTIVITY_TYPE))
         strava_id = getattr(run, "strava_id", None)
         version = getattr(run, "version", 0) if expected_version is None else expected_version

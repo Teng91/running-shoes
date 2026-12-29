@@ -10,6 +10,7 @@ from backend.auth import get_current_user
 from backend.clock import user_today
 from backend.dependencies import get_db
 from backend.read_models import highlights, insights, pace, personal_bests, race_plan, trends
+from backend.services.errors import SHOE_NOT_FOUND
 
 router = APIRouter(tags=["analytics"])
 
@@ -90,7 +91,7 @@ def get_shoe_analytics(
 ):
     result = insights.shoe_analytics(db, current_user.id, shoe_id, today=user_today(current_user))
     if result is None:
-        raise HTTPException(status_code=404, detail="Shoe not found")
+        raise HTTPException(status_code=404, detail=SHOE_NOT_FOUND)
     return result
 
 
