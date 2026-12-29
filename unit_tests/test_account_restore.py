@@ -1168,14 +1168,18 @@ def test_a_failed_account_export_releases_the_slot(workspace, tmp_path, monkeypa
                      frontend_dir=tmp_path)
     headers = _bearer(workspace, 'two')
 
+    held = []
+
     def fail(*_args, **_kwargs):
-        assert app.state.restore_slot.locked()
+        # Recorded, not asserted: an AssertionError here would itself become a 500.
+        held.append(app.state.restore_slot.locked())
         raise error
 
     with TestClient(app) as client:
         with monkeypatch.context() as patch:
             patch.setattr(export_routes.export_service, 'build_account_export', fail)
             assert client.get('/api/export/account', headers=headers).status_code == status
+        assert held == [True]
         assert not app.state.restore_slot.locked()
         assert client.get('/api/export/account', headers=headers).status_code == 200
 
