@@ -19,10 +19,16 @@ const bodies = {
   '/api/runs': runs,
   '/api/runs/summary': { total_km: 15, run_count: 3, run_days: 3, calendar: [], shoe_usage: [] },
   '/api/analytics/dashboard': {},
+  // Complete answers: a read that fails shows the load error banner, and with every reload the page
+  // would move below it, also between a check's look at a button and its press.
+  '/api/analytics/home': { suggestion: [] },
+  '/api/analytics/shoe-timeline': { as_of: '2026-10-23', idle_days: 30, shoes: [] },
+  '/api/analytics/shoe-distance-mix': { buckets: ['<5'], shoes: [] },
+  '/api/runs/totals': { total_km: 15, run_count: 3 },
 };
 
 async function openApp(context, baseUrl) {
-  const seen = { writes: [], months: [], edits: [], reload: 0 }, errors = [];
+  const seen = { writes: [], months: [], edits: [], reload: 0, broken: null }, errors = [];
   const lists = Object.fromEntries(['/api/shoes/active', '/api/runs'].map(path => [path, bodies[path].map(row => ({ ...row }))]));
   await context.addInitScript(() => { localStorage.setItem('token', 'synthetic-press'); localStorage.setItem('username', 'synthetic-press'); });
   await context.route('**/api/**', async route => {
@@ -48,6 +54,7 @@ async function openApp(context, baseUrl) {
       seen.months.push(pathname.slice('/api/reports/'.length));
       return route.fulfill({ status: 404, json: { detail: 'none' } });
     }
+    if (pathname === seen.broken) return route.fulfill({ json: [] });
     if (lists[pathname]) await new Promise(resolve => setTimeout(resolve, seen.reload));
     return route.fulfill({ json: lists[pathname] ?? bodies[pathname] ?? [] });
   });
@@ -138,10 +145,14 @@ async function checkEditBeforeReload(page, seen, errors) {
 
 // SPEC-188: the load error banner goes away while its data is read again, here during the press, and
 // everything below it moves. A browser does not always scroll along (WebKit), so here it never does.
-async function checkErrorBanner(page) {
-  await page.evaluate(() => { document.documentElement.style.overflowAnchor = 'none'; });
+async function checkErrorBanner(page, seen) {
   const edit = page.locator('#shoe-table .btn-edit').first(), banner = page.locator('#data-load-error');
+  assert.equal(await banner.isVisible(), false, 'every answer was complete until now');
+  seen.broken = '/api/analytics/shoe-timeline';
+  await page.evaluate(() => { document.documentElement.style.overflowAnchor = 'none'; void appShell.loadData({ mutation: 'shoe' }); });
   await banner.waitFor({ state: 'visible' });
+  await idle(page);
+  seen.broken = null;
   await page.evaluate(() => {
     window.addEventListener('pointerdown', () => void appShell.loadData({ mutation: 'shoe' }), { once: true });
     new MutationObserver((_, seen) => { window.bannerMoved = true; seen.disconnect(); }).observe(document.getElementById('data-load-error'), { attributes: true });
@@ -151,6 +162,7 @@ async function checkErrorBanner(page) {
   await page.waitForFunction(() => window.bannerMoved, null, { timeout: 2000 });
   await page.keyboard.press('Escape');
   await idle(page);
+  await banner.waitFor({ state: 'hidden', timeout: 2000 });
   await page.evaluate(() => { document.documentElement.style.overflowAnchor = ''; });
 }
 
@@ -222,7 +234,7 @@ module.exports = async function checkPresses(browser, baseUrl) {
     await checkInlineEdit(page);
     await checkEditDuringSave(page, app.seen, app.errors);
     await checkEditBeforeReload(page, app.seen, app.errors);
-    await checkErrorBanner(page);
+    await checkErrorBanner(page, app.seen);
     await checkReturn(page);
     await checkDateWarning(page, app.seen);
     await checkMonthTyping(page, app.seen);
