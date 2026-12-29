@@ -1,6 +1,6 @@
 """Account backup and shoe export HTTP adapters."""
 
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from fastapi.responses import JSONResponse, Response
 from sqlalchemy.orm import Session
 
@@ -9,6 +9,7 @@ from backend.auth import get_current_user
 from backend.clock import zone_for
 from backend.dependencies import get_db
 from backend.routers.errors import service_errors
+from backend.routers.slots import BACKUP_BUSY_DETAIL, exclusive_slot
 from backend.services import exports as export_service
 
 router = APIRouter(tags=["exports"])
@@ -16,16 +17,19 @@ router = APIRouter(tags=["exports"])
 
 @router.get("/api/export/account")
 def export_account_data(
+    request: Request,
     include_history: bool = Query(True),
     current_user: models.User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
-    with service_errors():
-        payload, filename = export_service.build_account_export(db, current_user, include_history=include_history)
-    return JSONResponse(
-        payload,
-        headers={"Content-Disposition": f'attachment; filename="{filename}"'},
-    )
+    with exclusive_slot(request.app.state.restore_slot, BACKUP_BUSY_DETAIL):
+        with service_errors():
+            payload, filename = export_service.build_account_export(db, current_user, include_history=include_history)
+        # Encoding copies the whole archive again, so it stays inside the slot.
+        return JSONResponse(
+            payload,
+            headers={"Content-Disposition": f'attachment; filename="{filename}"'},
+        )
 
 
 @router.get("/api/export")
