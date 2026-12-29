@@ -160,6 +160,16 @@ function showRaceResultFailure(failure, fallback, { refreshGoal = false } = {}) 
   appShell.refreshPanels('race');
 }
 
+// SPEC-188: correcting a race again before the list is reloaded starts from what was saved.
+function keepSavedRace(saved) {
+  if (!raceResultsShown) return;
+  const { current, races } = raceResultsShown;
+  raceResultsShown = {
+    current: current?.race_date === saved.race_date ? { ...current, recorded: saved } : current,
+    races: races.map(race => race.id === saved.id ? saved : race),
+  };
+}
+
 async function saveRaceResult() {
   const operations = appForms.getFormOperations('race-results');
   if (operations.busy('change') || !raceResultTarget) return;
@@ -170,8 +180,9 @@ async function saveRaceResult() {
   const refreshGoal = !raceResultTarget.id;
   document.getElementById('save-race-result-btn').disabled = true;
   try {
-    await raceResultRequest(finish);
+    const saved = await raceResultRequest(finish);
     if (!operations.owns('change', operation)) return;
+    keepSavedRace(saved);
     closeRaceResultForm();
     status.textContent = '比賽成績已儲存。';
     invalidateDataResources(['race-results']);

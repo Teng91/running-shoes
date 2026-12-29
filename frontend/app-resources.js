@@ -12,7 +12,7 @@ async function initializeDataResources() {
   ]);
   useCoreDataStore(createCoreDataStore());
   resourceStore = createResourceStore({ session: { capture: captureAuthSession, current: isCurrentAuthSession },
-    onErrors: showDataLoadErrors });
+    onErrors: failed => appFeatures.notifyDataHooks('failures', failed) });
   registerResourceCaches();
 }
 
@@ -48,11 +48,6 @@ function registerResourceCaches() {
   resourceStore.registerCache('dashboard', () => {
     resourceStore.invalidate(['dashboard-analytics', 'shoe-timeline', 'home-summary', 'year-review', 'shoe-distance-mix', 'run-totals', 'personal-bests']);
   });
-}
-
-// SPEC-184: the one banner for data that could not be read, whichever feature asked for it.
-function showDataLoadErrors(failed) {
-  document.getElementById('data-load-error').hidden = !failed;
 }
 
 function invalidateDataResources(resources) {

@@ -155,3 +155,31 @@ test('SPEC-185 a press writes a date limit only when the day changed', () => {
   assert.equal(writes.length, 4, 'a new day still moves every limit');
   assert.equal(elements['run-date'].max, '2026-12-29');
 });
+
+test('SPEC-188 a saved run replaces its row, so opening it again starts from what was saved', async () => {
+  const { createRunController } = await import('../../frontend/runtime/run-controller.mjs');
+  let epoch = 1;
+  const writes = [];
+  const controller = createRunController({
+    session: { capture: () => epoch, current: value => value === epoch }, newKey: () => 'synthetic-key',
+    transport: { delete: async path => writes.push(path), put: async (path, { expected_version: version, ...run }) => {
+      writes.push(version);
+      if (run.km === 99) epoch++; // signed out while this one was on its way
+      return { id: 1, ...run, version: version + 1 };
+    } },
+  });
+  controller.state.rows = [{ id: 1, version: 2, km: 5, shoe_id: 3 }, { id: 2, version: 0, km: 9, shoe_id: 3 }];
+  const open = () => controller.openEditor(controller.state.rows.find(run => run.id === 1));
+  const first = open();
+  const saving = controller.saveEditor(first, { km: 8, expected_version: first.version });
+  controller.closeEditor(); // closing the form does not lose what the server answered
+  assert.equal(await saving, true);
+  assert.deepEqual(controller.state.rows, [{ id: 1, version: 3, km: 8, shoe_id: 3 }, { id: 2, version: 0, km: 9, shoe_id: 3 }]);
+  const again = open();
+  await controller.saveEditor(again, { km: 6, expected_version: again.version });
+  await controller.deleteEditor(open());
+  assert.deepEqual(writes, [2, 3, '/runs/1?expected_version=4']);
+  const rows = controller.state.rows;
+  assert.equal(await controller.saveEditor(open(), { km: 99, expected_version: 4 }), false);
+  assert.equal(controller.state.rows, rows, 'a late answer never reaches the next account');
+});

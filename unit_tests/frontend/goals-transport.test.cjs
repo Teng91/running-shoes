@@ -88,7 +88,8 @@ test('SPEC-044 the goal editor offers known years and cancel restores the saved 
   context.prepareGoalForm();
   assert.equal(nodes['goal-start-year'].value, '2026');
   const years = [...nodes['goal-start-year'].innerHTML.matchAll(/value="(\d+)"/g)].map(match => Number(match[1]));
-  const thisYear = new Date().getFullYear();
+  // The account's year, not the machine's: CI runs in UTC, where 1 January starts eight hours later.
+  const thisYear = Number(new Date().toLocaleString('en-US', { timeZone: 'Asia/Taipei', year: 'numeric' }));
   assert.equal(years[0], 2023, 'years with history can become the start year');
   assert.equal(years.at(-1), Math.max(thisYear + 1, 2026));
   assert.match(nodes['goal-target-summary'].textContent, /每月 125 km · 全年 1,500 km/);

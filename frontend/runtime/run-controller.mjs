@@ -47,8 +47,13 @@ export function createRunController({ transport, session, newKey }) {
     async saveEditor(snapshot, payload) {
       if (!current(snapshot)) return false;
       const saved = await transport.put('/runs/' + snapshot.id, payload);
-      if (current(snapshot) && editor === snapshot && saved?.version !== undefined) snapshot.version = saved.version;
-      return current(snapshot);
+      if (!current(snapshot)) return false;
+      if (saved?.version !== undefined) {
+        // SPEC-188: opening the run again before the list is reloaded starts from what was saved.
+        state.rows = state.rows.map(row => row.id === snapshot.id ? { ...row, ...saved } : row);
+        if (editor === snapshot) snapshot.version = saved.version;
+      }
+      return true;
     },
     async deleteEditor(snapshot) {
       if (!current(snapshot)) return false;

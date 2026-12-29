@@ -22,7 +22,7 @@ v5.8.2 以 Playwright 的 Chromium 與 WebKit 重現，API 每個回應延遲 60
 ## Non-goals
 
 - 不改 API 的版本規則，也不自動重試 409。
-- 三次編輯都在第一次儲存完成前送出，且中間那次被拒絕（例如里程低於日誌合計）時，最後一次仍可能要求重新載入，不會覆蓋資料。
+- 三次編輯都在第一次儲存完成前送出，且中間那次被拒絕（例如里程低於日誌合計）時，最後一次仍可能要求重新載入，不會覆蓋資料（v5.8.4 由 [SPEC-188](188-edit-again-before-reload.md) 修正，並以 `saveShoe()` 取代下面的 `inlineSaves` 與 `sendShoeEdit()`）。
 
 ## Proposed design
 

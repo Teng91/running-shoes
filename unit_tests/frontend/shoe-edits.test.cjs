@@ -1,4 +1,5 @@
-// SPEC-187: what is edited right after an inline edit of the same shoe continues from that save.
+// SPEC-187, SPEC-188: what is edited right after a save of the same shoe, or while it is being
+// reloaded, continues from that save and that reload.
 const { runContext, test, assert, readText, source, vm, extract } = require('./helpers.cjs');
 
 const flush = () => new Promise(setImmediate);
@@ -19,13 +20,20 @@ function shoeEdits() {
   const answer = apply => new Promise((resolve, reject) => state.waiting.push(() => {
     try { resolve(apply()); } catch (error) { reject(error); }
   }));
-  const guard = version => { if (version !== server.version) throw new Error('鞋款已被更新，請重新載入後再編輯'); };
+  const guard = version => { if (state.refuse) { state.refuse = false; throw new Error('總里程不可低於逐筆跑步日誌合計'); } if (version !== server.version) throw new Error('鞋款已被更新，請重新載入後再編輯'); };
   context.apiPut = (path, { expected_version, ...changes }) => {
     state.writes.push({ ...changes, expected_version });
     return answer(() => { guard(expected_version); return { ...Object.assign(server, changes, { version: server.version + 1 }) }; });
   };
   context.apiDelete = path => { state.writes.push(path); return answer(() => { guard(Number(path.split('=')[1])); return { ok: true }; }); };
   vm.runInContext(`${extract('inlineEditRow')}\n${source.slice(source.indexOf('class ShoeModal {'), source.indexOf('// 初始化一次'))}\nglobalThis.Modal = ShoeModal;`, context);
+  // A reload of the shoes that is under way; the server answers it with what it holds by then.
+  state.reload = () => void context.resourceStore.read('shoes', { loader: () => answer(() => [[{ ...server }], []]) });
+  state.open = (row, typed = {}) => {
+    const modal = new context.Modal(); modal.openForEdit(row, false);
+    for (const [id, value] of Object.entries(typed)) nodes[id].value = value;
+    return modal;
+  };
   state.respond = async () => { state.waiting.shift()(); await flush(); };
   state.edit = async (field, value, row = { ...server }) => {
     await context.inlineEditRow([row], 0, field, { querySelector: () => null, appendChild() {}, closest: () => ({ id: 'shoe-table' }) });
@@ -115,5 +123,76 @@ test('SPEC-187 an edit that waited is not sent after the account changed', async
   state.generation = 2;
   await state.respond(); await saving;
   assert.deepEqual([state.writes.length, state.alerts], [1, []]);
-  assert.match(readText('frontend/app-shoes.js'), /registerFeatureReset\('shoe-editor', \(\) => \{ shoeModal\.close\(\); inlineSaves\.clear\(\); \}\);/);
+  assert.match(readText('frontend/app-shoes.js'), /registerFeatureReset\('shoe-editor', \(\) => \{ shoeModal\.close\(\); shoeSaves\.clear\(\); \}\);/);
+});
+
+test('SPEC-188 a form or a cell opened again before the reload continues from the saved form', async () => {
+  const { state } = shoeEdits(), row = { ...state.server };
+  const first = state.open(row, { 'f-size': 'US 9' }).submit(); await flush(); await state.respond(); await first;
+  const again = state.open(row); await flush();
+  assert.deepEqual([state.nodes['f-size'].value, again.context.shoe.version], ['US 9', 4], 'the list still holds version 3');
+  state.nodes['f-price'].value = 900;
+  const second = again.submit(); await flush(); await state.respond(); await second;
+  void state.edit('expected_mileage', 700, row); await flush(); await state.respond();
+  const moving = state.open(row).move(); await flush(); await state.respond(); await moving;
+  assert.deepEqual(state.writes, [{ size: 'US 9', expected_version: 3 }, { price: 900, expected_version: 4 },
+    { expected_mileage: 700, expected_version: 5 }, { is_retired: true, expected_version: 6 }]);
+  assert.deepEqual(state.alerts, []);
+});
+
+test('SPEC-188 after a run changed the shoe, the form and a cell wait for the reload and continue from it', async () => {
+  for (const kind of ['form', 'cell']) {
+    const { state } = shoeEdits(), row = { ...state.server };
+    Object.assign(state.server, { version: 4, mileage: 55 }); // the run that was just added
+    state.reload(); await flush();
+    let saving;
+    if (kind === 'cell') void state.edit('expected_mileage', 700, row);
+    else {
+      const modal = state.open(row, { 'f-size': 'US 9' });
+      saving = modal.submit(); void modal.submit(); // pressed twice
+    }
+    await flush();
+    assert.deepEqual(state.writes, [], `${kind}: nothing is sent before the reload`);
+    await state.respond(); await state.respond(); await saving;
+    assert.deepEqual(state.writes, [{ ...(kind === 'cell' ? { expected_mileage: 700 } : { size: 'US 9' }), expected_version: 4 }]);
+    assert.deepEqual([state.server.mileage, state.server.version, state.alerts], [55, 5, []]);
+    if (kind === 'form') assert.equal(state.nodes['f-mileage'].value, 55, 'the form showed the reloaded mileage');
+  }
+});
+
+test('SPEC-188 a field that also changed elsewhere is refused instead of overwritten', async () => {
+  for (const kind of ['form', 'cell']) {
+    const { state } = shoeEdits(), row = { ...state.server };
+    Object.assign(state.server, { version: 4, expected_mileage: 650 }); // another device
+    state.reload(); await flush();
+    let saving;
+    if (kind === 'cell') void state.edit('expected_mileage', 700, row);
+    else saving = state.open(row, { 'f-expected': 700 }).submit();
+    await flush(); await state.respond(); await state.respond(); await saving;
+    assert.deepEqual(state.writes, [{ expected_mileage: 700, expected_version: 3 }]);
+    assert.deepEqual([state.server.expected_mileage, state.alerts.length], [650, 1]);
+  }
+});
+
+test('SPEC-188 a refused save in between does not hide the save before it', async () => {
+  const { state } = shoeEdits(), row = { ...state.server };
+  void state.edit('expected_mileage', 700, row); await flush();
+  void state.edit('mileage', 1, row); await flush();
+  void state.edit('price', 900, row); await flush();
+  await state.respond(); state.refuse = true; await state.respond(); await state.respond();
+  assert.deepEqual(state.writes.map(write => write.expected_version), [3, 4, 4]);
+  assert.deepEqual([state.server.expected_mileage, state.server.mileage, state.server.price, state.alerts.length], [700, 50, 900, 1]);
+});
+
+test('SPEC-188 closing the form while it waits sends nothing, and a failed reload keeps the shown version', async () => {
+  const closed = shoeEdits(), row = { ...closed.state.server };
+  closed.state.reload(); await flush();
+  const modal = closed.state.open(row, { 'f-size': 'US 9' }), saving = modal.submit();
+  modal.close(); await closed.state.respond(); await saving;
+  assert.deepEqual([closed.state.writes, closed.state.waiting.length, closed.state.alerts], [[], 0, []]);
+
+  const { context, state } = shoeEdits();
+  void context.resourceStore.read('shoes', { loader: async () => { throw new Error('offline'); } });
+  const kept = state.open({ ...state.server }, { 'f-size': 'US 9' }).submit(); await flush(); await state.respond(); await kept;
+  assert.deepEqual([state.writes, state.alerts], [[{ size: 'US 9', expected_version: 3 }], []]);
 });

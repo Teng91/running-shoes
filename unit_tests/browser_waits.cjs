@@ -25,11 +25,24 @@ async function waitForAsync(page, predicate, arg = null, { timeout = 30000, inte
   }
 }
 
+// Where the element is once it has stopped moving inside the window. A panel that was just shown still
+// grows above it, and a press on where it used to be, or outside the window, reaches nothing.
+async function settledBox(page, locator, { timeout = 5000 } = {}) {
+  const deadline = Date.now() + timeout;
+  for (let last = null; ;) {
+    await locator.evaluate(node => node.scrollIntoView({ block: 'center', behavior: 'instant' }));
+    await page.waitForTimeout(100);
+    const box = await locator.boundingBox(), { width, height } = page.viewportSize();
+    const x = box && box.x + box.width / 2, y = box && box.y + box.height / 2;
+    if (box && last && box.x === last.x && box.y === last.y && x > 0 && x < width && y > 0 && y < height) return box;
+    if (Date.now() >= deadline) throw new Error('press: the element never settled inside the window: ' + JSON.stringify(box));
+    last = box;
+  }
+}
+
 // A person's press lasts long enough for the page to replace or move the button before the release.
 async function press(page, locator, { hold = 80 } = {}) {
-  await locator.evaluate(node => node.scrollIntoView({ block: 'center' }));
-  await page.waitForTimeout(100);
-  const box = await locator.boundingBox();
+  const box = await settledBox(page, locator);
   await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
   await page.mouse.down(); await page.waitForTimeout(hold); await page.mouse.up();
 }
