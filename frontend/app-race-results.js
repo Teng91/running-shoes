@@ -146,11 +146,21 @@ function readRaceResultForm() {
   return { finish };
 }
 
+// SPEC-191: a list that is out of date again before it arrives (a new run came in as well) counts for
+// nothing, so it is read once more, as long as the answer is still wanted and no read failed.
+async function newestRaceResults(wanted) {
+  for (let tries = 0; tries < 5 && wanted(); tries++) {
+    const list = await loadRaceResults();
+    if (list || resourceStore.getError('race-results')) return list;
+  }
+  return null;
+}
+
 // SPEC-189: the race with the version the newest list has for it: saving the goal of its day gives the
 // goal and the recorded race a new one, also while the form is open. Only the finish time is edited
 // here, so a race whose time changed elsewhere keeps the version it was shown at and is refused.
-async function withNewestVersion(target) {
-  const newest = await loadRaceResults();
+async function withNewestVersion(target, wanted) {
+  const newest = await newestRaceResults(wanted);
   const sameTime = (a, b) => (a?.finish_seconds ?? null) === (b?.finish_seconds ?? null);
   if (target.id) {
     const race = newest?.races.find(item => item.id === target.id);
@@ -197,8 +207,9 @@ async function saveRaceResult() {
   const target = raceResultTarget;
   document.getElementById('save-race-result-btn').disabled = true;
   try {
-    const newest = await withNewestVersion(target);
-    if (!operations.owns('change', operation) || raceResultTarget !== target) return; // closed while it waited
+    const wanted = () => operations.owns('change', operation) && raceResultTarget === target; // else closed while it waited
+    const newest = await withNewestVersion(target, wanted);
+    if (!wanted()) return;
     const saved = await raceResultRequest(newest, finish);
     if (!operations.owns('change', operation)) return;
     keepSavedRace(saved);
@@ -222,8 +233,9 @@ async function deleteRaceResult(element) {
   const status = document.getElementById('race-result-status');
   const operation = operations.begin('change');
   try {
-    const { version } = await withNewestVersion({ id: race.id, version: race.version, race });
-    if (!operations.owns('change', operation)) return;
+    const wanted = () => operations.owns('change', operation);
+    const { version } = await withNewestVersion({ id: race.id, version: race.version, race }, wanted);
+    if (!wanted()) return;
     await appApi.apiDelete(`/race-results/${Number(race.id)}?expected_version=${Number(version)}`);
     if (!operations.owns('change', operation)) return;
     if (raceResultTarget?.id === race.id) closeRaceResultForm();
