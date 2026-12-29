@@ -183,6 +183,42 @@ test('SPEC-189 a time changed elsewhere, a race moved to another day or a failed
   }
 });
 
+test('SPEC-191 a list that is out of date again before it arrives is read once more', async () => {
+  const recorded = version => ({ current: { ...current, goal_version: 4 + version, recorded: { ...raceDay, version } }, races: [{ ...raceDay, version }, kept] });
+  const open = async (shown, saved) => {
+    const page = goalJustSaved(shown, saved);
+    await page.start();
+    page.context.openRaceResultForm(button());
+    page.nodes['race-result-time'].value = '1:57:40';
+    return page;
+  };
+  // What a new run does when its lists arrive: with or without the race panel drawing at once.
+  for (const drawn of [true, false]) {
+    for (const [shown, saved, sent] of [[recorded(1), recorded(2), { finish_seconds: 7060, expected_version: 2 }],
+      [{ current, races: [] }, { current: { ...current, goal_version: 5 }, races: [] }, { finish_seconds: 7060, expected_goal_version: 5 }]]) {
+      const { context, calls, arrive, settle } = await open(shown, saved);
+      const saving = context.saveRaceResult(); await settle();
+      for (let again = 0; again < 2; again++) {
+        context.invalidateDataResources(['race-results']);
+        if (drawn) void context.renderRaceResults();
+        await arrive();
+      }
+      await arrive(); await saving;
+      assert.deepEqual([...calls.puts, ...calls.posts].map(({ payload }) => ({ ...payload })), [sent]);
+    }
+  }
+  const removed = goalJustSaved(recorded(1), recorded(2));
+  await removed.start();
+  const deleting = removed.context.deleteRaceResult(button(9)); await removed.settle();
+  removed.context.invalidateDataResources(['race-results']); await removed.arrive(); await removed.arrive(); await deleting;
+  assert.deepEqual(removed.calls.deletes, ['/race-results/9?expected_version=2']);
+  // Closed while it waits: nothing is sent, and nothing more is read for it.
+  const left = await open(recorded(1), recorded(2)), saving = left.context.saveRaceResult(); await left.settle();
+  const reads = left.calls.gets.length;
+  left.context.closeRaceResultForm(); left.context.invalidateDataResources(['race-results']); await left.arrive(); await saving;
+  assert.deepEqual([left.calls.gets.length, left.calls.puts, left.nodes['save-race-result-btn'].disabled], [reads, [], false]);
+});
+
 test('SPEC-189 closing the form while it waits sends nothing', async () => {
   const { context, nodes, calls, start, arrive } = goalJustSaved({ current: null, races: [kept] }, { current: null, races: [{ ...kept, version: 3 }] });
   await start();
