@@ -1111,7 +1111,7 @@ def test_backup_preview_and_restore_run_one_at_a_time_per_process(workspace, tmp
         try:
             busy = client.post('/api/account-restore/preview', content=raw, headers=headers)
             assert busy.status_code == 429 and busy.headers['Retry-After'] == '5'
-            assert busy.json()['detail'] == '另一個備份還原正在處理，請稍後再試。'
+            assert busy.json()['detail'] == '另一個備份匯出或還原正在處理，請稍後再試。'
             assert client.post('/api/account-restore/apply', json={'token': token},
                                headers=apply_headers).status_code == 429
         finally:
@@ -1125,6 +1125,59 @@ def test_backup_preview_and_restore_run_one_at_a_time_per_process(workspace, tmp
                            headers=apply_headers).status_code == 200
     assert app.state.restore_slot.acquire(blocking=False)
     app.state.restore_slot.release()
+
+
+def test_account_export_shares_the_restore_slot(workspace, tmp_path, monkeypatch):
+    """TENG-92: exports hold several copies of the archive too, so they never overlap a restore."""
+    from fastapi.testclient import TestClient
+
+    from backend.app_factory import create_app
+    from backend.routers import exports as export_routes
+    app = create_app(workspace.config, db_engine=workspace.engine, session_factory=workspace.sessions,
+                     frontend_dir=tmp_path)
+    slot = app.state.restore_slot
+    headers = _bearer(workspace, 'two')
+    held_while_encoding = []
+
+    class TrackedResponse(export_routes.JSONResponse):
+        def render(self, content):
+            held_while_encoding.append(slot.locked())
+            return super().render(content)
+
+    monkeypatch.setattr(export_routes, 'JSONResponse', TrackedResponse)
+    with TestClient(app) as client:
+        with slot, monkeypatch.context() as patch:
+            patch.setattr(export_routes.export_service, 'build_account_export',
+                          lambda *_args, **_kwargs: pytest.fail('a refused export must not read the archive'))
+            busy = client.get('/api/export/account', headers=headers)
+        assert busy.status_code == 429 and busy.headers['Retry-After'] == '5'
+        assert busy.json()['detail'] == '另一個備份匯出或還原正在處理，請稍後再試。'
+        assert 'Content-Disposition' not in busy.headers
+        assert client.get('/api/export/account', headers=headers).status_code == 200
+    assert held_while_encoding == [True]
+    assert not slot.locked()
+
+
+@pytest.mark.parametrize(('error', 'status'), [(Invalid('超過上限'), 400), (RuntimeError('boom'), 500)])
+def test_a_failed_account_export_releases_the_slot(workspace, tmp_path, monkeypatch, error, status):
+    from fastapi.testclient import TestClient
+
+    from backend.app_factory import create_app
+    from backend.routers import exports as export_routes
+    app = create_app(workspace.config, db_engine=workspace.engine, session_factory=workspace.sessions,
+                     frontend_dir=tmp_path)
+    headers = _bearer(workspace, 'two')
+
+    def fail(*_args, **_kwargs):
+        assert app.state.restore_slot.locked()
+        raise error
+
+    with TestClient(app) as client:
+        with monkeypatch.context() as patch:
+            patch.setattr(export_routes.export_service, 'build_account_export', fail)
+            assert client.get('/api/export/account', headers=headers).status_code == status
+        assert not app.state.restore_slot.locked()
+        assert client.get('/api/export/account', headers=headers).status_code == 200
 
 
 def test_preview_stores_the_validated_archive_without_a_second_python_copy(workspace, monkeypatch):

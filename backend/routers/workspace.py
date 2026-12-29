@@ -12,14 +12,11 @@ from backend.auth import get_current_user
 from backend.dependencies import get_db, get_settings
 from backend.rate_limits import enforce_restore_preview_limits
 from backend.routers.errors import service_errors
-from backend.routers.slots import exclusive_slot
+from backend.routers.slots import BACKUP_BUSY_DETAIL, exclusive_slot
 from backend.services import account_restore, history, operations
 from backend.settings import Settings
 
 router = APIRouter(prefix="/api", tags=["workspace"])
-
-# One backup preview or restore runs per process; each holds several copies of the file.
-RESTORE_BUSY_DETAIL = "另一個備份還原正在處理，請稍後再試。"
 
 
 @router.post("/operations")
@@ -49,7 +46,7 @@ async def preview(
     user: models.User = Depends(get_current_user), db: Session = Depends(get_db),
     mode: account_restore.RestoreMode = "merge",
 ):
-    with exclusive_slot(request.app.state.restore_slot, RESTORE_BUSY_DETAIL):
+    with exclusive_slot(request.app.state.restore_slot, BACKUP_BUSY_DETAIL):
         # Inside the slot, so a busy rejection does not spend the account's budget.
         await run_in_threadpool(enforce_restore_preview_limits, request, user.id)
         raw = await request.body()
@@ -78,5 +75,5 @@ def apply(
     config: Settings = Depends(get_settings), user: models.User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
-    with exclusive_slot(request.app.state.restore_slot, RESTORE_BUSY_DETAIL), service_errors():
+    with exclusive_slot(request.app.state.restore_slot, BACKUP_BUSY_DETAIL), service_errors():
         return account_restore.apply_restore(db, user.id, payload.token, operation_id, config)
