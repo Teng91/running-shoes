@@ -131,7 +131,7 @@ SPEC-020 的明確 traceability 見 `docs/specs/020-transactional-features-and-d
 ## 6. Definition of Done
 
 SPEC-019 的 traceability：`test_request_reliability.py` 驗證 transaction／並行相同與衝突 payload、quota replay、user scope、schema 1→2 與年度單一 grouped query；
-`frontend/reliability.test.cjs` 驗證 timeout headers/body、GET 有限重試、401／寫入不重試、人工重送 key 與年度 endpoint。
+`unit_tests/frontend/reliability.test.cjs` 驗證 timeout headers/body、GET 有限重試、401／寫入不重試、人工重送 key 與年度 endpoint。
 `frontend_reliability.cjs` 在 Chromium／WebKit 的真實 storage event 下驗證跨分頁登出／換帳號與未完成請求取消，另驗證獨立錯誤恢復。
 `test_release_check.py` 負面 fixture 拒絕錯版本／hash／MIME／schema／API／匿名授權與失敗 browser subprocess。
 `frontend-e2e` 會對自己的真實 ASGI server 執行 `python3 scripts/task.py release-check --base-url ...`；正式部署後再以相同命令唯讀檢查。
@@ -191,7 +191,7 @@ Trace 啟動 10 秒；失敗 capture 的 screenshot／trace 各 5 秒，context�
 
 ## 10. SPEC-026 行內 DOM 與生成順序
 
-- `frontend/resource-editing.test.cjs` 驗證新增表單的刪鞋 sentinel、table DOM 延後替換、原版本提交、session 取消 blur、依資源失效、三種衍生讀取合併／失效，以及 Strava 視窗配對鎖。
+- `unit_tests/frontend/resource-editing.test.cjs` 驗證新增表單的刪鞋 sentinel、table DOM 延後替換、原版本提交、session 取消 blur、依資源失效、三種衍生讀取合併／失效，以及 Strava 視窗配對鎖。
 - `frontend_resource_editing.cjs` 納入 `frontend-e2e`，在 Chromium／WebKit 以合成 HTTP 與固定時鐘驗證鞋款／月跑量輸入 `1` 時釋放背景 goal、主題及同資源刷新仍無 PUT，完成 `180` 並 Enter 才提交；新增跑步刪鞋、配對成功／失敗，以及 annual pending 在重繪時不重發。
 - `test_report_generations.py` 使用獨立 session 與暫存 SQLite，mock text stream；覆蓋兩種完成順序、新生成空內容／model error／未知錯誤／取消、保存失敗、user/month 隔離、並行 writer，以及 schema 3→4 重複升級不改寫既有報告。
 - 切換分頁後等待實際 DOM 更新（被刪選項消失），再斷言空選擇；不以 `switchTab` 同步返回推論下一 frame 已完成，也不放寬錯誤鞋款斷言。
@@ -321,7 +321,7 @@ SPEC-032：合成資料驗證歷史筆數上限（v4.7.3 起 10,000／10,001）�
 
 ## SPEC-188 存完後馬上再改同一筆
 
-[規格與具名案例](specs/188-edit-again-before-reload.md) 沿用 SPEC-187 會檢查版本的伺服器，再加上由測試決定何時回應的鞋款讀取：表單存完再打開、改表格或移動，以及跑步改變鞋款後的編輯都接續新版本；同一欄位在別處改過仍回 409，等待中關閉表單不送出。跑步與比賽成績以各自的 Node 測試確認送出的版本。`frontend_presses.cjs` 讓列表晚 800 毫秒回應，在 Chromium／WebKit 存完立刻再打開，在 v5.8.3 上會失敗。同一套也在按住「編輯」時重新讀取資料，並關閉瀏覽器的捲動補償，確認載入失敗提示不會移走按鈕。`browser_waits.cjs` 的 `press` 會等按鈕在視窗內停住才按下，避免按到畫面外。
+[規格與具名案例](specs/188-edit-again-before-reload.md) 沿用 SPEC-187 會檢查版本的伺服器，再加上由測試決定何時回應的鞋款讀取：表單存完再打開、改表格或移動，以及跑步改變鞋款後的編輯都接續新版本；同一欄位在別處改過仍回 409，等待中關閉表單不送出。跑步與比賽成績以各自的 Node 測試確認送出的版本。`frontend_presses.cjs` 讓列表晚 800 毫秒回應，在 Chromium／WebKit 存完立刻再打開，在 v5.8.3 上會失敗。同一套也在按住「編輯」時重新讀取資料，並關閉瀏覽器的捲動補償，確認載入失敗提示不會移走按鈕。`browser_waits.cjs` 的 `press` 會等按鈕在視窗內停住才按下，避免按到畫面外。跑鞋分析與支出的內容晚到時，由 `unit_tests/frontend/steady-clicks.test.cjs` 確認等按壓結束才顯示。
 
 ## SPEC-187 表格內儲存後接著編輯同一雙鞋
 

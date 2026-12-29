@@ -197,9 +197,11 @@ async function openShoeAnalytics(shoeId) {
   content.innerHTML = '<div class="empty-state">載入跑鞋分析…</div>';
   try {
     const data = await appApi.apiGet(`/shoes/${shoeId}/analytics`);
+    await new Promise(appShell.afterPress); // the dialog grows and moves its close button
     if (requestId !== shoeAnalyticsRequestId || !modal.classList.contains('active')) return;
     renderShoeAnalytics(data);
   } catch (error) {
+    await new Promise(appShell.afterPress);
     if (requestId !== shoeAnalyticsRequestId || !modal.classList.contains('active')) return;
     content.innerHTML = `<div class="insight-alert warning">分析載入失敗：${esc(error.message || '未知錯誤')}</div>`;
   }

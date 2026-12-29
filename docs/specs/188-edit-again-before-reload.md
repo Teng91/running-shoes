@@ -14,7 +14,7 @@ v5.8.3 以 Playwright 的 Chromium 與 WebKit 重現。存檔成功後表單關�
 
 比賽成績存完再按「修改成績」是同樣的寫法。沒有資料被覆蓋，但使用者看到自己剛改掉的舊數字，存檔又被拒絕。
 
-測試這個修正時另外發現：「部分資料載入失敗」提示列在重新讀取時會先消失再出現，沒有等按壓結束（SPEC-186 漏了這一條）。提示列一變，下方整頁跟著移動；瀏覽器沒有補償捲動位置時，按住的按鈕會離開游標，這次點擊就沒有作用。在負載較高的 WebKit 上每次都發生，v5.8.3 也有同樣的程式碼。
+測試這個修正時另外發現：「部分資料載入失敗」提示列在重新讀取時會先消失再出現，沒有等按壓結束（SPEC-186 漏了這一條）。提示列一變，下方整頁跟著移動；瀏覽器沒有補償捲動位置時，按住的按鈕會離開游標，這次點擊就沒有作用。在負載較高的 WebKit 上每次都發生，v5.8.3 也有同樣的程式碼。跑鞋分析視窗載入途中按「關閉」時也一樣：內容剛好到達，視窗變高，按鈕移開，視窗沒有關上。
 
 ## Goals
 
@@ -41,6 +41,7 @@ v5.8.3 以 Playwright 的 Chromium 與 WebKit 重現。存檔成功後表單關�
 - **比賽成績**（`app-race-results.js`）：`keepSavedRace()` 以回應更新畫面使用的那一筆。
 - **`resource-store.mjs`**：新增 `pending(resource)`，回傳正在進行的讀取或 `null`。
 - **載入失敗提示**：`app-resources.js` 以 `notifyDataHooks('failures', failed)` 通知，`showDataLoadErrors()` 移到 `app-core.js` 並經過 `afterPress`；登出時直接收起。跑步紀錄自己的提示（`app-runs.js` 的 `showRunLoadError()`）也一樣。
+- **跑鞋分析與支出**：`openShoeAnalytics()` 與 `loadSpendingData()` 收到回應或錯誤後，先等按壓結束，再確認請求仍有效才顯示；按壓途中已關閉的視窗不再填入內容。
 
 ## Security and data isolation
 
@@ -62,6 +63,7 @@ v5.8.3 以 Playwright 的 Chromium 與 WebKit 重現。存檔成功後表單關�
 - [x] AC-5：Given 剛存好比賽成績，When 列表更新前再修改，Then 以新版本送出。
 - [x] AC-6：Given 編輯正在等待，When 關閉表單、登出或換帳號，Then 不送出。
 - [x] AC-7：Given 載入失敗提示正在顯示，When 按住按鈕時資料重新讀取，Then 提示等到點擊送出後才變動，按鈕照常作用；登出時提示消失。
+- [x] AC-8：Given 跑鞋分析還在載入，When 按「關閉」時內容剛好到達，Then 第一次就關閉；支出內容也等按壓結束才顯示。
 
 ## Test traceability
 
@@ -74,3 +76,4 @@ v5.8.3 以 Playwright 的 Chromium 與 WebKit 重現。存檔成功後表單關�
 | AC-5 | `unit_tests/frontend/race-results.test.cjs::SPEC-188 correcting a race again before the list is reloaded starts from what was saved` |
 | AC-6 | `unit_tests/frontend/shoe-edits.test.cjs::SPEC-188 closing the form while it waits sends nothing, and a failed reload keeps the shown version`、`unit_tests/frontend/shoe-edits.test.cjs::SPEC-187 an edit that waited is not sent after the account changed` |
 | AC-7 | `unit_tests/frontend/steady-clicks.test.cjs::SPEC-188 the load error lines wait for the release, and signing out takes the banner away`、`unit_tests/frontend_presses.cjs`（`python3 scripts/task.py frontend-e2e`） |
+| AC-8 | `unit_tests/frontend/steady-clicks.test.cjs::SPEC-188 a loading shoe analysis can be closed: its content waits for the press and is then dropped`、`unit_tests/frontend/steady-clicks.test.cjs::SPEC-188 spending waits for the release, also when it could not be read` |

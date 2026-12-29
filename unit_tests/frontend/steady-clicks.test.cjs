@@ -115,6 +115,45 @@ test('SPEC-188 the load error lines wait for the release, and signing out takes 
   assert.equal(nodes['data-load-error'].hidden, true, 'what still waited is dropped');
 });
 
+test('SPEC-188 a loading shoe analysis can be closed: its content waits for the press and is then dropped', async () => {
+  const settle = () => new Promise(setImmediate);
+  for (const answer of [async () => ({ shoe: {} }), async () => { throw new Error('offline'); }]) {
+    const classes = new Set(), held = [], drawn = [];
+    const content = { innerHTML: '', replaceChildren() { this.innerHTML = ''; } };
+    const nodes = { 'shoe-analysis-content': content, 'shoe-analysis-title': {}, 'shoe-analysis-sub': {},
+      'shoe-analysis-modal': { classList: { add: name => classes.add(name), remove: name => classes.delete(name), contains: name => classes.has(name) } } };
+    const context = runContext({ document: { getElementById: id => nodes[id] }, apiGet: answer, esc: String, dropCharts() {},
+      afterPress: draw => held.push(draw), renderShoeAnalytics: data => drawn.push(data) });
+    vm.runInContext('let shoeAnalyticsRequestId = 0;\n' + ['openShoeAnalytics', 'closeShoeAnalytics'].map(extract).join('\n'), context);
+    const release = async () => { held.splice(0).forEach(draw => draw()); await settle(); };
+    const result = () => drawn.length + Number(/分析載入失敗：offline/.test(content.innerHTML));
+
+    void context.openShoeAnalytics(7); await settle();
+    assert.match(content.innerHTML, /載入跑鞋分析/, 'the dialog keeps its size during the press');
+    context.closeShoeAnalytics(); await release();
+    assert.deepEqual([result(), classes.has('active')], [0, false]);
+
+    void context.openShoeAnalytics(7); await settle(); await release();
+    assert.deepEqual([result(), classes.has('active')], [1, true], 'without a close it is shown after the press');
+  }
+});
+
+test('SPEC-188 spending waits for the release, also when it could not be read', async () => {
+  for (const offline of [false, true]) {
+    const cards = { innerHTML: '支出載入中' }, held = [], calls = [];
+    const context = runContext({ document: { getElementById: () => cards, querySelector: () => ({ dataset: { panel: 'shoes' } }) },
+      apiGet: async () => { if (offline) throw new Error('offline'); return {}; }, esc: String, afterPress: draw => held.push(draw),
+      applyCoreResource: () => calls.push('applied'), renderSpendingCharts: () => calls.push('drawn') });
+    vm.runInContext('let spendingLoadRequestId = 0, spendingLoadPending = false;\n' + extract('loadSpendingData'), context);
+    const loading = context.loadSpendingData();
+    await new Promise(setImmediate);
+    assert.deepEqual([calls, cards.innerHTML], [[], '支出載入中']);
+    held.splice(0).forEach(draw => draw()); await loading;
+    assert.deepEqual(calls, offline ? [] : ['applied', 'drawn']);
+    assert.equal(/支出載入失敗：offline/.test(cards.innerHTML), offline);
+  }
+});
+
 test('SPEC-186 the hints of a date field appear after the press that reported the date', () => {
   const elements = { 'run-date': { value: '2020-01-01' }, 'run-shoe': { value: '1' } };
   const run = scriptActions('app-runs.js', elements, { shoes: [{ id: 1, date: '2026-01-01' }], retiredShoes: [] });

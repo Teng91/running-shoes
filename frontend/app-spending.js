@@ -25,11 +25,13 @@ async function loadSpendingData() {
   spendingLoadPending = true;
   try {
     const summary = await appApi.apiGet('/spending/summary');
+    await new Promise(appShell.afterPress);
     if (!isCurrentAuthSession(session) || requestId !== spendingLoadRequestId) return;
     applyCoreResource('spending', summary);  // rejects a malformed summary (SPEC-094)
     if (document.querySelector('.tab-panel.active')?.dataset.panel === 'shoes') renderSpendingCharts();
     else appShell.markPanelStale('shoes');
   } catch (error) {
+    await new Promise(appShell.afterPress);
     if (error.name === 'AbortError' || !isCurrentAuthSession(session) || requestId !== spendingLoadRequestId) return;
     appShell.markPanelStale('shoes');
     document.getElementById('spending-cards').innerHTML = `<div class="card"><div class="card-sub">支出載入失敗：${esc(error.message)}</div><button class="btn btn-edit" data-click="load-spending">重試</button></div>`;
