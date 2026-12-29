@@ -100,6 +100,26 @@ def test_backup_validation_rejects_untrusted_or_inconsistent_archives(workspace,
     assert "do-not-echo" not in str(error.value)
 
 
+@pytest.mark.parametrize("stats", [{"note": "\ud800"}, {"\udfff": 1}, {"rows": [{"name": "a\ud83d"}]}])
+def test_an_archive_with_an_unpaired_surrogate_is_refused_over_http(workspace, tmp_path, stats):
+    """TENG-93: free-form report and history values kept it until the preview was stored, a 500."""
+    from fastapi.testclient import TestClient
+
+    from backend.app_factory import create_app
+    with workspace.sessions() as db:
+        payload = archive(db)
+    report = {"year": 2026, "month": 1, "content_md": "ok", "model": "mock"}
+    app = create_app(workspace.config, db_engine=workspace.engine, session_factory=workspace.sessions, frontend_dir=tmp_path)
+    with TestClient(app) as client:
+        def preview(stats_json):
+            payload["monthly_reports"] = [{**report, "stats_json": stats_json}]
+            return client.post("/api/account-restore/preview", content=json.dumps(payload).encode(),
+                               headers=_bearer(workspace, "two"))
+        refused = preview(stats)
+        assert (refused.status_code, refused.json()["detail"]) == (400, "備份格式、數值、日期或資料參照不正確")
+        assert preview({"note": "paired \U0001f45f"}).status_code == 200
+
+
 def test_legacy_backup_and_same_model_shoes_preserve_distinct_records(workspace):
     with workspace.sessions() as db:
         payload = archive(db)
@@ -1511,6 +1531,33 @@ def test_merge_preview_counts_no_new_month_for_a_hike(workspace):
         assert preview["summary"]["new_months"] == 1
         account_restore.apply_restore(db, 2, preview["token"], "hike-month-preview", workspace.config)
         assert db.query(models.MonthlyMileage).filter_by(user_id=2).count() == 1
+
+
+def test_merge_preview_leaves_out_a_restored_month_deleted_since(workspace):
+    """TENG-93: a merge never recreates such a month, unless a new run of the archive falls in it."""
+    from backend.services import monthly
+
+    with workspace.sessions() as db:
+        payload = archive(db)
+        payload["monthly_mileages"].append({"year": 2025, "month": 5, "km": 40, "adjustment_km": 40})
+
+        def restore(key):
+            before = db.query(models.MonthlyMileage).filter_by(user_id=2).count()
+            preview = account_restore.preview_restore(db, 2, json.dumps(payload).encode(), workspace.config)
+            account_restore.apply_restore(db, 2, preview["token"], key, workspace.config)
+            db.expire_all()
+            created = db.query(models.MonthlyMileage).filter_by(user_id=2).count() - before
+            return preview["summary"]["new_months"], created
+
+        assert restore("restored-month-first") == (2, 2)
+        month = db.query(models.MonthlyMileage).filter_by(user_id=2, year=2025, month=5).one()
+        monthly.delete_monthly_mileage(db, 2, month.id)
+        assert restore("restored-month-again") == (0, 0)
+
+        payload["runs"].append({**payload["runs"][0], "id": 999, "date": "2025-05-10", "km": 6})
+        payload["shoes"][0]["mileage"] += 6
+        payload["monthly_mileages"][-1].update(km=46)
+        assert restore("restored-month-new-run") == (1, 1)
 
 
 def test_update_restore_error_mentions_v2_and_later(workspace):

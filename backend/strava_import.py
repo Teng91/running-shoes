@@ -174,16 +174,17 @@ def parse_csv(
     except UnicodeDecodeError as exc:
         raise InvalidCSVError("無法讀取 CSV，請使用 UTF-8 編碼") from exc
     reader = csv.DictReader(io.StringIO(csv_text))
-    headers = reader.fieldnames or []
-    fields = {key: _field(headers, key) for key in STRAVA_HEADERS}
-    missing = [key for key in STRAVA_REQUIRED_FIELDS if fields[key] is None]
-    if missing:
-        raise InvalidCSVError("CSV 缺少必要欄位：" + ", ".join(missing))
     rows: list[dict[str, object]] = []
     invalid = 0
     warnings: list[str] = []
     today = local_today(zone)
     try:
+        # Reading the field names parses the first line, which can fail like any other (TENG-93).
+        headers = reader.fieldnames or []
+        fields = {key: _field(headers, key) for key in STRAVA_HEADERS}
+        missing = [key for key in STRAVA_REQUIRED_FIELDS if fields[key] is None]
+        if missing:
+            raise InvalidCSVError("CSV 缺少必要欄位：" + ", ".join(missing))
         for row_number, row in enumerate(reader, start=1):
             if row_number > max_rows:
                 raise InvalidCSVError(f"CSV 資料列不可超過 {max_rows:,} 筆", row_limit=max_rows)

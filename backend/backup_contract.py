@@ -266,14 +266,23 @@ def _check_json(value, depth=0):
         for key, child in value.items():
             if str(key).casefold() in {"password", "hashed_password", "secret_key", "api_key", "access_token", "token_version", "user_id"}:
                 raise ValueError("credentials or user scope in backup")
+            _check_text(key)
             _check_json(child, depth + 1)
     elif isinstance(value, list):
         for child in value:
             _check_json(child, depth + 1)
-    elif isinstance(value, str) and len(value) > 100_000:
-        raise ValueError("oversized string")
+    elif isinstance(value, str):
+        _check_text(value)
     elif isinstance(value, float) and not math.isfinite(value):
         raise ValueError("nonfinite number")
+
+
+def _check_text(value: str) -> None:
+    """Bound a key or text and refuse unpaired surrogates such as "\\ud800", which free-form dicts let
+    through and the stored preview cannot hold; UnicodeEncodeError is a ValueError (TENG-93)."""
+    if len(value) > 100_000:
+        raise ValueError("oversized string")
+    value.encode("utf-8")
 
 
 def backup_fingerprint(backup: AccountBackup) -> str:
