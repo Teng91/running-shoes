@@ -6,7 +6,7 @@ from typing import Any, Literal
 from sqlalchemy.orm import Session
 
 from backend import models
-from backend.backup_contract import AccountBackup, BackupImport, backup_fingerprint
+from backend.backup_contract import AccountBackup, BackupImport, BackupRun, backup_fingerprint
 from backend.run_metrics import counts_toward_training
 from backend.services.account_import_changes import ImportChanges, build_changes
 from backend.services.errors import Conflict
@@ -116,6 +116,22 @@ def _claim_update_target(item: Any, target: int, strava: dict, claimed: set[int]
     claimed.add(target)
 
 
+def month_key(year: int, month: int) -> str:
+    """The source key that maps an archived month to the account's own."""
+    return f"{year}-{month}"
+
+
+def _written_months(plan: ImportPlan, backup: AccountBackup, new_runs: list[BackupRun], mode: RestoreMode) -> set[tuple[int, int]]:
+    """The months an import writes. A merge skips archived months it restored before, even when
+    deleted since, but a new run still creates its month (TENG-93)."""
+    if mode == "update":
+        return set(plan.changes.months)
+    archived = {(row.year, row.month) for row in backup.monthly_mileages
+                if plan.existing("month", month_key(row.year, row.month)) is None}
+    return archived | {(int(row.date[:4]), int(row.date[5:7])) for row in new_runs
+                       if counts_toward_training(row.activity_type)}
+
+
 def summarize_import(plan: ImportPlan, backup: AccountBackup, config: Settings, mode: RestoreMode) -> dict:
     new_shoes = [s for s in backup.shoes if plan.existing("shoe", str(s.id)) is None]
     new_runs = [row for row in backup.runs if plan.run_targets[row.id] is None]
@@ -147,10 +163,7 @@ def summarize_import(plan: ImportPlan, backup: AccountBackup, config: Settings, 
             "new_race_results": new_races,
             "unchanged_race_results": sum(row.race_date in plan.race_results and row.race_date not in plan.changes.race_results
                                           for row in backup.race_results) if mode == "update" else 0,
-            "new_months": len((set(plan.changes.months) if mode == "update" else
-                                {(row.year, row.month) for row in backup.monthly_mileages} |
-                                {(int(row.date[:4]), int(row.date[5:7])) for row in new_runs
-                                 if counts_toward_training(row.activity_type)}) - set(periods)),
+            "new_months": len(_written_months(plan, backup, new_runs, mode) - set(periods)),
             "new_reports": sum((row.year, row.month) not in reports for row in backup.monthly_reports),
             "new_goal": bool(backup.running_goal and not plan.goal),
             "new_race_goal": bool(backup.race_goal and not plan.race_goal),

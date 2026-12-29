@@ -229,6 +229,30 @@ def test_strava_import_rejects_a_shoe_mapping_that_is_no_number(client, db, user
     assert db.query(StravaImport).count() == 0
 
 
+@pytest.mark.parametrize("path", ["/api/runs/import/strava/preview", "/api/runs/import/strava"])
+@pytest.mark.parametrize("content", [
+    pytest.param(CSV.replace("\r\n", "\n").replace("\n", "\r"), id="old-mac-line-endings"),
+    pytest.param("x" * 131_073, id="first-line-over-the-field-limit"),
+    pytest.param(CSV + "x" * 131_073, id="later-line-over-the-field-limit"),
+])
+def test_strava_refuses_a_csv_it_cannot_parse(client, db, user_with_token, path, content):
+    """TENG-93: the header row is parsed outside the data rows' loop; its errors used to answer 500."""
+    _user, token = user_with_token
+    response = upload(client, path, token, "{}", csv_content=content)
+    assert (response.status_code, response.json()["detail"]) == (400, "CSV 格式錯誤")
+    assert db.query(StravaImport).count() == 0
+
+
+@pytest.mark.parametrize(("field", "detail"), [("mapping", "鞋款配對格式錯誤"), ("conflicts", "重複活動的選擇格式錯誤")])
+def test_strava_import_refuses_deeply_nested_choices(client, db, user_with_token, field, detail):
+    """TENG-93: JSON nested past the parser's limit raises RecursionError, which used to answer 500."""
+    _user, token = user_with_token
+    fields = {"mapping": "{}", field: "[" * 200_000}
+    response = _post_strava(client, "/api/runs/import/strava", token, CSV, **fields)
+    assert (response.status_code, response.json()["detail"]) == (400, detail)
+    assert db.query(StravaImport).count() == 0
+
+
 def test_strava_import_history_is_isolated_by_user(client, db, user_with_token):
     user, token = user_with_token
     db.add(StravaImport(user_id=user.id, imported_count=2, imported_km=8))
