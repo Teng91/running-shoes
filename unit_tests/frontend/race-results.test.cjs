@@ -23,12 +23,11 @@ function resultsContext(results) {
     esc, console: { error() {} }, confirm: () => true, registerFeatureReset() {}, registerPanel() {}, registerUiActions() {},
     getThemeColor: (token, fallback) => fallback,
     document: { getElementById: id => nodes[id], querySelector: () => null },
-    resourceStore: { read: async (name, { loader }) => ({ status: 'fulfilled', value: await loader() }), current: () => true },
     apiGet: async path => { calls.gets.push(path); return path === '/race-results' ? results : context.planResponse; },
     apiPost: async (path, payload) => { calls.posts.push({ path, payload }); return {}; },
     apiPut: async (path, payload) => { calls.puts.push({ path, payload }); return {}; },
     apiDelete: async path => { calls.deletes.push(path); return { deleted: true }; },
-    invalidateDataResources: names => calls.invalidated.push(...names),
+    invalidateDataResources: names => { calls.invalidated.push(...names); context.resourceStore.invalidate(names); },
     refreshPanels: resource => calls.refreshed.push(resource),
   });
   vm.runInContext(readText('frontend/app-race-results.js'), context);
@@ -126,6 +125,73 @@ test('SPEC-188 correcting a race again before the list is reloaded starts from w
   assert.deepEqual(calls.puts, [[5, 2], [5, 3], [9, 1]]);
 });
 
+// The goal is saved on race day: it gets a new version, and so does the race already recorded for that day.
+function goalJustSaved(shown, saved, elsewhere = {}) {
+  const fixture = resultsContext(shown), { context, calls } = fixture, answers = [];
+  const settle = () => new Promise(setImmediate);
+  context.apiDelete = async path => { calls.deletes.push(path); return { deleted: true }; };
+  return { ...fixture, settle,
+    async start() {
+      await context.renderRaceResults();
+      context.apiGet = path => { calls.gets.push(path); return new Promise((resolve, reject) => answers.push({ resolve, reject })); };
+      context.invalidateDataResources(['race-results']); // what saving the goal does
+      void context.renderRaceResults(); await settle();
+    },
+    arrive: async () => { answers.splice(0).forEach(({ resolve }) => resolve({ ...saved, ...elsewhere })); await settle(); },
+    fail: async () => { answers.splice(0).forEach(({ reject }) => reject(new Error('offline'))); await settle(); } };
+}
+const raceDay = { ...kept, id: 9, race_date: current.race_date, version: 1, finish_seconds: 7065 };
+
+test('SPEC-189 a result saved right after the goal of its day waits for the list and continues from it', async () => {
+  const recorded = version => ({ current: { ...current, goal_version: 4 + version, recorded: { ...raceDay, version } }, races: [{ ...raceDay, version }, kept] });
+  const open = { current, races: [kept] }, renamed = { current: { ...current, goal_version: 5 }, races: [kept] };
+  for (const typedFirst of [true, false]) {
+    for (const [shown, saved, sent] of [[open, renamed, ['posts', { finish_seconds: 7060, expected_goal_version: 5 }]],
+      [recorded(1), recorded(2), ['puts', { finish_seconds: 7060, expected_version: 2 }]]]) {
+      const { context, nodes, calls, start, arrive, settle } = goalJustSaved(shown, saved);
+      await start();
+      context.openRaceResultForm(button());
+      nodes['race-result-time'].value = '1:57:40';
+      if (!typedFirst) await arrive(); // the list arrives behind the open form
+      const saving = context.saveRaceResult(); void context.saveRaceResult(); // pressed twice
+      await settle();
+      if (typedFirst) { assert.deepEqual([calls.posts, calls.puts], [[], []], 'nothing is sent before the list'); await arrive(); }
+      await saving;
+      assert.deepEqual(JSON.parse(JSON.stringify(calls[sent[0]].map(call => call.payload))), [sent[1]]);
+      assert.equal(calls.posts.length + calls.puts.length, 1);
+    }
+  }
+  const removed = goalJustSaved(recorded(1), recorded(2));
+  await removed.start();
+  const deleting = removed.context.deleteRaceResult(button(9)); await removed.arrive(); await deleting;
+  assert.deepEqual(removed.calls.deletes, ['/race-results/9?expected_version=2']);
+});
+
+test('SPEC-189 a time changed elsewhere, a race moved to another day or a failed list keeps the shown version', async () => {
+  const list = race => ({ current: null, races: [race] });
+  for (const [saved, elsewhere, sent] of [
+    [list(kept), { races: [{ ...kept, version: 3, finish_seconds: 7020 }] }, 2], [list(kept), { races: [] }, null], [null, {}, 2],
+    [{ current, races: [] }, { current: { ...current, goal_version: 5, race_date: '2026-12-20' } }, 4],
+    [{ current, races: [] }, { current: { ...current, goal_version: 5, recorded: raceDay } }, 4]]) {
+    const { context, nodes, calls, start, arrive, fail } = goalJustSaved(saved || list(kept), saved || {}, elsewhere);
+    await start();
+    context.openRaceResultForm(button(sent === 4 ? null : 5));
+    nodes['race-result-time'].value = '1:57:40';
+    const saving = context.saveRaceResult(); await (saved ? arrive() : fail()); await saving;
+    const versions = [...calls.puts, ...calls.posts].map(({ payload }) => payload.expected_version ?? payload.expected_goal_version);
+    assert.deepEqual(versions, sent ? [sent] : [], 'the server refuses it; a race that is gone closes the form');
+  }
+});
+
+test('SPEC-189 closing the form while it waits sends nothing', async () => {
+  const { context, nodes, calls, start, arrive } = goalJustSaved({ current: null, races: [kept] }, { current: null, races: [{ ...kept, version: 3 }] });
+  await start();
+  context.openRaceResultForm(button(5));
+  nodes['race-result-time'].value = '1:57:40';
+  const saving = context.saveRaceResult(); context.closeRaceResultForm(); await arrive(); await saving;
+  assert.deepEqual([calls.puts, calls.posts, nodes['save-race-result-btn'].disabled], [[], [], false]);
+});
+
 test('SPEC-155 a kept race shows its plan with the goal plan layout and can be deleted', async () => {
   const { context, nodes, calls } = resultsContext({ current: null, races: [kept] });
   const zones = [{ key: 'easy', label: '輕鬆', min_pace: 386, max_pace: null }, { key: 'steady', label: '穩定', min_pace: 356, max_pace: 386 },
@@ -169,20 +235,22 @@ test('SPEC-171 refreshing race history reloads an open race plan', async () => {
   assert.match(nodes['race-history-plan-table'].innerHTML, /12\.0/);
   assert.deepEqual(calls.gets, ['/race-results', '/race-results/5/plan']);
 
-  // Cached re-render (same object) does not re-fetch the plan.
+  // A re-render of what is cached reads neither the list nor the plan again.
   await context.renderRaceResults();
-  assert.deepEqual(calls.gets, ['/race-results', '/race-results/5/plan', '/race-results']);
+  assert.deepEqual(calls.gets, ['/race-results', '/race-results/5/plan']);
 
   // Invalidated refresh (new object after adding a run) reloads the open plan with new numbers.
   results = { current: null, races: [{ ...kept, plan: { weeks_total: 4, weeks_done: 3, weeks_partial: 0, weeks_missed: 1 } }] };
   context.planResponse = planWith(32, 'done');
+  context.invalidateDataResources(['race-results']);
   await context.renderRaceResults();
   await new Promise(resolve => setImmediate(resolve));
-  assert.deepEqual(calls.gets, ['/race-results', '/race-results/5/plan', '/race-results', '/race-results', '/race-results/5/plan']);
+  assert.deepEqual(calls.gets, ['/race-results', '/race-results/5/plan', '/race-results', '/race-results/5/plan']);
   assert.match(nodes['race-history-plan-table'].innerHTML, /32\.0/);
 
   // Removing the race closes its open plan.
   results = { current: null, races: [] };
+  context.invalidateDataResources(['race-results']);
   await context.renderRaceResults();
   assert.equal(nodes['race-history-plan'].hidden, true);
 });
