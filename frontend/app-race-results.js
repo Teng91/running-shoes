@@ -26,12 +26,16 @@ registerFeatureReset('race-results', () => {
   document.getElementById('race-result-status').textContent = '';
 });
 
+// The list as already read, the read under way or, after a change, a new one.
+function loadRaceResults(isLatest = () => true) {
+  return appShell.loadPanelData('monthly', 'race-results', {
+    path: '/race-results', label: '比賽紀錄', valid: answer => Array.isArray(answer?.races) && 'current' in answer, isLatest,
+  });
+}
+
 async function renderRaceResults() {
   const requestId = ++raceResultsRequestId;
-  const value = await appShell.loadPanelData('monthly', 'race-results', {
-    path: '/race-results', label: '比賽紀錄', valid: answer => Array.isArray(answer?.races) && 'current' in answer,
-    isLatest: () => requestId === raceResultsRequestId,
-  });
+  const value = await loadRaceResults(() => requestId === raceResultsRequestId);
   if (!value) return;
   const refreshed = value !== raceResultsShown;
   raceResultsShown = value;
@@ -142,13 +146,26 @@ function readRaceResultForm() {
   return { finish };
 }
 
-function raceResultRequest(finish) {
-  if (raceResultTarget.id) {
-    return appApi.apiPut(`/race-results/${Number(raceResultTarget.id)}`,
-      { finish_seconds: finish, expected_version: Number(raceResultTarget.version) });
+// SPEC-189: the race with the version the newest list has for it: saving the goal of its day gives the
+// goal and the recorded race a new one, also while the form is open. Only the finish time is edited
+// here, so a race whose time changed elsewhere keeps the version it was shown at and is refused.
+async function withNewestVersion(target) {
+  const newest = await loadRaceResults();
+  const sameTime = (a, b) => (a?.finish_seconds ?? null) === (b?.finish_seconds ?? null);
+  if (target.id) {
+    const race = newest?.races.find(item => item.id === target.id);
+    return race?.version > target.version && sameTime(race, target.race) ? { ...target, version: race.version } : target;
   }
-  return appApi.apiPost('/race-results',
-    { finish_seconds: finish, expected_goal_version: Number(raceResultTarget.current.goal_version) });
+  const { current } = target, now = newest?.current;
+  return now?.goal_version > current.goal_version && now.race_date === current.race_date && sameTime(now.recorded, current.recorded)
+    ? { current: now } : target;
+}
+
+function raceResultRequest(target, finish) {
+  if (target.id) {
+    return appApi.apiPut(`/race-results/${Number(target.id)}`, { finish_seconds: finish, expected_version: Number(target.version) });
+  }
+  return appApi.apiPost('/race-results', { finish_seconds: finish, expected_goal_version: Number(target.current.goal_version) });
 }
 
 // TENG-66: a 409 means the list or goal is out of date. Refresh behind the open form so closing
@@ -177,19 +194,21 @@ async function saveRaceResult() {
   const { finish, error } = readRaceResultForm();
   if (error) { status.textContent = error; return; }
   const operation = operations.begin('change');
-  const refreshGoal = !raceResultTarget.id;
+  const target = raceResultTarget;
   document.getElementById('save-race-result-btn').disabled = true;
   try {
-    const saved = await raceResultRequest(finish);
+    const newest = await withNewestVersion(target);
+    if (!operations.owns('change', operation) || raceResultTarget !== target) return; // closed while it waited
+    const saved = await raceResultRequest(newest, finish);
     if (!operations.owns('change', operation)) return;
     keepSavedRace(saved);
-    closeRaceResultForm();
+    if (raceResultTarget === target) closeRaceResultForm();
     status.textContent = '比賽成績已儲存。';
     invalidateDataResources(['race-results']);
     appShell.refreshPanels('race');
   } catch (failure) {
     if (failure.name === 'AbortError' || !operations.owns('change', operation)) return;
-    showRaceResultFailure(failure, '比賽成績儲存失敗。', { refreshGoal });
+    showRaceResultFailure(failure, '比賽成績儲存失敗。', { refreshGoal: !target.id });
   } finally {
     if (operations.finish('change', operation)) document.getElementById('save-race-result-btn').disabled = false;
   }
@@ -203,7 +222,9 @@ async function deleteRaceResult(element) {
   const status = document.getElementById('race-result-status');
   const operation = operations.begin('change');
   try {
-    await appApi.apiDelete(`/race-results/${Number(race.id)}?expected_version=${Number(race.version)}`);
+    const { version } = await withNewestVersion({ id: race.id, version: race.version, race });
+    if (!operations.owns('change', operation)) return;
+    await appApi.apiDelete(`/race-results/${Number(race.id)}?expected_version=${Number(version)}`);
     if (!operations.owns('change', operation)) return;
     if (raceResultTarget?.id === race.id) closeRaceResultForm();
     status.textContent = '比賽紀錄已刪除，可以在異動歷史復原。';
