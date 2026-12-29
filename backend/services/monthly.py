@@ -49,7 +49,7 @@ def update_monthly_mileage(
             .first()
         )
         if not entry:
-            raise NotFound("Monthly mileage not found")
+            raise NotFound("找不到這個月份的里程，可能已經刪除")
         update_data = payload.model_dump(exclude_unset=True)
         expected_version = update_data.pop("expected_version", getattr(entry, "version", 0))
         new_month = update_data.get("month", entry.month)
@@ -112,7 +112,7 @@ def delete_monthly_mileage(
             .first()
         )
         if not entry:
-            raise NotFound("Monthly mileage not found")
+            raise NotFound("找不到這個月份的里程，可能已經刪除")
         version = getattr(entry, "version", 0) if expected_version is None else expected_version
         logged_total = _logged_km(db, user_id, entry.year, entry.month)
         query = db.query(models.MonthlyMileage).filter(

@@ -2,7 +2,7 @@ const { runContext, test, assert, fs, vm, extract, htmlSource, source } = requir
 
 function elements() {
   return new Proxy({}, { get: (target, id) => target[id] ||= {
-    value: '', textContent: '', innerHTML: '', hidden: false, style: {},
+    value: '', textContent: '', innerHTML: '', hidden: false, style: {}, replaceChildren() {},
     classList: { add() {}, remove() {}, contains() { return false; } },
   } });
 }
@@ -38,7 +38,7 @@ test('SPEC-017 stale goal requests cannot replace a newer year or session', asyn
     apiGet: url => new Promise(resolve => requests.push({ url, resolve })),
     renderGoalOverview: data => renders.push(data.year),
   });
-  vm.runInContext('let goalProgressRequestId = 0;\n' + extract('loadGoalProgress'), context);
+  vm.runInContext('let goalProgressRequestId = 0, goalYearShown = null;\n' + extract('loadGoalProgress'), context);
   const first = context.loadGoalProgress(2025);
   await Promise.resolve();
   context.selectedYear = 2026;
@@ -234,7 +234,7 @@ test('SPEC-017 spending failures retry locally and late account responses are di
   const context = vm.createContext({ registerFeatureReset() {},
     captureAuthSession: () => session, isCurrentAuthSession: value => value === session,
     document: { getElementById: id => nodes[id], querySelector: () => ({ dataset: { panel: 'runs' } }) },
-    spendingSummary: null, monthlySpending: [], esc: v => v,
+    spendingSummary: null, monthlySpending: [], esc: v => v, appCharts: { dropCharts() {} },
     apiGet: async () => { throw new Error('offline'); },
   });
   vm.runInContext(fs.readFileSync('frontend/app-spending.js', 'utf8'), context);

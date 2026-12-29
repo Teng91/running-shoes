@@ -180,6 +180,24 @@ test('SPEC-188 a saved run replaces its row, so opening it again starts from wha
   await controller.deleteEditor(open());
   assert.deepEqual(writes, [2, 3, '/runs/1?expected_version=4']);
   const rows = controller.state.rows;
+  assert.deepEqual(rows.map(run => run.id), [2], 'SPEC-190: a deleted run cannot be opened again');
   assert.equal(await controller.saveEditor(open(), { km: 99, expected_version: 4 }), false);
   assert.equal(controller.state.rows, rows, 'a late answer never reaches the next account');
+});
+
+test('SPEC-190 a deleted run leaves the list before the list is read again', async () => {
+  const { context } = editContext(), steps = [], alerts = [];
+  context.runController.state.rows = [{ id: 1, shoe_id: 3, km: 5, version: 6, date: '2026-10-01' }, { id: 2, shoe_id: 3, km: 7, version: 0, date: '2026-10-02' }];
+  Object.assign(context, { discardWorkspaceEditor() {}, persistWorkspaceDrafts() {}, alert: text => alerts.push(text), apiDelete: async url => { steps.push(url); },
+    markPanelStale: name => steps.push('stale ' + name), renderActivePanel: () => steps.push('drawn ' + context.runController.state.rows.map(run => run.id)),
+    loadData: async () => { steps.push('read again'); } });
+  context.openRunModal(1);
+  await context.deleteEditingRun();
+  assert.deepEqual(steps, ['/runs/1?expected_version=6', 'stale runs', 'drawn 2', 'read again']);
+  context.openRunModal(1);
+  assert.equal(context.runController.editor, null, 'it cannot be opened and deleted a second time');
+  context.openRunModal(2);
+  context.apiDelete = async () => { throw new Error('找不到這筆跑步，可能已經刪除'); };
+  await context.deleteEditingRun();
+  assert.deepEqual([alerts, context.runController.state.rows.length], [['找不到這筆跑步，可能已經刪除'], 1]);
 });

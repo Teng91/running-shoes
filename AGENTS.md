@@ -74,7 +74,7 @@
 - `frontend/templates/`: editable shell, modal and service-worker sources.
 - `frontend/css/`: ordered editable CSS sources; preserve cascade order.
 - `frontend/assets.json`: ordered scripts, native modules, style sources and shell revision.
-- `scripts/build_frontend.py`: deterministic frontend generation, including the page CSP with SHA-256 hashes of the shell's inline scripts and a `modulepreload` link per native module at the exact URL its `import()` builds (SPEC-137); use `--write` after source changes and `--check` to verify.
+- `scripts/build_frontend.py`: deterministic frontend generation, including the page CSP with SHA-256 hashes of the shell's inline scripts a `preload` link per startup script, because Chromium fetches scripts one by one in a page with a CSP `<meta>` (SPEC-190), and a `modulepreload` link per native module at the exact URL its `import()` builds (SPEC-137); use `--write` after source changes and `--check` to verify.
 - `scripts/release_check.py`, `release_browser.cjs`: anonymous, read-only asset/API/PWA deployment checks; never use real account credentials in traces.
 - `frontend/index.html`, `styles.css`, `service-worker.js`: generated static outputs; commit with their sources, do not edit directly.
 - `frontend/runtime/form-operations.mjs`: session/epoch/operation ownership and draft snapshots/reconciliation shared by feature adapters; every guard against a repeated click uses it through `appForms.getFormOperations(name)` (`busy`/`begin`/`owns`/`finish`), never its own counter or lock (SPEC-181).

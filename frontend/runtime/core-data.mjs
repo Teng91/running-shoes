@@ -40,7 +40,7 @@ export function coreDataPatch(resource, value) {
   }
   if (resource === 'strava-history') return { stravaImports: requireArray(value, 'Strava 匯入紀錄') };
   if (resource === 'spending') {
-    // null starts a fresh load: nothing is shown until the new summary arrives.
+    // null starts a fresh load; the months stay for the chart that is still on screen (SPEC-190).
     if (value === null) return { spendingSummary: null };
     if (!value || !Array.isArray(value.monthly)) throw new Error('支出資料格式不正確');
     return { spendingSummary: value, monthlySpending: value.monthly };

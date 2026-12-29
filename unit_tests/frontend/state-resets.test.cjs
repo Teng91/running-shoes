@@ -420,8 +420,9 @@ test('SPEC-175 spending drops stale charts on reload and marks shoes panel stale
   });
   nodeVm.runInContext(readText('frontend/app-spending.js'), context, { filename: 'app-spending.js' });
   context.renderSpendingCharts();
+  assert.deepEqual(dropped.splice(0), ['spending', 'spendingYearly']);
   await new Promise(resolve => setImmediate(resolve));
-  assert.deepEqual(dropped, ['spending', 'spendingYearly']);
+  assert.deepEqual(dropped, ['spending', 'spendingYearly'], 'a failed read leaves no old chart either');
   assert.deepEqual(elements['spending-table'].children, []);
   assert.deepEqual(stale, ['shoes']);
 });

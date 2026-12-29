@@ -1,7 +1,8 @@
 // SPEC-186: a press that starts while the page is about to change still reaches its button, and a
 // month field asks for nothing while its year is typed. SPEC-187: editing a shoe again while its
 // inline save is on its way continues from that save. SPEC-188: so does editing a run or a shoe again
-// before the lists are reloaded. Synthetic HTTP, both engines.
+// before the lists are reloaded. SPEC-190: what is on screen stays in place while it is read again.
+// Synthetic HTTP, both engines.
 const assert = require('node:assert/strict');
 const { startArtifacts, saveFailure, closeBrowser } = require('../scripts/browser_artifacts.cjs');
 const { press } = require('./browser_waits.cjs');
@@ -25,10 +26,12 @@ const bodies = {
   '/api/analytics/shoe-timeline': { as_of: '2026-10-23', idle_days: 30, shoes: [] },
   '/api/analytics/shoe-distance-mix': { buckets: ['<5'], shoes: [] },
   '/api/runs/totals': { total_km: 15, run_count: 3 },
+  '/api/spending/summary': { monthly: [{ year: 2026, month: 1, total_paid: 1600, total_original: 2000 }], total_paid: 1600, total_original: 2000,
+    savings: 400, average_discount_percent: 80, start_month: '2026-01', month_span: 10, average_monthly_paid: 160, highest_month: null },
 };
 
 async function openApp(context, baseUrl) {
-  const seen = { writes: [], months: [], edits: [], reload: 0, broken: null }, errors = [];
+  const seen = { writes: [], months: [], edits: [], reload: 0, slow: 0, broken: null }, errors = [];
   const lists = Object.fromEntries(['/api/shoes/active', '/api/runs'].map(path => [path, bodies[path].map(row => ({ ...row }))]));
   await context.addInitScript(() => { localStorage.setItem('token', 'synthetic-press'); localStorage.setItem('username', 'synthetic-press'); });
   await context.route('**/api/**', async route => {
@@ -54,6 +57,7 @@ async function openApp(context, baseUrl) {
       seen.months.push(pathname.slice('/api/reports/'.length));
       return route.fulfill({ status: 404, json: { detail: 'none' } });
     }
+    if (/^\/api\/(analytics\/dashboard|running-goal\/year|spending\/summary)$/.test(pathname)) await new Promise(resolve => setTimeout(resolve, seen.slow));
     if (pathname === seen.broken) return route.fulfill({ json: [] });
     if (lists[pathname]) await new Promise(resolve => setTimeout(resolve, seen.reload));
     return route.fulfill({ json: lists[pathname] ?? bodies[pathname] ?? [] });
@@ -68,7 +72,14 @@ async function openApp(context, baseUrl) {
   return { page, seen, errors };
 }
 
-const idle = page => page.waitForFunction(() => activeHttpRequests.size === 0);
+// Quiet for a moment: what was just drawn may ask for more, and that draws again.
+async function idle(page) {
+  await page.evaluate(() => { window.quietSince = performance.now(); });
+  await page.waitForFunction(() => {
+    if (activeHttpRequests.size) window.quietSince = performance.now();
+    return performance.now() - window.quietSince >= 100;
+  });
+}
 
 // The table is rebuilt when the inline field loses the focus, i.e. when the next button goes down.
 async function checkInlineEdit(page) {
@@ -179,6 +190,38 @@ async function checkReturn(page) {
   await idle(page);
 }
 
+// The cards above the run list, the charts and the spending year are read again after every change, here
+// for 250 ms. A line saying so in their place moved everything below it, away from the next press.
+async function checkReloadKeepsPlace(page, seen) {
+  for (const [tab, below, mutation] of [['monthly', '#cumulative-title', 'run'], ['shoes', '#spending-year-select', 'shoe'], ['runs', '#run-table', 'run']]) {
+    seen.slow = 0;
+    await page.evaluate(name => appShell.switchTab(name), tab);
+    await idle(page);
+    seen.slow = 250;
+    const places = await page.evaluate(async ([selector, change]) => {
+      // Within the panel: the banner above it reports the answers this suite does not have.
+      const top = node => node.getBoundingClientRect().y;
+      const place = () => Math.round(top(document.querySelector(selector)) - top(document.querySelector('.tab-panel.active')));
+      const seenAt = new Set([place()]), end = performance.now() + 700;
+      void appShell.loadData({ mutation: change });
+      while (performance.now() < end) { await new Promise(requestAnimationFrame); seenAt.add(place()); }
+      return [...seenAt];
+    }, [below, mutation]);
+    assert.equal(places.length, 1, `${tab}: ${below} moved between ${places}`);
+    await idle(page);
+  }
+  // The list is read again just as the pointer arrives at the button.
+  await page.evaluate(() => window.addEventListener('mousemove', () => {
+    invalidateDataResources(['dashboard-analytics']);
+    appShell.refreshPanels('runs');
+  }, { once: true }));
+  await press(page, page.locator('#run-table .btn-edit').first());
+  await page.locator('#run-modal').waitFor({ state: 'visible', timeout: 2000 });
+  await page.keyboard.press('Escape');
+  await idle(page);
+  seen.slow = 0;
+}
+
 // Safari on a Mac reports a typed date when the field loses the focus: the warning must not push
 // the button down before the release.
 async function checkDateWarning(page, seen) {
@@ -189,10 +232,13 @@ async function checkDateWarning(page, seen) {
     node.addEventListener('blur', () => node.dispatchEvent(new Event('change', { bubbles: true })), { once: true });
   });
   const save = page.locator('#add-run-btn');
-  await save.evaluate(node => window.addEventListener('pointerup', () => { window.warnedDuringPress = !document.getElementById('run-date-warning').hidden; }, { once: true, capture: true }));
+  await page.evaluate(() => {
+    window.warned = [];
+    for (const type of ['pointerdown', 'pointerup']) window.addEventListener(type, () => window.warned.push(!document.getElementById('run-date-warning').hidden), { once: true, capture: true });
+  });
   await press(page, save);
   await page.locator('#run-date-warning').waitFor({ state: 'visible', timeout: 2000 });
-  assert.equal(await page.evaluate(() => window.warnedDuringPress), false);
+  assert.deepEqual(await page.evaluate(() => window.warned), [false, false], 'nothing appears before the release');
   await idle(page);
   assert.deepEqual(seen.writes.map(run => run.date), ['2025-12-31'], 'the first press saves the run');
 }
@@ -236,10 +282,11 @@ module.exports = async function checkPresses(browser, baseUrl) {
     await checkEditBeforeReload(page, app.seen, app.errors);
     await checkErrorBanner(page, app.seen);
     await checkReturn(page);
+    await checkReloadKeepsPlace(page, app.seen);
     await checkDateWarning(page, app.seen);
     await checkMonthTyping(page, app.seen);
     assert.deepEqual(app.errors, []);
-    console.log('PASS', browser.browserType().name(), 'SPEC-186 presses survive redraws; typed years ask for nothing; SPEC-187/188 edits continue from this page\'s own saves');
+    console.log('PASS', browser.browserType().name(), 'SPEC-186 presses survive redraws; typed years ask for nothing; SPEC-187/188 edits continue from this page\'s own saves; SPEC-190 a reload moves nothing');
   } catch (error) { await saveFailure(context, page, 'presses-' + browser.browserType().name(), error); throw error; }
   finally { await closeBrowser(context); }
 };

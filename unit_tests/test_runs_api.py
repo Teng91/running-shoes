@@ -171,6 +171,23 @@ def test_delete_shoe_with_run_log_preserves_history(client, db, user_with_token)
     assert client.delete(f"/api/shoes/{shoe.id}", headers=headers).status_code == 404
 
 
+def test_missing_rows_are_reported_in_the_language_of_the_app(client, user_with_token):
+    """SPEC-190: these messages reach the user as they are, for example when a run is deleted twice."""
+    headers = _auth_header(user_with_token[1])
+    run = {"date": "2026-08-12", "km": 5, "shoe_id": 999}
+    for method, path, body, message in [
+        ("DELETE", "/api/runs/999", None, "找不到這筆跑步，可能已經刪除"),
+        ("PUT", "/api/runs/999", {"km": 6}, "找不到這筆跑步，可能已經刪除"),
+        ("POST", "/api/runs", run, "找不到這雙跑鞋，可能已經刪除"),
+        ("PUT", "/api/shoes/999", {"size": "US 9"}, "找不到這雙跑鞋，可能已經刪除"),
+        ("DELETE", "/api/shoes/999", None, "找不到這雙跑鞋，可能已經刪除"),
+        ("GET", "/api/shoes/999/analytics", None, "找不到這雙跑鞋，可能已經刪除"),
+        ("DELETE", "/api/monthly-mileage/999", None, "找不到這個月份的里程，可能已經刪除"),
+    ]:
+        response = client.request(method, path, headers=headers, json=body)
+        assert (response.status_code, response.json()["detail"]) == (404, message), (method, path)
+
+
 def test_run_update_applies_net_delta_when_totals_were_manually_lowered(
     client, db, user_with_token
 ):

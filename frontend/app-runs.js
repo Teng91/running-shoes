@@ -397,6 +397,8 @@ async function deleteEditingRun() {
       discardWorkspaceEditor('run', run.id);
       closeRunModal();
     }
+    appShell.markPanelStale('runs');
+    appShell.renderActivePanel();
     persistWorkspaceDrafts();
     await appShell.loadData({ mutation: 'run' });
   } catch (error) {

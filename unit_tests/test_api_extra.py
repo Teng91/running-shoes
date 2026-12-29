@@ -690,7 +690,7 @@ def test_update_shoe_not_found(client, user_with_token):
     _, token = user_with_token
     response = client.put("/api/shoes/999999", headers=_auth(token), json={"mileage": 5})
     assert response.status_code == 404
-    assert response.json()["detail"] == "Shoe not found"
+    assert response.json()["detail"] == "找不到這雙跑鞋，可能已經刪除"
 
 
 def test_monthly_mileage_rejects_negative_create_and_invalid_updates(client, db, user_with_token):
@@ -864,7 +864,7 @@ def test_static_asset_and_non404_http_errors(client):
 
     service_worker = client.get("/service-worker.js")
     assert service_worker.status_code == 200
-    assert "running-shoes-shell-v195" in service_worker.text
+    assert "running-shoes-shell-v196" in service_worker.text
 
     agent_script = client.get("/app-agent.js")
     assert agent_script.status_code == 200

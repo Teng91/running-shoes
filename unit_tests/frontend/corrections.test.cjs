@@ -170,7 +170,7 @@ test('SPEC-170 a failed run total and a failed run-log analysis are read again w
       return path === '/runs/totals' ? { run_count: 2, total_km: 15 } : {};
     } });
   vm.runInContext(`${lifecycleConstants}\n${['floorShoeKm', 'formatKmTotal'].map(extract).join('\n')}\n`
-    + `let runTotalsRequestId = 0;\nlet dashboardAnalyticsRequest = 0;\n${['renderRunTotalCard', 'loadDashboardAnalytics'].map(extract).join('\n')}`, context);
+    + `let runTotalsRequestId = 0;\nlet dashboardAnalyticsRequest = 0, insightsMonth = null;\n${['renderRunTotalCard', 'loadDashboardAnalytics'].map(extract).join('\n')}`, context);
   await context.renderRunTotalCard();
   assert.equal(sub.textContent, '暫時無法載入');
   assert.deepEqual([...drawn.keys()], ['runs', 'monthly'], 'the shoes panel is drawn again on the next visit');

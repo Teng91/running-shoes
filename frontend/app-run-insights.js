@@ -8,9 +8,13 @@ let shoeAnalyticsRequestId = 0;
 // SPEC-156: only this script loads dashboard analytics, so only it counts their requests; a
 // data change elsewhere invalidates the 'dashboard-analytics' resource instead.
 let dashboardAnalyticsRequest = 0;
+// SPEC-190: the month whose insight cards are on screen. They stay while they are read again: a loading
+// line in their place moved the calendar and the run list up and down, away from a press on its way.
+let insightsMonth = null;
 registerFeatureReset('run-insights', () => {
   resourceStore?.invalidate(['dashboard-analytics', 'home-summary']);
   dashboardAnalyticsRequest += 1;
+  insightsMonth = null;
   homeSummaryRequestId += 1;
   document.getElementById('dashboard-insights').replaceChildren();
   document.getElementById('shoe-suggestion')?.replaceChildren();
@@ -80,7 +84,10 @@ async function loadDashboardAnalytics(month) {
   const cachePrefix = `${session.generation}|${appCalendar.localDateISO()}|`;
   const cacheKey = `${cachePrefix}${month}`;
   const requestId = ++dashboardAnalyticsRequest;
-  target.innerHTML = '<div class="insight-card"><div class="insight-card-sub">分析載入中…</div></div>';
+  if (insightsMonth !== month) {
+    insightsMonth = null;
+    target.innerHTML = '<div class="insight-card"><div class="insight-card-sub">分析載入中…</div></div>';
+  }
   try {
     const [year, monthNumber] = month.split('-').map(Number);
     const result = await resourceStore.read('dashboard-analytics', { key: cacheKey, refresh: false, ownMessage: true,
@@ -91,9 +98,11 @@ async function loadDashboardAnalytics(month) {
     const data = result.value;
     if (!isCurrentAuthSession(session) || requestId !== dashboardAnalyticsRequest || runLog.selectedRunMonth() !== month) return;
     renderDashboardInsights(data);
+    insightsMonth = month;
   } catch (error) {
     if (!isCurrentAuthSession(session) || requestId !== dashboardAnalyticsRequest) return;
     appShell.markPanelStale('runs'); // read again the next time the run log is shown
+    insightsMonth = null;
     target.innerHTML = `<div class="insight-alert warning">進階分析暫時無法載入：${esc(error.message || '未知錯誤')}</div>`;
   }
 }
