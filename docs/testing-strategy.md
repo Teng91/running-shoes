@@ -99,6 +99,8 @@ flowchart LR
     Fast --> Verify[verify / verify-all]
     Verify --> Review[檢查 diff、文件與部署風險]
     Review -->|發現缺口| Spec
+    Review --> PR[開 PR，必要檢查全部通過]
+    PR --> Merge[直接合併，確認部署、上線檢查與發版]
 ```
 
 純程式碼搬移若已有足夠 API regression，可先確認測試會經過被搬移的 endpoint，再重構；
@@ -145,6 +147,7 @@ Playwright 使用 `npm ci` 鎖版，CI browser job 使用相符的官方 noble c
 - setup、command、API 行為或架構邊界變更時同步 README／SDD／TDD。
 - 修改 frontend templates／CSS／assets manifest 後，先 `python3 scripts/build_frontend.py --write`，再驗證產物零漂移。
 - diff 不包含 secret、資料庫備份或與需求無關的使用者變更。
+- PR 的 `verify` 與 `frontend-browser` 通過後已合併，`main` 的部署、上線檢查與發版都成功；使用者要求先看過的 PR 除外。
 
 
 ## 7. SPEC-023 具名追蹤與診斷 roundtrip

@@ -86,6 +86,8 @@ unset MIGRATION_PASSWORD_VALUE
 4. **部署後檢查**：匿名、唯讀的 `release-check`（跳過 pip 安裝），比對正式站與這個 commit 的資產、API 與離線 shell。
 5. **發版**：只有 `package.json`（須與 `frontend/assets.json` 相同）的版號缺 tag 或 GitHub Release 時，才啟動 `release` job 補上缺少的部分，Release 內容取自 `CHANGELOG.md` 對應段落；兩者都有時直接跳過。上一次部署與檢查成功但發版失敗時，下一次合併即使不部署也會補發（SPEC-179）。
 
+由 Coding Agent 完成的工作，PR 的必要檢查都通過後就直接合併，不再另外詢問，並等上面的步驟全部成功、新版號的 tag 與 GitHub Release 都建好才算完成；檢查沒過，或已說明要先看過的 PR 不合併（規則在 [`AGENTS.md`](../AGENTS.md)）。
+
 部署後，開著 App 的裝置會在回到前景、取得焦點或 30 分鐘內偵測到新版，並在安全時自動換上（SPEC-059）；使用中的畫面會顯示「有新版本」提示，想馬上換可以按「立即更新」。
 
 其他行為：
