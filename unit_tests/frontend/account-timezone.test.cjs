@@ -1,6 +1,7 @@
 // SPEC-147: the account's time zone decides "today", month boundaries and the run-date limit.
 const nodeVm = require('node:vm');
-const { runContext, test, assert, vm, extract, htmlSource, readText, source } = require('./helpers.cjs');
+const { installNamespaces, runContext, test, assert, vm, extract, htmlSource, readText, source } = require('./helpers.cjs');
+const createPage = globals => installNamespaces(nodeVm.createContext(globals));
 
 const at = (...parts) => new Date(Date.UTC(...parts));
 
@@ -36,7 +37,7 @@ function calendarPage(now) {
     .map(id => [id, { id, value: '', max: '' }]));
   const calls = [];
   const snapshots = [];
-  const context = nodeVm.createContext({
+  const context = createPage({
     window: new EventTarget(), console, NOW: now.getTime(),
     document: { getElementById: id => elements[id] || null, addEventListener() {} },
     registerFeatureReset() {}, captureAuthSession: () => ({ token: 'synthetic' }),
@@ -109,7 +110,7 @@ function zoneContext(elements, globals = {}) {
     captureAuthSession: () => ({ account: session.account }), isCurrentAuthSession: () => session.current, ...globals,
   });
   const common = source.match(/const COMMON_TIME_ZONES = \[[^\]]+\];/)[0];
-  vm.runInContext([`let adminRequestId = 0;\nlet accountTimeZone = null;\nlet timeZoneOptions = null;\n${common}`,
+  vm.runInContext([`let adminRequests = appRequests.create();\nlet accountTimeZone = null;\nlet timeZoneOptions = null;\n${common}`,
     ...['refreshAdminEntry', 'timeZoneKey', 'announceTimeZone', 'applyAccountTimeZone', 'restoreAccountTimeZone',
       'deviceTimeZone', 'timeZoneOffsetLabel', 'timeZoneChoices', 'renderTimeZoneSection', 'chooseDeviceTimeZone',
       'accountOperations', 'saveTimeZone'].map(extract)].join('\n'), context);
@@ -183,7 +184,7 @@ test('SPEC-147 the zone section lives in the account panel and uses delegated ac
   assert.doesNotMatch(section, /\son[a-z]+=/, 'no inline handlers (CSP)');
   const account = readText('frontend/app-account.js');
   assert.match(account, /'save-timezone': \(\) => saveTimeZone\(\)/);
-  assert.match(account, /onWorkspaceModalOpen\(\(\) => \{ renderTimeZoneSection\(\);/);
+  assert.match(account, /^appWorkspace\.onWorkspaceModalOpen\(\(\) => renderTimeZoneSection\(\)\);/m);
 });
 
 function authTokenFor(name, aid) {
@@ -207,7 +208,7 @@ function authCalendarPage(now, { apiGet = async () => null, includeRuns = false 
   const readers = new Map();
   const refreshes = [];
   const invalidations = [];
-  const context = nodeVm.createContext({
+  const context = createPage({
     window: new EventTarget(), console, CustomEvent, atob, TextDecoder, Uint8Array, AbortController, URLSearchParams,
     NOW: now.getTime(),
     localStorage: {
@@ -252,7 +253,7 @@ function authCalendarPage(now, { apiGet = async () => null, includeRuns = false 
     },
   });
   nodeVm.runInContext('Date = class extends Date { constructor(...args) { super(...(args.length ? args : [NOW])); } };', context);
-  const files = ['app-state.js', 'app-session.js', 'app-auth.js', 'app-account.js'];
+  const files = ['app-state.js', 'app-session.js', 'app-auth.js', 'app-account.js', 'app-admin.js'];
   if (includeRuns) files.push('app-runs.js');
   files.push('app-dates.js');
   for (const file of files) nodeVm.runInContext(readText('frontend/' + file), context, { filename: file });

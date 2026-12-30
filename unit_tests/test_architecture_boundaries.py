@@ -557,7 +557,8 @@ def test_pure_race_rules_and_import_patches_need_no_service():
 
 
 def test_pure_rules_are_checked_transitively_and_patches_by_their_own_imports(tmp_path, monkeypatch):
-    """SPEC-164: a helper reaching a service breaks the pure rule; a relative service import breaks the patches."""
+    """SPEC-164: a helper reaching a service breaks a pure rule; a relative service import breaks the patches.
+    Since v5.8.9 the archive contract reads its caps outside services, so the patches are pure all the way down too."""
     monkeypatch.setattr(check_architecture, "ROOT", tmp_path)
     services = tmp_path / "backend" / "services"
     services.mkdir(parents=True)
@@ -567,8 +568,12 @@ def test_pure_rules_are_checked_transitively_and_patches_by_their_own_imports(tm
         "from .race_results import goal_edit_patch\n", encoding="utf-8")
     assert check_architecture.pure_module_violations() == [
         "backend/race_result_rules.py -> backend.helper -> backend.services",
+        "backend/services/account_import_changes.py -> backend.services.race_results",
         "backend/services/account_import_changes.py imports backend.services.race_results",
     ]
+    (services / "account_import_changes.py").write_text("from backend import helper\n", encoding="utf-8")
+    assert "backend/services/account_import_changes.py -> backend.helper -> backend.services" in (
+        check_architecture.pure_module_violations())
 
 
 def test_a_renamed_pure_module_is_named_instead_of_crashing(tmp_path, monkeypatch):

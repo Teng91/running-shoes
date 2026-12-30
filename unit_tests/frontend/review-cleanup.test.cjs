@@ -141,7 +141,7 @@ test('SPEC-192 Escape in a table cell drops its draft too', async () => {
   const context = runContext({ document: { createElement: () => input, getElementById: () => null },
     discardWorkspaceEditor: (...key) => discarded.push(key), persistWorkspaceDrafts: () => { saves++; }, refreshPanels() {} });
   nodeVm.runInContext(extract('inlineEditRow'), context);
-  await context.inlineEditRow([{ id: 7, mileage: 100, version: 1 }], 0, 'mileage',
+  await context.inlineEditRow({ id: 7, mileage: 100, version: 1 }, 'mileage',
     { appendChild() {}, querySelector: () => null, closest: () => ({ id: 'shoe-table' }), set innerHTML(_value) {} });
   input.value = '250';
   listeners.keydown({ key: 'Escape' });

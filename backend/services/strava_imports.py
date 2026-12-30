@@ -95,6 +95,7 @@ def preview_upload(
     rows, walk_count, walk_km = csv_import.split_shoe_only(rows, include_walks_hikes)
     outside_rows = csv_import.split_shoe_only(outside, include_walks_hikes)[0]
     result = preview(db, user_id, rows, invalid, warnings, outside_rows)
+    # SPEC-097: hikes and walks in range, and whether this preview includes them.
     result.update({
         "filtered_out": len(outside),
         "walk_hike_count": walk_count,
@@ -102,6 +103,7 @@ def preview_upload(
         "walk_hike_included": include_walks_hikes,
     })
     if not include_walks_hikes:
+        # SPEC-130: rows left out are still rows of the file in range.
         result["total_rows"] = len(rows) + invalid + walk_count
     return result
 

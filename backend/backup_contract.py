@@ -21,6 +21,9 @@ from backend.run_metrics import DEFAULT_ACTIVITY_TYPE, counts_toward_training, i
 from backend.settings import megabytes_label
 
 MAX_RUN_ALIASES = 50_000
+# A typed total is at most 1,000,000 km, but runs keep adding to it, so a stored one may be larger.
+# The archive still has a bound: beyond it a number no longer rounds to two decimals.
+MAX_ARCHIVED_TOTAL_KM = 1_000_000_000
 # Parsing a preview holds roughly ten times the file size in memory, and production
 # runs on 256 MB machines. A full real account (quota runs, all retained history and
 # ten years of monthly reports) exports at about 7 MB, so 10 MiB still fits every account.
@@ -40,8 +43,8 @@ class BackupShoe(schemas.ShoeCreate):
     # Shoes had a nickname until schema 17 (SPEC-183). Older archives still carry it and v1
     # fingerprints cover it, so it is read, but no shoe stores it and new archives leave it out.
     nickname: str = Field(default="", max_length=80)
-    mileage: float = Field(default=0, ge=0, allow_inf_nan=False)
-    baseline_mileage: float | None = Field(default=None, ge=0, allow_inf_nan=False)
+    mileage: float = Field(default=0, ge=0, le=MAX_ARCHIVED_TOTAL_KM, allow_inf_nan=False)
+    baseline_mileage: float | None = Field(default=None, ge=0, le=MAX_ARCHIVED_TOTAL_KM, allow_inf_nan=False)
     is_deleted: bool = False
 
 
@@ -67,12 +70,14 @@ class BackupRun(schemas.RunCreate):
 
 class BackupMonth(schemas.MonthlyMileageCreate):
     model_config = ConfigDict(extra="forbid")
-    km: float = Field(default=0, ge=0, allow_inf_nan=False)
-    adjustment_km: float | None = Field(default=None, ge=0, allow_inf_nan=False)
+    km: float = Field(default=0, ge=0, le=MAX_ARCHIVED_TOTAL_KM, allow_inf_nan=False)
+    adjustment_km: float | None = Field(default=None, ge=0, le=MAX_ARCHIVED_TOTAL_KM, allow_inf_nan=False)
 
     @field_validator("km")
     @classmethod
     def validate_km_limit(cls, value: float) -> float:
+        # Replaces the parent's check of the same name: that limit is for one typed month, and a
+        # stored month also holds its runs.
         return round_metric(value, 2)
 
 

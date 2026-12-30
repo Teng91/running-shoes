@@ -1,8 +1,16 @@
 """Goal API schemas."""
 
-# ruff: noqa: F405
+from typing import Annotated
 
-from backend.schema_common import *  # noqa: F403
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
+
+from backend.run_metrics import MAX_RUN_DURATION_SECONDS, is_plausible_duration
+from backend.schema_common import (
+    ReasonableYear,
+    SqliteInteger,
+    round_two_decimals,
+    validate_iso_date,
+)
 
 
 class RunningGoalUpdate(BaseModel):
@@ -13,7 +21,7 @@ class RunningGoalUpdate(BaseModel):
     @field_validator("monthly_km")
     @classmethod
     def normalize_monthly_km(cls, value: float) -> float:
-        value = _round_two_decimals(value)
+        value = round_two_decimals(value)
         if value < 0.01:
             raise ValueError("monthly_km must be at least 0.01")
         return value
@@ -52,7 +60,7 @@ class RaceGoalUpdate(BaseModel):
     @classmethod
     def validate_race_date(cls, value: str) -> str:
         try:
-            return _validate_iso_date(value)
+            return validate_iso_date(value)
         except ValueError as exc:
             raise ValueError("race_date must be YYYY-MM-DD") from exc
 
@@ -133,7 +141,3 @@ class CurrentRaceResult(BaseModel):
 class RaceResultsOut(BaseModel):
     current: CurrentRaceResult | None
     races: list[RaceResultOut]
-
-
-
-__all__ = ['CurrentRaceResult', 'RaceDayRun', 'RaceGoalOut', 'RaceGoalUpdate', 'RaceResultCreate', 'RaceResultOut', 'RaceResultPlanSummary', 'RaceResultUpdate', 'RaceResultsOut', 'RunningGoalOut', 'RunningGoalUpdate']

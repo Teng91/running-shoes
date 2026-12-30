@@ -9,7 +9,8 @@ from typing import Any
 
 ROOT = Path(__file__).resolve().parents[1]
 
-
+# SPEC-094/095: core account data lives in the runtime/core-data.mjs store. Scripts read it
+# through the read-only `coreData` view; only app-resources.js installs the store.
 CORE_DATA_FIELDS = (
     "shoes", "retiredShoes", "monthlyMileages", "runningGoal", "stravaImports", "spendingSummary", "monthlySpending",
 )

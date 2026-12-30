@@ -12,10 +12,10 @@ from backend.models import RaceGoal, RaceResult, Run
 from backend.read_models import race_results as finished
 from backend.read_models.race_plan import build_plan, training_runs
 from backend.read_models.race_readiness import predict_seconds
+from backend.retention import RACE_RESULTS_PER_USER
 from backend.services import race_goals
 from backend.services import race_results as results
 from backend.services.errors import Invalid
-from backend.services.retention import RACE_RESULTS_PER_USER
 from backend.tools import db_tools
 from unit_tests.test_run_pace import client, headers, owner
 
@@ -323,3 +323,19 @@ def test_a_deleted_races_id_is_never_given_to_another_race(client, db):
     assert client.post("/api/operations", **send, json={
         "operation_id": uuid.uuid4().hex, "kind": "history.restore", "entity_id": deleted["id"]}).status_code == 200
     assert client.get("/api/race-results", **send).json()["races"][0]["id"] > newest["id"]
+
+
+def test_a_race_day_run_the_result_form_would_refuse_is_not_offered(client, db):
+    """SPEC-193: the run's time must be a plausible finish of the goal distance, like a typed one."""
+    user, shoe = owner(db, "result-implausible-run")
+    today = local_today()
+    save_goal(client, user, today)
+    run = Run(user_id=user.id, shoe_id=shoe.id, date=today.isoformat(), km=21.3, duration_seconds=900)
+    db.add(run)
+    db.commit()
+    url = "/api/race-results"
+    assert client.get(url, headers=headers(user)).json()["current"]["race_day_run"] is None
+    assert client.post(url, headers=headers(user), json={"finish_seconds": 900}).status_code == 400
+    run.duration_seconds = 7050
+    db.commit()
+    assert client.get(url, headers=headers(user)).json()["current"]["race_day_run"] == {"km": 21.3, "seconds": 7050}

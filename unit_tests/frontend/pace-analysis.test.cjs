@@ -316,9 +316,9 @@ test('SPEC-132 the plan module is imported while the page loads and retried afte
   context.importRacePlanLayout = () => (++loads === 1 ? Promise.reject(new TypeError('offline')) : Promise.resolve(racePlanModule));
   installFormatNamespaces(context);
   assert.equal(loads, 1, 'the module loads with the page, before a plan is drawn');
-  await context.renderRacePlan({ ...race, plan }, vm.runInContext('racePrepRequestId', context));
+  await context.renderRacePlan({ ...race, plan }, vm.runInContext('racePrepRequests.current()', context));
   assert.equal(nodes['race-plan'].hidden, false, 'a failed first load is tried again');
-  await context.renderRacePlan({ ...race, plan }, vm.runInContext('racePrepRequestId', context));
+  await context.renderRacePlan({ ...race, plan }, vm.runInContext('racePrepRequests.current()', context));
   assert.equal(loads, 2, 'a loaded module is kept');
   context.importRacePlanLayout = () => Promise.reject(new TypeError('offline'));
   installFormatNamespaces(context);
@@ -467,7 +467,7 @@ test('SPEC-136 a personal best fills the race form reference result and saves no
 test('SPEC-171 resetting the race goal form clears the saved status for the next account', () => {
   let reset;
   const nodes = new Proxy({}, { get: (target, id) => target[id] ||= {
-    id, value: '', textContent: '', hidden: false, setAttribute() {},
+    id, value: '', textContent: '', hidden: false, options: [], setAttribute() {},
   } });
   const context = vm.createContext({
     document: { getElementById: id => nodes[id] },

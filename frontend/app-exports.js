@@ -42,10 +42,11 @@ async function downloadAuthenticatedBlob(path, session, { fallbackFilename, fail
   return true;
 }
 
-const exportOperations = appForms.getFormOperations('exports');
+// Asked for on each use: the form runtime is only ready once app.js has started the features.
+const exportOperations = () => appForms.getFormOperations('exports');
 
 async function doExport() {
-  const operation = exportOperations.begin('shoe-export');
+  const operation = exportOperations().begin('shoe-export');
   if (!operation) return;
   const format = document.getElementById('export-format').value;
   const mode = document.getElementById('export-mode').value;
@@ -73,11 +74,11 @@ async function doExport() {
     closeExportModal();
 
   } catch (e) {
-    if (e.name === 'AbortError' || !exportOperations.owns('shoe-export', operation)) return;
+    if (e.name === 'AbortError' || !exportOperations().owns('shoe-export', operation)) return;
     console.error('匯出失敗:', e);
     showExportError('匯出失敗：' + e.message);
   } finally {
-    if (exportOperations.finish('shoe-export', operation)) {
+    if (exportOperations().finish('shoe-export', operation)) {
       btn.disabled = false;
       btn.textContent = originalText;
     }
@@ -90,7 +91,7 @@ async function exportAccountData(fromWorkspace = false) {
     else showExportError(message);
   };
   const button = fromWorkspace ? document.getElementById('workspace-export') : null;
-  const operation = exportOperations.begin('account-backup');
+  const operation = exportOperations().begin('account-backup');
   if (!operation) return;
   const session = operation.session;
   if (button) { button.disabled = true; button.textContent = '正在下載…'; }
@@ -105,10 +106,10 @@ async function exportAccountData(fromWorkspace = false) {
     if (fromWorkspace) report('資料檔案已交給瀏覽器，請查看下載項目。' + (includeHistory ? '已包含異動歷史。' : '此檔案不含異動歷史。') + '可在本機版登入後選擇此 JSON 匯入。');
     else closeExportModal();
   } catch (e) {
-    if (e.name === 'AbortError' || !exportOperations.owns('account-backup', operation)) return;
+    if (e.name === 'AbortError' || !exportOperations().owns('account-backup', operation)) return;
     report(e.message || '完整備份失敗');
   } finally {
-    if (exportOperations.finish('account-backup', operation)) {
+    if (exportOperations().finish('account-backup', operation)) {
       if (button && appSession.isCurrentAuthSession(session)) { button.disabled = false; button.textContent = '下載目前帳號資料 JSON'; }
     }
   }

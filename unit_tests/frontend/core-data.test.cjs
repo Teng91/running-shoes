@@ -1,6 +1,7 @@
 // SPEC-094/095: core account data has one writer and lives in a DOM-independent store.
 const nodeVm = require('node:vm');
-const { test, assert, readText, extract } = require('./helpers.cjs');
+const { installNamespaces, test, assert, readText, extract } = require('./helpers.cjs');
+const createPage = globals => installNamespaces(nodeVm.createContext(globals));
 
 let rules;
 require('node:test').before(async () => {
@@ -9,7 +10,7 @@ require('node:test').before(async () => {
 
 // The real app-lifecycle.js, app-state.js and app-resources.js, with the native store installed.
 function bridgeContext() {
-  const context = nodeVm.createContext({ document: { getElementById: () => null, querySelectorAll: () => [] },
+  const context = createPage({ document: { getElementById: () => null, querySelectorAll: () => [] },
     localStorage: { getItem: () => null, setItem() {}, removeItem() {} }, console, window: new EventTarget() });
   for (const file of ['app-lifecycle.js', 'app-state.js', 'app-resources.js']) {
     nodeVm.runInContext(readText('frontend/' + file), context, { filename: file });
@@ -29,7 +30,7 @@ test('SPEC-094 shoes arrive as sorted copies and monthly history keeps or picks 
   // SPEC-156: the store keeps only the data; the year selector (app-monthly-charts.js) keeps a
   // year with records, else picks the newest one, else the account's year.
   assert.deepEqual(rules.coreDataPatch('monthly', months), { monthlyMileages: months });
-  const years = nodeVm.createContext({ coreData: { monthlyMileages: months },
+  const years = createPage({ coreData: { monthlyMileages: months },
     appCalendar: { appCalendarDate: () => ({ year: 2026, month: 11, day: 30 }) } });
   nodeVm.runInContext(extract('chooseAnalysisYear'), years);
   assert.deepEqual([2024, 2019, null].map(year => years.chooseAnalysisYear(year)), [2024, 2025, 2025]);
@@ -38,7 +39,7 @@ test('SPEC-094 shoes arrive as sorted copies and monthly history keeps or picks 
 });
 
 test('a year picked in the menu stays while the menu offers it, even without records', () => {
-  const years = nodeVm.createContext({
+  const years = createPage({
     coreData: { monthlyMileages: [{ year: 2026, month: 12 }], runningGoal: { start_year: 2024 } },
     appCalendar: { appCalendarDate: () => ({ year: 2027, month: 1, day: 2 }) } });
   nodeVm.runInContext(['analysisYearOptions', 'chooseAnalysisYear'].map(extract).join('\n'), years);

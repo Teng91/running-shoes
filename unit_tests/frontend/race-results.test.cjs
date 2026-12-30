@@ -255,6 +255,24 @@ test('SPEC-155 a kept race shows its plan with the goal plan layout and can be d
   assert.deepEqual([calls.invalidated, calls.refreshed], [['race-results'], ['race']]);
 });
 
+test('SPEC-193 a deleted race leaves the table at once, also when the list cannot be read again', async () => {
+  const goalRace = { ...kept, id: 9, race_date: current.race_date };
+  const { context, nodes, calls } = resultsContext({ current: { ...current, recorded: goalRace }, races: [goalRace, kept, untimed] });
+  await context.renderRaceResults();
+  assert.equal(rowsOf(nodes['race-history-table'].innerHTML).length, 3);
+  context.apiGet = async () => { throw new Error('offline'); };
+  await context.deleteRaceResult(button(5));
+  const rows = rowsOf(nodes['race-history-table'].innerHTML);
+  assert.equal(rows.length, 2);
+  assert.doesNotMatch(rows.join(''), /2026\/03\/29/);
+  await context.deleteRaceResult(button(5));
+  assert.deepEqual(calls.deletes, ['/race-results/5?expected_version=2'], 'a race that is gone cannot be deleted again');
+
+  // The goal race's own record goes back to 尚未記錄; the goal itself stays.
+  await context.deleteRaceResult(button(9));
+  assert.match(rowsOf(nodes['race-history-table'].innerHTML)[0], /目前的目標賽事[\s\S]*尚未記錄/);
+});
+
 test('SPEC-171 refreshing race history reloads an open race plan', async () => {
   let results = { current: null, races: [kept] };
   const { context, nodes, calls } = resultsContext(results);

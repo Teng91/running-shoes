@@ -18,7 +18,10 @@ appFeatures.registerFeatureReset('weekly-window', () => {
   // SPEC-161: the heatmap and notes are this account's; the next one starts from the empty shell.
   for (const id of ['streak-stats', 'run-heatmap']) document.getElementById(id).replaceChildren();
   for (const id of ['weekly-note', 'cumulative-note', 'long-run-note', 'weekday-note']) document.getElementById(id).textContent = '';
-  for (const id of ['heatmap-title', 'weekday-title', 'cumulative-title']) document.getElementById(id).textContent = '';
+  // The titles of the empty shell (templates/index.html): a chart without data still needs its name.
+  for (const [id, title] of [['heatmap-title', '年度跑步熱力圖'], ['weekday-title', '星期幾跑量與配速'], ['cumulative-title', '年度目標進度']]) {
+    document.getElementById(id).textContent = title;
+  }
 });
 
 function addDaysISO(iso, days) {

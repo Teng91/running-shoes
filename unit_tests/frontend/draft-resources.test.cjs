@@ -50,7 +50,7 @@ test('SPEC-024 goal drafts survive redraw and save acknowledgements', async () =
     monthlyMileages: [], goalProgressCache: new Map(), loadGoalProgress() {},
     apiPut: (_, payload) => { writes.push(payload); return writes.length === 1 ? pending.promise : Promise.resolve({ ...payload, version: 3 }); },
   });
-  vm.runInContext('let goalProgressRequestId = 0;\n' +
+  vm.runInContext('let goalProgressRequests = appRequests.create();\n' +
     [extract('renderGoalProgress'), extract('saveRunningGoal')].join('\n'), context);
   context.refreshPanels = () => context.renderGoalProgress();
   context.renderGoalProgress(); elements['goal-monthly-km'].value = '180';
@@ -128,7 +128,7 @@ test('SPEC-024 coalesced dashboard loads apply run rows once despite partial fai
     fetchRunPage: async () => { calls.push('page'); return { rows: [{ id: 42 }], hasMore: false }; },
   });
   vm.runInContext(`let selectedYear;
-    let spendingLoadRequestId=0, spendingLoadPending=false, goalProgressRequestId=0;
+    let spendingLoadRequests = appRequests.create(), spendingLoadPending=false, goalProgressRequests = appRequests.create();
     ${panelWiring()}
     ${extract('loadData')}`, context);
   await Promise.all([context.loadData(), context.loadData()]);

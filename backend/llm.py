@@ -19,8 +19,9 @@ if TYPE_CHECKING:
 
 from backend.llm_protocol import LLMError, LLMProvider
 from backend.llm_protocol import user_facing_error as user_facing_error
-from backend.llm_stream import *  # noqa: F403
+from backend.llm_stream import ReasoningText as ReasoningText
 from backend.llm_stream import call_llm_stream as _stream_call_llm
+from backend.llm_stream import incomplete_answer as incomplete_answer
 from backend.settings import Settings
 
 
@@ -219,6 +220,7 @@ def _daily_token_totals(ranking_body: Any) -> dict[str, int]:
             continue
         totals[ranked_slug] = totals.get(ranked_slug, 0) + total_tokens
     return totals
+
 
 def _get_models(provider: LLMProvider, force: bool = False) -> list[dict[str, str]]:
     """取得模型列表，優先使用快取，快取失效時從 OpenRouter API 抓取。

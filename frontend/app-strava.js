@@ -328,6 +328,7 @@ async function importStrava() {
   const operation = stravaController.beginImport(key);
   if (!operation) return;
   const button = document.getElementById('strava-import-btn');
+  const error = document.getElementById('strava-error');
   button.disabled = true;
   setStravaMappingDisabled(true);
   try {

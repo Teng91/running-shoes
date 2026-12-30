@@ -296,6 +296,8 @@ def test_source_summary_prioritizes_official_taiwan_and_limits_noise(monkeypatch
 def test_search_payload_rejects_invalid_or_unrelated_output():
     assert agent_protocol.search_payload("not json") is None
     assert agent_protocol.search_payload('{"tool":"other"}') is None
+    for not_an_object in ("[]", "null", "3", '"web_search"'):
+        assert agent_protocol.search_payload(not_an_object) is None
 
 
 def test_personal_fit_plan_reports_missing_database_context(monkeypatch):

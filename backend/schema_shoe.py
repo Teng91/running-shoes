@@ -1,8 +1,27 @@
 """Shoe API schemas."""
 
-# ruff: noqa: F405
+import math
+from typing import Annotated, Literal
 
-from backend.schema_common import *  # noqa: F403
+from pydantic import AfterValidator, BaseModel, ConfigDict, Field, field_validator, model_validator
+
+from backend.schema_common import (
+    MAX_MONTHLY_MILEAGE_KM,
+    MAX_SHOE_MILEAGE_KM,
+    MAX_SHOE_MONTHLY_KM,
+    MAX_SHOE_PRICE,
+    SHOE_CATEGORIES,
+    CalendarMonth,
+    NonNegativeFiniteKm,
+    ReasonableYear,
+    ShoeName,
+    ShoeSize,
+    SqliteInteger,
+    reject_explicit_nulls,
+    round_two_decimals,
+    validate_iso_date,
+    validate_non_blank,
+)
 
 # ── Shoe Schemas ──────────────────────────────────────────────
 
@@ -13,7 +32,7 @@ def _finite_non_negative(value: float) -> float:
         raise ValueError("must be a finite number")
     if value < 0:
         raise ValueError("must be non-negative")
-    return _round_two_decimals(value)
+    return round_two_decimals(value)
 
 
 def _at_most(limit: float) -> AfterValidator:
@@ -34,7 +53,7 @@ def _shoe_categories(values: list[str]) -> list[str]:
 
 
 # One definition per field rule, shared by create, update and output schemas.
-NonBlankShoeName = Annotated[ShoeName, AfterValidator(_validate_non_blank)]
+NonBlankShoeName = Annotated[ShoeName, AfterValidator(validate_non_blank)]
 ShoeAmount = Annotated[float, AfterValidator(_finite_non_negative)]
 ShoePrice = Annotated[ShoeAmount, _at_most(MAX_SHOE_PRICE)]
 ShoeMileage = Annotated[ShoeAmount, _at_most(MAX_SHOE_MILEAGE_KM)]
@@ -42,7 +61,7 @@ ShoeMonthlyKm = Annotated[ShoeAmount, _at_most(MAX_SHOE_MONTHLY_KM)]
 ShoeCategories = Annotated[
     list[str], Field(max_length=len(SHOE_CATEGORIES)), AfterValidator(_shoe_categories)
 ]
-ShoePurchaseDate = Annotated[str, AfterValidator(_validate_iso_date)]
+ShoePurchaseDate = Annotated[str, AfterValidator(validate_iso_date)]
 
 
 class ShoeBase(BaseModel):
@@ -86,7 +105,7 @@ class ShoeUpdate(BaseModel):
     @model_validator(mode="before")
     @classmethod
     def reject_explicit_nulls(cls, value):
-        return _reject_explicit_nulls(value, "shoe")
+        return reject_explicit_nulls(value, "shoe")
 
 
 class ShoeOut(ShoeBase):
@@ -116,7 +135,7 @@ class MonthlyMileageBase(BaseModel):
     @field_validator("km")
     @classmethod
     def normalize_km(cls, value: float) -> float:
-        return _round_two_decimals(value)
+        return round_two_decimals(value)
 
 
 class MonthlyMileageCreate(MonthlyMileageBase):
@@ -137,14 +156,14 @@ class MonthlyMileageUpdate(BaseModel):
     @model_validator(mode="before")
     @classmethod
     def reject_explicit_nulls(cls, value):
-        return _reject_explicit_nulls(value, "monthly mileage")
+        return reject_explicit_nulls(value, "monthly mileage")
 
     @field_validator("km")
     @classmethod
     def normalize_km(cls, value: float | None) -> float | None:
         if value is None:
             return value
-        value = _round_two_decimals(value)
+        value = round_two_decimals(value)
         if value > MAX_MONTHLY_MILEAGE_KM:
             raise ValueError(f"must be at most {MAX_MONTHLY_MILEAGE_KM:g}")
         return value
@@ -156,7 +175,3 @@ class MonthlyMileageOut(MonthlyMileageBase):
     user_id: int
     version: int = 0
     adjustment_km: float = 0
-
-
-
-__all__ = ['MonthlyMileageBase', 'MonthlyMileageCreate', 'MonthlyMileageOut', 'MonthlyMileageUpdate', 'ShoeBase', 'ShoeCreate', 'ShoeOut', 'ShoeUpdate']

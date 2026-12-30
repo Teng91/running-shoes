@@ -260,6 +260,28 @@ test('SPEC-027 restore windows reject repreview during apply and stale completio
   assert.equal(loads, 1, 'committed old operation still refreshes server data');
 });
 
+// The run form registers itself with the workspace (app-runs.js, SPEC-193).
+const runFormRegistration = () => featureRegistrations(/^appWorkspace\.registerWorkspaceForm\('run'/gm);
+
+test('SPEC-193 a restore that ends after the sign-out redraws nothing for the next account', async () => {
+  for (const signedOut of [false, true]) {
+    const gate = deferred(), refreshed = [];
+    let session = {};
+    const elements = new Proxy({}, { get: (rows, id) => rows[id] ||= { disabled: false, value: '', textContent: '' } });
+    const context = vm.createContext({ document: { getElementById: id => elements[id] },
+      captureAuthSession: () => session, isCurrentAuthSession: value => value === session,
+      apiPost: () => gate.promise, loadData: async () => { if (signedOut) session = {}; }, refreshPanels: resource => refreshed.push(resource),
+    });
+    vm.runInContext(fs.readFileSync('frontend/app-account-restore.js', 'utf8'), context);
+    await bindRestoreController(context);
+    vm.runInContext("accountRestore.state.preview = { token: 'first' }; accountRestore.state.operationId = 'restore-operation-first';", context);
+    const pending = context.applyAccountRestore();
+    context.resetAccountRestore(); // the settings window closed
+    gate.resolve({ ok: true }); await pending;
+    assert.deepEqual(refreshed, signedOut ? [] : ['account-history']);
+  }
+});
+
 function workspaceSyncContext() {
   let session = {}, reset, flushes = 0, loads = 0;
   const makeElement = () => ({ disabled: false, textContent: '', children: [], classList: { remove() {} },
@@ -269,9 +291,10 @@ function workspaceSyncContext() {
   const context = vm.createContext({ document: { getElementById: id => elements[id], createElement: makeElement }, navigator: { onLine: true },
     authToken: 'synthetic', captureAuthSession: () => session, isCurrentAuthSession: value => value === session,
     registerFeatureReset: (_, callback) => { reset = callback; }, loadData: async () => { loads++; },
-    allRunShoes: () => [], esc: value => value, shoeLabel: value => value,
+    allRunShoes: () => [], esc: value => value, shoeLabel: value => value, setTimeout, clearTimeout,
   });
   vm.runInContext(fs.readFileSync('frontend/app-workspace.js', 'utf8'), context);
+  vm.runInContext(runFormRegistration(), context);
   context.controller = controller;
   vm.runInContext('localWorkspace.controller = controller;', context);
   return { context, elements, controller, flushes: () => flushes, loads: () => loads,
@@ -369,6 +392,23 @@ test('SPEC-028 sync reports blocked pending and storage failures', async () => {
   controller.read = async () => { throw Error('read failed'); };
   await context.syncWorkspace({ manual: true });
   assert.match(elements['workspace-sync-status'].textContent, /同步未完成.*read failed/);
+});
+
+test('SPEC-193 returning to the page syncs once, and not at all after the sign-out', async () => {
+  const fixture = workspaceSyncContext(), { context } = fixture;
+  const timers = new Map();
+  let nextTimer = 0;
+  context.setTimeout = job => { timers.set(++nextTimer, job); return nextTimer; };
+  context.clearTimeout = id => timers.delete(id);
+  // A browser reports the same return twice: the window's focus and the page's visibility.
+  context.scheduleWorkspaceForegroundSync(); context.scheduleWorkspaceForegroundSync();
+  assert.equal(timers.size, 1);
+  for (const [id, job] of [...timers]) { timers.delete(id); job(); }
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(fixture.flushes(), 1);
+  context.scheduleWorkspaceForegroundSync();
+  fixture.switchAccount();
+  assert.equal(timers.size, 0);
 });
 
 test('SPEC-028 stale sync cannot change the next account feedback', async () => {
@@ -1090,7 +1130,7 @@ test('SPEC-107 the goal form, shoe editor and account view register their worksp
     inlineEditors: new Map(), structuredClone,
   });
   vm.runInContext(fs.readFileSync('frontend/app-workspace.js', 'utf8'), context);
-  vm.runInContext(featureRegistrations(/^(?:registerWorkspaceForm|registerWorkspaceEditor|onWorkspaceModalOpen)\(/gm), context);
+  vm.runInContext(featureRegistrations(/^appWorkspace\.(?:registerWorkspaceForm|registerWorkspaceEditor|onWorkspaceModalOpen)\(/gm), context);
   assert.deepEqual([...vm.runInContext('Object.keys(workspaceForms)', context)], ['run', 'goal']);
   const saved = [];
   vm.runInContext("localWorkspace.controller = { account: 'a', save: async (...args) => { saves.push(args); } };", Object.assign(context, { saves: saved }));
@@ -1133,7 +1173,7 @@ test('SPEC-108 runs and sign-in hooks reach the workspace only through registrat
   vm.runInContext(fs.readFileSync('frontend/app-workspace.js', 'utf8'), context);
   context.persistWorkspaceDrafts = () => calls.push('persist');
   context.activateLocalWorkspace = async () => { calls.push('activate'); };
-  vm.runInContext(featureRegistrations(/^(?:registerWorkspaceRuns|registerWorkspaceEditor)\(/gm), context);
+  vm.runInContext(featureRegistrations(/^appWorkspace\.(?:registerWorkspaceRuns|registerWorkspaceEditor)\(/gm), context);
   const draft = context.captureWorkspaceEditor();
   assert.deepEqual(JSON.parse(JSON.stringify(draft)), { kind: 'run', values: { 'edit-run-date': '', 'edit-run-km': '', 'edit-run-activity': '',
     'edit-run-duration': '', 'edit-run-shoe': '' },
@@ -1149,7 +1189,7 @@ test('SPEC-108 runs and sign-in hooks reach the workspace only through registrat
   // conversation (SPEC-135) react to the app view.
   vm.runInContext(`const authViewHooks = { sessionEnding: [], appShown: [], registerShown: [] };
     ${['onAuthView', 'runAuthViewHooks'].map(extract).join('\n')}
-    ${featureRegistrations(/^onAuthView\(/gm)}
+    ${featureRegistrations(/^appAuth\.onAuthView\(/gm)}
     runAuthViewHooks('sessionEnding'); runAuthViewHooks('appShown'); runAuthViewHooks('registerShown');`, context);
   assert.deepEqual(calls, ['persist', 'activate', 'zone', 'admin', 'chat', 'models', 'mode']);
   for (const [file, names] of [['frontend/app-workspace.js', /runController|selectedRunMonth|allRunShoes|formatRunDuration|populateRunShoeSelects|updateRunActivityHint|updateRunFormHints/],
@@ -1186,6 +1226,7 @@ test('SPEC-171 deleting an account clears and detaches the local workspace so si
     activeInlineDraft: () => null,
   });
   vm.runInContext(fs.readFileSync('frontend/app-workspace.js', 'utf8'), context);
+  vm.runInContext(runFormRegistration(), context);
   context._controller = controller;
   vm.runInContext('localWorkspace.controller = _controller; localWorkspace.editors = { "run:1": { kind: "run" } };', context);
 
@@ -1228,7 +1269,8 @@ test('SPEC-172 clearing the local data refreshes the pace preview, a refused cle
   let failure = Object.assign(Error('紀錄正在同步，請完成後再清除'), { code: 'workspace_refusal' }), hints = 0;
   controller.clear = async () => { if (failure) throw failure; };
   context.confirm = () => true;
-  context.registerWorkspaceRuns({ shoes: () => [], formRestored: () => { hints++; } });
+  context.registerWorkspaceRuns({ shoes: () => [], formRestored() {} });
+  context.updateRunFormHints = form => { assert.equal(form, 'run'); hints++; };
   elements['run-km'].value = '5'; elements['run-duration'].value = '25:00';
   await context.clearLocalWorkspace();
   assert.equal(elements['workspace-sync-status'].textContent, '紀錄正在同步，請完成後再清除');
@@ -1281,6 +1323,7 @@ async function workspaceBridgeFixture(send) {
     structuredClone,
   });
   vm.runInContext(fs.readFileSync('frontend/app-workspace.js', 'utf8'), context, { filename: 'app-workspace.js' });
+  vm.runInContext(runFormRegistration(), context);
   const controller = createWorkspaceController({
     storage, send,
     session: { capture: () => session, current: value => value.generation === session.generation && value.account === session.account },
@@ -1410,6 +1453,48 @@ test('SPEC-192 a run the server refuses goes back to its form, one it could not 
   assert.equal((await offline.controller.read('queue')).length, 1);
 });
 
+test('SPEC-193 a run already in the queue is not saved as a draft again; the next one is', async () => {
+  const run = { date: '2026-12-24', km: 8, shoe_id: 1 };
+  const { context, elements, controller } = await workspaceBridgeFixture(async () => { throw Error('network'); });
+  context.requireAuthSession = () => {};
+  context.activateLocalWorkspace = async () => {};
+  const draft = async () => (await controller.read('drafts'))[0]?.value.forms.run;
+  const sent = [];
+  context._spy = Object.create(controller, { save: { value: (...args) => { sent.push(args[2]); return controller.save(...args); } } });
+  vm.runInContext('localWorkspace.controller = _spy;', context);
+  elements['run-km'].value = '8';
+  context.persistWorkspaceDrafts({ target: { id: 'run-km' } });
+  assert.equal((await draft())['run-km'], '8');
+  assert.equal((await context.submitWorkspaceRun('/runs', run, { idempotencyKey: 'op-queued' })).queued, true);
+  // The page is hidden before the form is emptied: the queued run must not come back as a draft.
+  context.persistWorkspaceDrafts();
+  assert.equal(sent.at(-1).forms.run, undefined, 'the page itself leaves it out; the store refuses it as well');
+  assert.equal(await draft(), undefined);
+  elements['run-km'].value = '9';
+  context.persistWorkspaceDrafts({ target: { id: 'run-km' } });
+  assert.equal((await draft())['run-km'], '9');
+});
+
+test('SPEC-193 a run and a goal draft both return through the form that registered them', async () => {
+  const { createWorkspaceController } = await import('../../frontend/runtime/workspace-controller.mjs');
+  const { context, elements, storage } = await workspaceBridgeFixture(async () => {});
+  const goals = [];
+  let restored = 0;
+  context.registerWorkspaceForm('goal', ['goal-monthly-km'], { isDraft: () => false, restore: (id, value) => goals.push([id, value]), reset() {} });
+  context.registerWorkspaceRuns({ month: () => '2026-12', applyCachedPage() {}, shoes: () => [], formRestored: () => { restored++; } });
+  const account = 'https://example.test|aid:aid-A';
+  await storage.update([account, 'drafts', 'forms'], () => ({ key: [account, 'drafts', 'forms'],
+    value: { runDraftId: 'draft-9', forms: { run: { 'run-km': '12.5', 'run-shoe': '4' }, goal: { 'goal-monthly-km': '180' }, removed: { x: '1' } } } }));
+  context._controller = createWorkspaceController({ storage, send: async () => {}, clock: () => 1000, newKey: () => 'key',
+    session: { capture: () => context.captureAuthSession(), current: value => context.isCurrentAuthSession(value) } });
+  vm.runInContext('localWorkspace.controller = _controller;', context);
+  await context.activateLocalWorkspace();
+  assert.equal(vm.runInContext('localWorkspace.error', context), '');
+  assert.deepEqual([elements['run-km'].value, elements['run-shoe'].value], ['12.5', '4']);
+  assert.deepEqual(goals, [['goal-monthly-km', '180']]);
+  assert.equal(restored, 1);
+});
+
 test('SPEC-192 clearing without local storage explains itself instead of failing', async () => {
   const { context, elements } = await workspaceBridgeFixture(async () => {});
   let asked = 0;
@@ -1447,6 +1532,24 @@ test('SPEC-192 older history that fails to load leaves the rows above it', async
   fail = false; await context.loadWorkspaceHistory(true);
   assert.equal(rows.children.length, 3);
   assert.match(rows.children[2].children[0].textContent, /#1 · 新增/);
+});
+
+test('SPEC-193 a history that cannot be opened again offers no older rows', async () => {
+  const elements = { 'workspace-history': { textContent: '', children: [], append() {}, replaceChildren() { this.textContent = ''; } }, 'history-more': { hidden: true } };
+  let fail = false;
+  const context = vm.createContext({
+    document: { getElementById: id => elements[id], createElement: () => ({ append() {}, setAttribute() {} }) },
+    formatLocalTimestamp: value => value,
+    apiGet: async () => { if (fail) throw Error('offline'); return { rows: [], next_cursor: 9 }; },
+  });
+  vm.runInContext(fs.readFileSync('frontend/app-history.js', 'utf8'), context);
+  await context.loadWorkspaceHistory();
+  assert.equal(elements['history-more'].hidden, false);
+  context.resourceStore.invalidate(['history']);
+  fail = true; await context.loadWorkspaceHistory();
+  assert.match(elements['workspace-history'].textContent, /offline/);
+  assert.equal(elements['history-more'].hidden, true, 'the rows it would continue are gone');
+  assert.equal(vm.runInContext('workspaceHistory.cursor', context), null);
 });
 
 test('SPEC-192 a restore gets the time a 10 MB file needs', () => {

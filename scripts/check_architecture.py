@@ -24,6 +24,7 @@ READ_MODEL_ADAPTERS = ("report_llm.py",)
 QUERY_LAYERS = ("backend.services", "sqlalchemy", "fastapi", "starlette")
 sys.path.insert(0, str(ROOT))
 
+# The frontend rules live in architecture_frontend.py; this module stays their single entry point.
 from scripts import architecture_frontend as _frontend  # noqa: E402
 
 CORE_DATA_FIELDS = _frontend.CORE_DATA_FIELDS
@@ -44,6 +45,7 @@ frontend_function_lengths = _frontend.frontend_function_lengths
 function_length_violations = _frontend.function_length_violations
 load_order_violations = _frontend.load_order_violations
 complexity_exemption_violations = _frontend.complexity_exemption_violations
+
 
 def complexity_exemptions(roots: Path | Sequence[Path] | None = None) -> list[str]:
     """Run frontend checks against this facade's current root (including test overrides)."""
@@ -285,8 +287,6 @@ def router_cross_imports(routers: Path) -> list[str]:
     return offenders
 
 
-# SPEC-094/095: core account data lives in the runtime/core-data.mjs store. Scripts read it
-# through the read-only `coreData` view; only app-resources.js installs the store.
 _MUTATION_METHODS = {"commit", "rollback", "add", "add_all", "flush", "execute", "update", "delete"}
 
 

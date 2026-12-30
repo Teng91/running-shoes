@@ -225,6 +225,19 @@ async function saveRaceResult() {
   }
 }
 
+// A deleted race leaves the table at once, also when the list cannot be read again, so it cannot be
+// deleted twice (SPEC-193). A redraw waits for a press like every other (SPEC-186).
+function dropDeletedRace(id) {
+  if (!raceResultsShown) return;
+  const { current, races } = raceResultsShown;
+  raceResultsShown = {
+    current: current?.recorded?.id === id ? { ...current, recorded: null } : current,
+    races: races.filter(race => race.id !== id),
+  };
+  const shown = raceResultsShown;
+  appShell.afterPress(() => { if (raceResultsShown === shown) renderRaceHistory(shown, { refreshPlan: false }); });
+}
+
 async function deleteRaceResult(element) {
   const operations = appForms.getFormOperations('race-results');
   const race = keptRace(element);
@@ -239,22 +252,10 @@ async function deleteRaceResult(element) {
     await appApi.apiDelete(`/race-results/${Number(race.id)}?expected_version=${Number(version)}`);
     if (!operations.owns('change', operation)) return;
     if (raceResultTarget?.id === race.id) closeRaceResultForm();
-    raceResultsShown = {
-      ...raceResultsShown,
-      races: raceResultsShown.races.filter(item => item.id !== race.id),
-    };
-    renderRaceHistory(raceResultsShown);
+    dropDeletedRace(race.id);
     status.textContent = '比賽紀錄已刪除，可以在異動歷史復原。';
     appResources.invalidateDataResources(['race-results']);
-    try {
-      const refreshed = await loadRaceResults(() => operations.owns('change', operation));
-      if (refreshed && operations.owns('change', operation)) {
-        raceResultsShown = refreshed;
-        renderRaceHistory(refreshed);
-      } else if (operations.owns('change', operation)) status.textContent += ' 清單重新載入失敗，請切換分頁後重試。';
-    } catch {
-      if (operations.owns('change', operation)) status.textContent += ' 清單重新載入失敗，請切換分頁後重試。';
-    }
+    appShell.refreshPanels('race');
   } catch (failure) {
     if (failure.name === 'AbortError' || !operations.owns('change', operation)) return;
     showRaceResultFailure(failure, '比賽紀錄刪除失敗。');

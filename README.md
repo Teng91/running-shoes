@@ -57,8 +57,8 @@ Python 3.13 · FastAPI · SQLAlchemy · SQLite · 原生 JavaScript（不需要�
 | 項目 | 數量 |
 | --- | --- |
 | 正式版本 | 2026-06 開始，目前 v5.8；每個版本都有 tag 與 GitHub Release |
-| 自動化測試 | Python 1371 項、前端 Node 回歸 433 項、26 組版面設定（WebKit／Chromium × 亮色 10 種、暗色 3 種尺寸）、真實 CRUD E2E 與 PWA 升級／離線測試 |
-| 功能規格 | 191 份 SPEC，每份含 Goals、帳號隔離、migration／rollback 與 AC 追蹤 |
+| 自動化測試 | Python 1393 項、前端 Node 回歸 443 項、26 組版面設定（WebKit／Chromium × 亮色 10 種、暗色 3 種尺寸）、真實 CRUD E2E 與 PWA 升級／離線測試 |
+| 功能規格 | 192 份 SPEC，每份含 Goals、帳號隔離、migration／rollback 與 AC 追蹤 |
 | API | 76 個端點，與 `unit_tests/api_contract.json` 及下方 API 表自動比對 |
 | 資料庫 | SQLite schema 17，每一版都有守衛的回滾腳本 |
 | 部署 | Fly.io 1 台 256MB 機器＋加密 volume，閒置自動休眠 |
@@ -201,8 +201,8 @@ flowchart LR
 
 ## 品質：測試與規格
 
-- **Python 1371 項**：API、交易與並行、migration 與回滾、備份往返、帳號隔離、Agent 規劃與工具（外部 LLM 與搜尋一律 mock），一律使用暫存或記憶體資料庫，不碰正式 `shoes.db`。
-- **前端 Node 回歸 433 項**：以 `vm` 載入實際前端程式，驗證狀態、競態、草稿、串流與圖表資料。
+- **Python 1393 項**：API、交易與並行、migration 與回滾、備份往返、帳號隔離、Agent 規劃與工具（外部 LLM 與搜尋一律 mock），一律使用暫存或記憶體資料庫，不碰正式 `shoes.db`。
+- **前端 Node 回歸 443 項**：以 `vm` 載入實際前端程式，驗證狀態、競態、草稿、串流與圖表資料。
 - **瀏覽器**：Playwright 在 WebKit 與 Chromium 跑 26 組版面設定（含幾何對齊與無溢出）、真實 FastAPI＋暫存 SQLite 的 CRUD E2E、Service Worker 升級與離線；失敗時保存截圖與 trace。
 - **修 bug 先寫重現測試**：例如 v4.17.0 的 CI 抓到新圖表檔案重複宣告全域常數，修正時同時加上掃描所有 script 的測試。
 - **文件也被測**：`docs-check` 比對 README 的測試數、工具數、API 表、目錄樹與規格的 AC 追蹤，數字對不上 CI 就失敗。
@@ -300,6 +300,7 @@ merge 到 main ─▶ 精確 tree SHA 已在 PR 全綠時跳過重複測試 → 
 | 2026-12-29 | v5.8.6 | 第一次用 Chrome 打開快很多；資料更新時畫面不再跳動；刪除跑步後立刻從清單消失（SPEC-190） |
 | 2026-12-29 | v5.8.7 | 比賽當天新增跑步、改完目標後，也能馬上記錄成績（SPEC-191） |
 | 2026-12-30 | v5.8.8 | 操作失敗時會說明原因；伺服器拒絕的新跑步留在表單；慢的網路也能還原大的備份；減量週的輕鬆跑不再比長距離還長；壽命進度到處一致（SPEC-192） |
+| 2026-12-30 | v5.8.9 | 刪除的比賽立刻從清單消失；跑鞋視窗連按只送出一次；比賽日只帶入能儲存的時間；里程很大的帳號也能備份；登出後不留下前一個帳號的標題（SPEC-193） |
 
 ---
 
@@ -428,9 +429,9 @@ running-shoes/
 │   ├── agent_protocol.py # SSE 與搜尋來源摘要 contract
 │   ├── report_llm.py     # One-shot LLM adapter
 │   ├── report_protocol.py # 月報 domain events 的 SSE 序列化
-│   ├── errors.py        # Transport-independent domain errors shared with pure rules
-│   ├── fingerprints.py  # Canonical payload hash shared by archives and services
-│   ├── retention.py     # Per-account audit, receipt, import and result retention limits
+│   ├── errors.py         # 不依賴 HTTP 的領域錯誤，純規則與 services 共用
+│   ├── fingerprints.py   # 備份與回執共用的內容雜湊
+│   ├── retention.py      # 每個帳號的異動、回執、匯入與比賽保留上限
 │   ├── rounding.py       # 共用彙總四捨五入 round_metric
 │   ├── forecasting.py    # 共用退役預估規則（純計算，不查資料庫）
 │   ├── shoe_metrics.py   # 共用折數、成本與壽命算術
@@ -482,7 +483,7 @@ running-shoes/
 │   │   ├── run-controller.mjs # 注入 transport/session 的跑步 state
 │   │   ├── strava-controller.mjs # 預覽、匯入與視窗操作所有權
 │   │   ├── account-restore-controller.mjs # 還原預覽的操作、session 與清理所有權
-│   │   └── shoe-save-controller.mjs # 同一雙鞋的儲存順序與 optimistic version 接續
+│   │   ├── shoe-save-controller.mjs # 同一雙鞋的儲存順序與 optimistic version 接續
 │   │   ├── core-data.mjs # 核心資料（鞋款、月跑量、目標、匯入紀錄、支出）的 store、載入規則與唯讀 view（不含畫面選擇，例如年份）
 │   │   └── race-plan-view.mjs # 訓練課表的表格列與說明文字（不碰 DOM，格式函式由呼叫端注入）
 │   ├── app-lifecycle.js  # 面板、對話框、UI 動作與更新忙碌登記、appForms 與 stale-read tickets
@@ -1062,7 +1063,7 @@ GitHub Actions 會在 pull request 執行 `verify`，並以單一 `frontend-brow
 
 Coding Agent 完成你交代的工作後會開 PR；`verify` 與 `frontend-browser` 都通過就直接合併，不再另外詢問，並等 `main` 的部署、上線檢查與發版都成功才回報完成。檢查沒過就不合併；想先自己看過再合併，請在需求裡說明。
 
-本次驗證基線為 Python **1371 passed**、前端回歸測試 **433 passed**；測試數量會隨功能與修正持續增加，實際結果以 `python3 scripts/task.py verify` 與 CI 當次輸出為準。
+本次驗證基線為 Python **1393 passed**、前端回歸測試 **443 passed**；測試數量會隨功能與修正持續增加，實際結果以 `python3 scripts/task.py verify` 與 CI 當次輸出為準。
 版面檢查涵蓋 WebKit／Chromium、亮色模式的 10 組直橫向尺寸與暗色模式的 3 組（320、768、1440 寬；暗色只換顏色、不改版面），共 26 組設定，檢查四個功能分頁與月報、三個認證表單、圖表、全部彈窗、行內編輯、停用／錯誤及空資料狀態。
 
 主要表單、工具列與彈窗操作統一為 44px 控制項；桌面表格內的緊湊操作為 36px，手機至少 44px。
@@ -1108,7 +1109,7 @@ Software Design Description（含 Mermaid 架構圖與拆分順序），
 - 跑步清單翻頁、跑步總里程、目標進度、首頁洞察、支出與異動紀錄的載入錯誤顯示在自己的區塊；其他資料（包括圖表）載入失敗時，頁面上方顯示「部分資料載入失敗，畫面可能不是最新的」與「重新載入」，直到失敗的資料重新讀到為止（SPEC-184）。
 - 同源其他分頁登入、登出或換帳號時，本頁立即清理舊資料及取消未完成普通請求，回登入畫面；若本頁尚未登入，或只在記憶體保留登入狀態，會保留尚未送出的登入表單。同步不會刪除其他分頁的新憑證；這只同步同一台裝置的分頁，要讓其他裝置也登出請用「資料與同步」的「登出所有裝置」（SPEC-192）。
 - JSON CRUD／登入讀取有 20 秒 deadline（涵蓋 headers 與 body）；CSV upload、跑鞋匯出、帳號備份下載與還原預覽／套用為 90 秒。GET 在 timeout／network／502–504 最多重試一次；寫入不自動重試。SSE 維持原串流取消流程，不套用 JSON deadline。
-- `POST /api/runs` 支援可選 `Idempotency-Key`（16–128 字元，英數及 `._:-`），同帳號、同 key／內容會重播原始回應，不重複寫入日誌及里程；內容不一致回 409。無 key 的舊客戶端維持相容。
+- `POST /api/runs` 支援可選 `Idempotency-Key`（16–128 字元，英數及 `._:-`），同帳號、同 key／內容會重播原始回應，不重複寫入日誌及里程；內容不一致回 409。無 key 的舊客戶端維持相容。更新與刪除也可帶 key，沒有 `expected_version` 時以寫入當下的版本為準，重試不會重複寫入（SPEC-193）。
 - 前端保留失敗新增表單的 key；原表單人工重試沿用，修改內容、成功或換帳號即建立新操作。同日同距離的兩次真實跑步不會被誤判重複。刪除後重播舊 key 不會復活日誌。
 
 ## 版本紀錄

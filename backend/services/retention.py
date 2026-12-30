@@ -9,14 +9,10 @@ from typing import Any
 from sqlalchemy.orm import Session
 
 from backend import models
-
-__all__ = ["RACE_RESULTS_PER_USER"]
-
 from backend.retention import (
     AUDIT_EVENTS_PER_USER,
     IMPORTED_AUDIT_EVENTS_PER_USER,
     MUTATION_RECEIPTS_PER_USER,
-    RACE_RESULTS_PER_USER,
     RUN_TOMBSTONES_PER_USER,
 )
 

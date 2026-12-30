@@ -107,12 +107,12 @@ def weekly_window(year: int, end: date, weeks_end: date | None) -> tuple[date, d
     first_monday = monday_of(date(year, 1, 1))
     earliest_end = first_monday + timedelta(weeks=WEEKS - 1, days=6)
     window_end = end if weeks_end is None else min(end, max(weeks_end, min(earliest_end, end)))
-    window_first = window_end - timedelta(days=window_end.weekday()) - timedelta(weeks=WEEKS - 1)
+    window_first = monday_of(window_end) - timedelta(weeks=WEEKS - 1)
     return window_end, {
         "end": window_end.isoformat(),
         "has_earlier": window_first > first_monday,
         # Whole weeks: a window that ends earlier in the latest week is still the latest (SPEC-192).
-        "has_later": window_end < end - timedelta(days=end.weekday()),
+        "has_later": window_end < monday_of(end),
     }
 
 
@@ -194,7 +194,7 @@ def training_trends(db: Session, user_id: int, year: int, as_of: date,
 
     year_start = date(year, 1, 1)
     window_end, window = weekly_window(year, end, weeks_end)
-    weekly_start = window_end - timedelta(days=window_end.weekday()) - timedelta(weeks=WEEKS + ROLLING_WEEKS - 1)
+    weekly_start = monday_of(window_end) - timedelta(weeks=WEEKS + ROLLING_WEEKS - 1)
     daily = _daily_km(db, user_id, min(year_start, weekly_start), end)
     year_days = sorted(day for day, (km, *_) in daily.items() if day >= year_start and km > 0)
 

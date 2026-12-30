@@ -334,7 +334,7 @@ class ShoeModal {
 
 // 初始化一次
 const shoeModal = new ShoeModal();
-appFeatures.registerFeatureReset('shoe-editor', () => { shoeModal.close(); shoeSaveController.clear(); });
+appFeatures.registerFeatureReset('shoe-editor', () => { shoeModal.close(); shoeSaveController?.clear(); });
 
 // 給舊呼叫處用的精簡 wrapper
 function openAddModal()      { shoeModal.openForCreate(); }

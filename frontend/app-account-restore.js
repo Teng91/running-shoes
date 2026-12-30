@@ -86,7 +86,7 @@ async function applyAccountRestore() {
     if (accountRestore.ownsApply(operation)) await refreshAccountRestoreView();
     else {
       try { await appShell.loadData(); } catch { /* The completed window no longer owns feedback. */ }
-      appShell.refreshPanels('account-history');
+      if (accountRestore.sessionCurrent(operation)) appShell.refreshPanels('account-history');
     }
   } catch (error) {
     if (!accountRestore.ownsApply(operation) || error.name === 'AbortError') return;

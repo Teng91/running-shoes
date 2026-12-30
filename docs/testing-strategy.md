@@ -323,6 +323,10 @@ SPEC-032：合成資料驗證歷史筆數上限（v4.7.3 起 10,000／10,001）�
 
 [規格與具名案例](specs/161-frontend-state-resets.md) 以 `vm` 執行各功能實際的 `registerFeatureReset` 敘述：登出後個人最佳、比賽卡片、課表、熱力圖、年度回顧與各圖說明清空，進行中的載入作廢；帳號設定的 email、驗證碼與六個狀態文字清空，「移除 email」隱藏；匯出對話框關閉、錯誤清除。跨午夜後先點擊或打開表單，下一次 focus 仍作廢依今天計算的資源並重畫一次。
 
+## SPEC-193 檢查找出的錯誤修正與模組拆分
+
+[規格與具名案例](specs/193-review-fixes-and-module-boundaries.md) 列出的每個錯誤都有在沒有修正的程式上失敗過的測試。`page-boot.test.cjs` 依 `assets.json` 的順序載入全部 script 與真實的 native module，再打開登入畫面、匯出跑鞋與備份帳號；單獨載入一個檔案的測試看不出「載入時就呼叫還沒準備好的模組」這類錯誤。`helpers.cjs` 的 `installNamespaces()` 只補上測試沒有提供的命名空間成員，讓各檔案的測試維持單獨執行。
+
 ## SPEC-192 專案檢查的錯誤修正
 
 [規格與具名案例](specs/192-review-fixes.md) 的每個新測試都在 v5.8.7 的程式碼上失敗過。連線池測試用只有一條連線的池，確認抓模型清單時其他查詢仍可進行；佇列測試以真實的 `workspace-controller.mjs` 分別模擬伺服器拒絕與連不上。
@@ -757,7 +761,7 @@ TENG-88（`unit_tests/test_reset_login_lockout.py`）確認登入被鎖定後，
 
 ## SPEC-078 每日加密異地備份
 
-[規格與具名案例](specs/078-daily-encrypted-offsite-backup.md) 以文字解析 `offsite-backup.yml`：每天排程且可手動觸發、只有讀取權限、第一步缺少密碼就失敗、快照放在 checkout 之外、加密後刪除明文並在上傳前解密驗證、只上傳 `.tar.gz.enc` 且保留 30 天，步驟中沒有會把資料印到 log 的指令。 SPEC-078 當時的 passphrase 加密方式已由 SPEC-148 的 age 公開金鑰流程取代；目前只上傳加密 artifact，CI 不具備解密能力。
+[規格與具名案例](specs/078-daily-encrypted-offsite-backup.md) 以文字解析 `offsite-backup.yml`：每天排程且可手動觸發、只有讀取權限、第一步缺少密碼就失敗、快照放在 checkout 之外、加密後刪除明文並在上傳前解密驗證、只上傳 `.tar.gz.enc` 且保留 30 天，步驟中沒有會把資料印到 log 的指令。SPEC-078 當時的 passphrase 加密方式已由 SPEC-148 的 age 公開金鑰流程取代；目前只上傳加密 artifact，CI 不具備解密能力。
 
 ## SPEC-077 側邊欄的邀請碼管理入口
 

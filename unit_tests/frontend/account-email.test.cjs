@@ -15,9 +15,11 @@ function emailContext(elements, globals = {}) {
   const names = ['accountOperations', 'publicPost', 'cancelResetPassword', 'showResetForm', 'showResetError', 'sendResetCode', 'handleResetPassword', 'renderEmailSection',
     'showBoundEmail', 'sendEmailCode', 'confirmEmailCode', 'removeEmail', 'loadRegistrationMode'];
   vm.runInContext([
-    'let registrationMode = null;', 'let registrationModeRequestId = 0;', 'let mailEnabled = false;',
-    'let emailRequestId = 0;', 'let resetPasswordController = null, resetCodeController = null;',
+    'let registrationMode = null;', 'let registrationModeRequests = appRequests.create();', 'let mailEnabled = false;',
+    'let emailRequests = appRequests.create();', 'let resetPasswordController = null, resetCodeController = null;',
     ...names.map(extract),
+    // appAccount hands out the number of the latest sign-up mode request, not the tickets.
+    `Object.defineProperty(globalThis, 'registrationModeRequestId', { get: () => registrationModeRequests.current() });`,
   ].join('\n'), context);
   return context;
 }

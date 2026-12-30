@@ -1,8 +1,17 @@
 """Account API schemas."""
 
-# ruff: noqa: F405
+from typing import Annotated, Literal
 
-from backend.schema_common import *  # noqa: F403
+from pydantic import AfterValidator, BaseModel, ConfigDict, Field, field_validator, model_validator
+
+from backend.clock import DEFAULT_TIMEZONE, MAX_TIMEZONE_LENGTH, is_timezone_name
+from backend.schema_common import (
+    MAX_AGENT_CONTEXT_CHARS,
+    CalendarMonth,
+    Password,
+    ReasonableYear,
+    Username,
+)
 
 # ── Auth Schemas ──────────────────────────────────────────────
 
@@ -143,7 +152,3 @@ class UserChangePassword(BaseModel):
     username: Username
     old_password: Password
     new_password: Password
-
-
-
-__all__ = ['AccountDelete', 'AdminPasswordReset', 'AgentChatRequest', 'AgentHistoryTurn', 'EmailBindRequest', 'EmailCodeConfirm', 'InviteCreate', 'PasswordResetConfirm', 'PasswordResetRequest', 'RegistrationOut', 'ReportGenerateRequest', 'TimezoneOut', 'TimezoneUpdate', 'Token', 'UserChangePassword', 'UserCreate', 'UserLogin', 'UserOut']

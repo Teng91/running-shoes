@@ -121,8 +121,7 @@ function activateLocalWorkspace() {
           if (!workspaceForms[name]) continue;
           for (const id of workspaceForms[name]) {
             if (Object.hasOwn(values, id) && !localWorkspace.edited.has(id)) {
-              if (workspaceFormAdapters[name]) workspaceFormAdapters[name].restore(id, String(values[id]));
-              else document.getElementById(id).value = String(values[id]);
+              workspaceFormAdapters[name].restore(id, String(values[id]));
             }
           }
         }
@@ -211,10 +210,9 @@ function persistWorkspaceDrafts(event = null) {
   const session = appSession.captureAuthSession();
   const forms = {};
   if (!localWorkspace.runDraftId) localWorkspace.runDraftId = appApi.newOperationKey();
-  const runValues = workspaceForms.run ? appForms.readForm(workspaceForms.run) : null;
-  if (runValues && workspaceFormAdapters.run?.isDraft?.(runValues)
-      && localWorkspace.runDraftId !== localWorkspace.consumedRunDraftId) forms.run = runValues;
   for (const [name, adapter] of Object.entries(workspaceFormAdapters)) {
+    // A run already in the queue is no longer a draft, although its fields are cleared only later.
+    if (name === 'run' && localWorkspace.runDraftId === localWorkspace.consumedRunDraftId) continue;
     const values = appForms.readForm(workspaceForms[name]);
     if (adapter.isDraft(values)) forms[name] = values;
   }
@@ -456,12 +454,7 @@ async function clearLocalWorkspace() {
     let newerInput = false;
     for (const [name, ids] of Object.entries(workspaceForms)) {
       if (!appForms.formSnapshotMatches(operation.form.forms[name], appForms.readForm(ids))) { newerInput = true; continue; }
-      if (workspaceFormAdapters[name]) workspaceFormAdapters[name].reset();
-      else {
-        document.getElementById('run-km').value = '';
-        document.getElementById('run-duration').value = '';
-        workspaceRuns?.formRestored(); // the pace preview follows the emptied fields (SPEC-172)
-      }
+      workspaceFormAdapters[name].reset();
     }
     for (const [key, draft] of Object.entries(operation.form.editors)) {
       if (JSON.stringify(localWorkspace.editors[key]) === JSON.stringify(draft)) delete localWorkspace.editors[key];

@@ -17,8 +17,9 @@ from backend.main import app
 from backend.middleware import UploadLimitMiddleware
 from backend.models import MonthlyMileage, Run, RunTombstone, Shoe, StravaImport, User
 from backend.routers import strava as strava_routes
-from backend.routers.strava import _parse_strava_csv
+from backend.services import strava_imports
 from backend.services.strava_imports import ImportResult
+from backend.strava_import import InvalidCSVError, parse_csv
 from unit_tests.test_api import _auth_header
 from unit_tests.token_helpers import create_access_token
 
@@ -35,7 +36,7 @@ def test_strava_worker_keeps_event_loop_responsive(monkeypatch, action):
     worker_threads = []
     session = object()
 
-    def parse(raw, max_rows, zone):
+    def parse(raw, *, max_rows, zone):
         worker_threads.append(threading.get_ident())
         assert threading.get_ident() != loop_thread
         assert raw == b"mock csv"
@@ -47,11 +48,11 @@ def test_strava_worker_keeps_event_loop_responsive(monkeypatch, action):
         assert db is session and user_id == 7
         assert threading.get_ident() == worker_threads[0]
         if action == "preview":
-            return {"run_count": 0}
+            return {"run_count": 0, "total_rows": 0}
         return ImportResult(0, 0, 0, 0, 0, 0.0, 0)
 
-    monkeypatch.setattr(strava_routes, "_parse_strava_csv", parse)
-    monkeypatch.setattr(strava_routes.strava_imports, "preview" if action == "preview" else "import_runs", service)
+    monkeypatch.setattr(strava_imports.csv_import, "parse_csv", parse)
+    monkeypatch.setattr(strava_imports, "preview" if action == "preview" else "import_runs", service)
     budget = []
     monkeypatch.setattr(strava_routes, "enforce_strava_upload_limits", lambda request, user_id: budget.append(user_id))
     request = SimpleNamespace(app=SimpleNamespace(state=SimpleNamespace(strava_upload_slot=threading.Lock())))
@@ -125,7 +126,7 @@ def test_strava_parser_rejects_future_activities():
         f"future-1,{future},跑步,Test Shoe,5000\n"
     ).encode()
 
-    rows, invalid, warnings = _parse_strava_csv(raw, 50_000)
+    rows, invalid, warnings = parse_csv(raw, max_rows=50_000)
 
     assert rows == []
     assert invalid == 1
@@ -408,7 +409,7 @@ def test_strava_preview_accepts_official_english_headers_and_dates(
     assert result["gear_groups"][0]["gear"] == "Mizuno Wave Sky 7"
     assert result["gear_groups"][0]["suggested_shoe_id"] == shoe.id
     assert result["gear_groups"][0]["km"] == 11.35
-    parsed, invalid, _warnings = _parse_strava_csv(csv_content.encode("utf-8"), 50_000)
+    parsed, invalid, _warnings = parse_csv(csv_content.encode("utf-8"), max_rows=50_000)
     assert invalid == 0
     assert [row["date"] for row in parsed] == ["2026-08-30", "2026-08-31"]
 
@@ -423,7 +424,7 @@ def test_strava_upload_size_limit_is_bounded_before_full_read(
     assert response.status_code == 413
 
 
-def test_strava_parser_rejects_excess_rows_without_materializing_all(monkeypatch):
+def test_strava_parser_rejects_excess_rows_without_materializing_all(client, user_with_token, monkeypatch):
 
     csv_content = (
         "活動 ID,活動日期,活動類型,活動裝備,距離\n"
@@ -431,10 +432,15 @@ def test_strava_parser_rejects_excess_rows_without_materializing_all(monkeypatch
         "2,2026年1月2日,步行,Shoe,1000\n"
         "3,2026年1月3日,步行,Shoe,1000\n"
     )
-    with pytest.raises(HTTPException) as error:
-        _parse_strava_csv(csv_content.encode("utf-8"), max_rows=2)
-    assert error.value.status_code == 413
-    assert "2" in str(error.value.detail)
+    with pytest.raises(InvalidCSVError) as error:
+        parse_csv(csv_content.encode("utf-8"), max_rows=2)
+    assert error.value.row_limit == 2
+
+    _user, token = user_with_token
+    monkeypatch.setattr(app.state, "settings", replace(app.state.settings, max_strava_csv_rows=2))
+    for path in ("/api/runs/import/strava/preview", "/api/runs/import/strava"):
+        response = upload(client, path, token, csv_content=csv_content)
+        assert response.status_code == 413 and "2" in response.json()["detail"]
 
 
 def test_strava_request_limit_rejects_before_endpoint_parsing(

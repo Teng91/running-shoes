@@ -11,23 +11,34 @@ from collections.abc import Callable, Iterable, Iterator
 from contextlib import contextmanager
 from pathlib import Path
 
+# Runs one command within a time limit and returns its exit code, stdout and stderr.
+ProcessRunner = Callable[[tuple[str, ...], float], tuple[int, str, str]]
 
-def browser_probe(root: Path, *, timeout: float = 120) -> tuple[bool, str]:
-    """Launch the pinned Chromium and WebKit probe and return a concise result."""
+
+def browser_probe(root: Path, *, timeout: float = 120, run: ProcessRunner | None = None) -> tuple[bool, str]:
+    """Launch the pinned Chromium and WebKit probe and return a concise result.
+
+    ``run`` lets a caller that must not leave browsers behind reap the whole process tree.
+    """
     if shutil.which("node") is None:
         return False, "Node.js is not installed."
     if timeout <= 0:
         return False, "browser probe time budget exhausted."
+    command = ("node", "scripts/browser_probe.cjs")
     try:
-        result = subprocess.run(
-            ("node", "scripts/browser_probe.cjs"), cwd=root, capture_output=True,
-            text=True, encoding="utf-8", errors="replace", timeout=timeout, check=False,
-        )
+        if run is not None:
+            returncode, stdout, stderr = run(command, timeout)
+        else:
+            result = subprocess.run(
+                command, cwd=root, capture_output=True,
+                text=True, encoding="utf-8", errors="replace", timeout=timeout, check=False,
+            )
+            returncode, stdout, stderr = result.returncode, result.stdout, result.stderr
     except (OSError, subprocess.TimeoutExpired) as error:
         return False, f"browser probe could not run: {error}"
-    lines = [line.strip() for line in (result.stderr + result.stdout).splitlines() if line.strip()]
+    lines = [line.strip() for line in (stderr + stdout).splitlines() if line.strip()]
     detail = lines[-1] if lines else "Playwright browsers are unavailable."
-    return result.returncode == 0, detail
+    return returncode == 0, detail
 
 
 @contextmanager

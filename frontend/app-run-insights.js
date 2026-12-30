@@ -20,7 +20,7 @@ appFeatures.registerFeatureReset('run-insights', () => {
   for (const id of ['run-stats', 'run-calendar', 'run-table', 'run-shoe-legend']) {
     document.getElementById(id).replaceChildren();
   }
-  document.getElementById('run-table-title').textContent = '';
+  document.getElementById('run-table-title').textContent = '跑步紀錄'; // as in the empty shell
   document.getElementById('run-page-label').textContent = '';
   document.getElementById('run-paging').hidden = true;
   document.getElementById('run-clear-day').hidden = true;

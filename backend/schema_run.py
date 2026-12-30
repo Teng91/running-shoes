@@ -1,8 +1,31 @@
 """Run API schemas."""
 
-# ruff: noqa: F405
+from datetime import datetime
+from typing import Literal
 
-from backend.schema_common import *  # noqa: F403
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    computed_field,
+    field_serializer,
+    field_validator,
+    model_validator,
+)
+
+from backend.run_metrics import is_plausible_duration, max_pace_seconds_per_km, pace_seconds_per_km
+from backend.schema_common import (
+    ActivityType,
+    NonNegativeFiniteKm,
+    PositiveFiniteKm,
+    RunDurationSeconds,
+    SqliteInteger,
+    reject_explicit_nulls,
+    round_two_decimals,
+    serialize_utc_timestamp,
+    validate_completed_run_date,
+    validate_iso_date,
+)
 
 # ── Run Log Schemas ────────────────────────────────────
 
@@ -26,12 +49,12 @@ class RunBase(BaseModel):
     @field_validator("date")
     @classmethod
     def validate_date(cls, value: str) -> str:
-        return _validate_iso_date(value)
+        return validate_iso_date(value)
 
     @field_validator("km")
     @classmethod
     def normalize_km(cls, value: float) -> float:
-        value = _round_two_decimals(value)
+        value = round_two_decimals(value)
         if value < 0.01:
             raise ValueError("km must be at least 0.01")
         return value
@@ -66,7 +89,7 @@ class RunUpdate(BaseModel):
     @field_validator("km")
     @classmethod
     def validate_km(cls, value: float) -> float:
-        value = _round_two_decimals(value)
+        value = round_two_decimals(value)
         if value < 0.01:
             raise ValueError("km must be at least 0.01")
         return value
@@ -78,9 +101,9 @@ class RunUpdate(BaseModel):
         # failed as a misleading 409; reject it like shoe and month updates.
         # duration_seconds is the exception: null clears the moving time.
         if isinstance(value, dict) and "duration_seconds" in value:
-            _reject_explicit_nulls({k: v for k, v in value.items() if k != "duration_seconds"}, "run")
+            reject_explicit_nulls({k: v for k, v in value.items() if k != "duration_seconds"}, "run")
             return value
-        return _reject_explicit_nulls(value, "run")
+        return reject_explicit_nulls(value, "run")
 
     @model_validator(mode="after")
     def validate_pace(self):
@@ -153,5 +176,3 @@ class RestoreApply(BaseModel):
     """Request body for applying a previously validated account restore preview."""
 
     token: str = Field(min_length=36, max_length=36)
-
-__all__ = ['MutationCommand', 'RestoreApply', 'RunBase', 'RunCreate', 'RunOut', 'RunUpdate', 'StravaImportOut']

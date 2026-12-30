@@ -9,11 +9,11 @@ from sqlalchemy.orm import Session
 from backend import models
 from backend.backup_contract import AccountBackup, BackupImport, BackupRun, backup_fingerprint
 from backend.read_models.account_clock import account_today
+from backend.retention import RACE_RESULTS_PER_USER
 from backend.run_metrics import counts_toward_training
 from backend.services.account_import_changes import ImportChanges, build_changes
 from backend.services.errors import Conflict
 from backend.services.fingerprints import payload_hash
-from backend.services.retention import RACE_RESULTS_PER_USER
 from backend.services.run_identity import add_local_tombstones
 from backend.settings import Settings
 

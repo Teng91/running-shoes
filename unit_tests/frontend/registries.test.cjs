@@ -17,7 +17,7 @@ function overlayNode(id) {
 
 test('SPEC-135 every dialog registers how it closes; Escape and backdrop clicks go through the registry', () => {
   const ids = [...htmlSource.matchAll(/class="modal-overlay[^"]*" id="([^"]+)"/g)].map(match => match[1]);
-  const registrations = featureRegistrations(/^registerDialog\(/gm);
+  const registrations = featureRegistrations(/^appFeatures\.registerDialog\(/gm);
   const closers = [...registrations.matchAll(/close: (\w+)/g)].map(match => match[1]);
   const closed = [], documentHandlers = {};
   const overlays = ids.map(overlayNode);
@@ -28,11 +28,11 @@ test('SPEC-135 every dialog registers how it closes; Escape and backdrop clicks 
       getElementById: () => ({ inert: false }),
       addEventListener: (type, handler) => { documentHandlers[type] = handler; },
     },
-    MutationObserver: class { observe() {} }, registerFeatureReset() {},
+    MutationObserver: class { observe() {} },
   });
   vm.runInContext(`const dialogClosers = new Map();
     ${['registerDialog', 'closeDialog', 'initializeDialogs'].map(extract).join('\n')}
-    const appFeatures = { closeDialog };
+    const appFeatures = { closeDialog, registerDialog, registerFeatureReset() {} };
     ${registrations}`, context);
   const registered = [...vm.runInContext('dialogClosers', context).keys()];
   assert.deepEqual([...registered].sort(), [...ids].sort(), 'each overlay in the page has exactly one registration');
@@ -60,11 +60,13 @@ test('SPEC-135 every dialog registers how it closes; Escape and backdrop clicks 
   for (const file of ['frontend/app-dialogs.js', 'frontend/app.js']) {
     assert.doesNotMatch(withoutComments(file), new RegExp(closers.map(name => `(?<![\\w.])${name}\\(`).join('|')), file);
   }
-  assert.doesNotMatch(withoutComments('frontend/app-account.js'), /closeWorkspaceModal/, 'account screens close settings by ID');
+  for (const file of ['app-account.js', 'app-admin.js', 'app-account-security.js']) {
+    assert.doesNotMatch(withoutComments('frontend/' + file), /closeWorkspaceModal/, `${file} closes settings by ID`);
+  }
 });
 
 test('SPEC-135 features register what postpones an automatic update; the updater names none of them', () => {
-  const owners = scriptPaths.filter(file => /^registerBusyCheck\(/m.test(readText(file))).map(file => file.replace(/^.*\//, ''));
+  const owners = scriptPaths.filter(file => /^appFeatures\.registerBusyCheck\(/m.test(readText(file))).map(file => file.replace(/^.*\//, ''));
   assert.deepEqual(owners, ['app-api.js', 'app-auth.js', 'app-inline-editors.js', 'app-agent.js', 'app-reports.js', 'app-race-goal.js', 'app-race-results.js']);
   assert.doesNotMatch(withoutComments('frontend/app-updates.js'),
     /agentController|reportGenerationController|activeHttpRequests|inlineEditors|agent-input|auth-view/);
@@ -84,7 +86,7 @@ test('SPEC-135 a data change redraws through the shell, which tells the data hoo
     Chart() {}, localDateISO: () => '2026-10-19', selectedRunMonth: () => '2026-10',
     ...Object.fromEntries(spies.map(name => [name, (...args) => calls.push(args.length ? `${name}(${args})` : name)])),
   });
-  vm.runInContext(`let panelRevision = 0, shoeStackedRequestId = 0, currentTheme = 'light';
+  vm.runInContext(`let panelRevision = 0, shoeStackedRequests = appRequests.create(), currentTheme = 'light';
     const renderedPanels = new Map();\n${panelWiring()}
     ${['invalidatePanels', 'renderActivePanel', 'refreshPanels'].map(extract).join('\n')}`, context);
   const shoesPanel = ['renderCards', 'renderAlerts', 'renderCategorySummary', 'renderTable', 'renderRetiredTable',
@@ -269,7 +271,7 @@ test('SPEC-173 each chart script drops only the charts it draws, and trends clea
     assert.deepEqual(keys('dropCharts').filter(key => !drawn.has(key)), [], `${file} drops another script's chart`);
   }
   const order = [];
-  const registration = featureRegistrations(/^registerPanel\(/gm).split('registerPanel(').find(text => text.includes('renderTrends'));
+  const registration = featureRegistrations(/^appFeatures\.registerPanel\(/gm).split('appFeatures.registerPanel(').find(text => text.includes('renderTrends'));
   const context = require('node:vm').createContext({ Chart() {}, registerPanel: (_name, hooks) => hooks.render(),
     appCharts: { dropCharts: (...keys) => order.push(...keys) }, renderTrends: () => order.push('load') });
   require('node:vm').runInContext('registerPanel(' + registration, context);
@@ -298,7 +300,7 @@ test('SPEC-181 requests, panel reads and sign-in steps are written once', () => 
   assert.doesNotMatch(scriptSource, /ActiveOp\b|ActionLocks\b/, 'one request at a time goes through appForms.getFormOperations');
   for (const resource of ['training-trends', 'annual-summary', 'year-review', 'shoe-timeline', 'shoe-distance-mix',
     'home-summary', 'race-readiness', 'pace-analysis', 'personal-bests', 'race-results']) {
-    assert.doesNotMatch(scriptSource, new RegExp(`resourceStore\\.read\\('${resource}'`), `${resource} is read by loadPanelData`);
+    assert.doesNotMatch(scriptSource, new RegExp(`(?:resourceStore|appResources\\.store)\\.read\\('${resource}'`), `${resource} is read by loadPanelData`);
   }
   assert.equal(scriptSource.match(/authPost\('\/auth\/login'/g).length, 2, 'sign-in and sign-up');
   assert.equal(scriptSource.match(/resetAuthInputs\(\);\s+resetAppLayout\(\);/g).length, 1, 'one way into the app');

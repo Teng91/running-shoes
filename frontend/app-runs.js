@@ -12,6 +12,12 @@ async function initializeRunFeature() {
 }
 appWorkspace.registerWorkspaceForm('run', ['run-date', 'run-km', 'run-activity', 'run-duration', 'run-shoe'], {
   isDraft: values => Boolean(values['run-km']),
+  restore: (id, value) => { document.getElementById(id).value = value; },
+  reset: () => {
+    document.getElementById('run-km').value = '';
+    document.getElementById('run-duration').value = '';
+    updateRunFormHints('run'); // the pace preview follows the emptied fields (SPEC-172)
+  },
 });
 appBoot.registerBootTask('run-feature', initializeRunFeature, 10);
 

@@ -126,25 +126,19 @@ function initializeAuthSync() {
 const SESSION_RENEW_REMAINING_MS = 3.5 * 24 * 60 * 60 * 1000;
 const SESSION_RENEW_INTERVAL_MS = 60 * 60 * 1000;
 let lastSessionRenewal = -Infinity;
-let pendingSessionRenewal = null;
 
 async function renewSessionIfDue(now = Date.now()) {
   const session = appSession.captureAuthSession();
   if (!session.token || session.expiresAt === null || session.expiresAt - now > SESSION_RENEW_REMAINING_MS) return false;
   if (now - lastSessionRenewal < SESSION_RENEW_INTERVAL_MS) return false;
-  if (pendingSessionRenewal && appSession.isCurrentAuthSession(pendingSessionRenewal)) return false;
-  pendingSessionRenewal = session;
+  lastSessionRenewal = now;
   try {
     const body = await appApi.apiPost('/auth/refresh', {});
-    const renewed = appSession.isCurrentAuthSession(session) && typeof body?.access_token === 'string'
+    return appSession.isCurrentAuthSession(session) && typeof body?.access_token === 'string'
       && appSession.startAuthSession(body.access_token, appSession.captureAuthSession().name, { renewal: true });
-    if (renewed) lastSessionRenewal = now;
-    return renewed;
   } catch {
     // Offline or already expired: a 401 signs out through app-api.js; anything else retries later.
     return false;
-  } finally {
-    if (pendingSessionRenewal === session) pendingSessionRenewal = null;
   }
 }
 

@@ -38,7 +38,7 @@ function updateContext({ version = 'v1', storage = new Map(), globals = {} } = {
   });
   vm.runInContext([constant('APP_UPDATE_ATTEMPT_KEY'), 'const busyChecks = [];', ...['registerBusyCheck', 'featureBusy',
     'initializeAppUpdates', 'appUpdateBusy', 'readAppUpdateAttempt', 'writeAppUpdateAttempt', 'showAppUpdate', 'applyAppUpdate'].map(extract),
-  'const appFeatures = { featureBusy };', featureRegistrations(/^registerBusyCheck\(/gm)].join('\n'), context);
+  'const appFeatures = { featureBusy, registerBusyCheck };', featureRegistrations(/^appFeatures\.registerBusyCheck\(/gm)].join('\n'), context);
   context.initializeAppUpdates();
   return {
     context, elements, storage, timers, clock,
@@ -185,7 +185,7 @@ test('SPEC-059 completed AI turns survive a reload for the same account only', (
   // SPEC-111: the completed answer is saved by the turn's finishing step.
   assert.match(extract('finishAgentAnswer'), /if \(turn\.fullText && result\.completed\) \{\s*agentHistory = [^\n]+\n\s*saveAgentChat\(\);/);
   // SPEC-135: the conversation comes back whenever the app view opens, and only once.
-  assert.match(source, /^onAuthView\(\{ appShown: \(\) => \{ restoreAgentChat\(\); void loadAgentModels\(\); \} \}\);$/m);
+  assert.match(source, /^appAuth\.onAuthView\(\{ appShown: \(\) => \{ restoreAgentChat\(\); void loadAgentModels\(\); \} \}\);$/m);
   assert.doesNotMatch(extract('init') + extract('handleLogin') + extract('handleRegister'), /AgentChat|loadAgentModels/);
   vm.runInContext("agentHistory = [{ role: 'user', content: 'x' }]", context);
   container.children = [];

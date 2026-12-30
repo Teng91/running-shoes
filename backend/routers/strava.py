@@ -8,7 +8,7 @@ from starlette.concurrency import run_in_threadpool
 
 from backend import models, schemas, strava_import
 from backend.auth import get_current_user
-from backend.clock import DEFAULT_ZONE, zone_for
+from backend.clock import zone_for
 from backend.dependencies import get_db, get_settings
 from backend.rate_limits import enforce_strava_upload_limits
 from backend.read_models.runs import recent_strava_imports
@@ -21,15 +21,6 @@ router = APIRouter(tags=["strava"])
 
 # SPEC-074: one Strava CSV is parsed per process; a 10 MB file takes several copies in memory.
 STRAVA_BUSY_DETAIL = "另一個 Strava 匯入正在處理，請稍後再試。"
-
-
-def _parse_strava_csv(
-    raw: bytes, max_rows: int, zone: ZoneInfo = DEFAULT_ZONE
-) -> tuple[list[dict[str, object]], int, list[str]]:
-    try:
-        return strava_import.parse_csv(raw, max_rows=max_rows, zone=zone)
-    except strava_import.InvalidCSVError as exc:
-        raise HTTPException(status_code=413 if exc.row_limit else 400, detail=str(exc)) from exc
 
 
 async def _read_strava_upload(file: UploadFile, max_bytes: int) -> bytes:

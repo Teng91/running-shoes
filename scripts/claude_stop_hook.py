@@ -14,10 +14,11 @@ import hashlib
 import json
 import os
 import re
+import signal
 import subprocess
 import sys
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -166,7 +167,9 @@ def _run_process(
 
 def layout_dependencies_available(*, timeout: float = BROWSER_PROBE_TIMEOUT_SECONDS) -> bool:
     """True only when Chromium and WebKit can launch; missing host libraries skip the check."""
-    return browser_probe(ROOT, timeout=timeout)[0]
+    # Through _run_process: a probe that runs out of time must not leave browsers behind.
+    return browser_probe(ROOT, timeout=timeout,
+                         run=lambda command, limit: _run_process(command, timeout=limit))[0]
 
 
 def layout_check(*, watchdog_seconds: int = LAYOUT_WATCHDOG_SECONDS) -> Check:
@@ -285,8 +288,9 @@ def read_event() -> dict[str, object]:
 
 
 @contextlib.contextmanager
-def _termination_handlers():
+def _termination_handlers() -> Iterator[None]:
     def _handle(signum: int, _frame: object) -> None:
+        signal.signal(signum, signal.SIG_IGN)  # a second signal must not interrupt the cleanup
         raise SystemExit(128 + signum)
 
     with installed_signal_handlers(("SIGTERM", "SIGINT", "SIGHUP"), _handle):

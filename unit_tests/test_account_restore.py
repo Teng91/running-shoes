@@ -1052,7 +1052,7 @@ def _bearer(workspace, name):
 def test_archive_limits_follow_account_quotas_and_fit_a_full_real_account(workspace):
     """v4.7.3: lower limits still accept the largest account the app itself can hold."""
     from backend.backup_contract import ARCHIVE_LIMITS
-    from backend.services.retention import AUDIT_EVENTS_PER_USER, IMPORTED_AUDIT_EVENTS_PER_USER
+    from backend.retention import AUDIT_EVENTS_PER_USER, IMPORTED_AUDIT_EVENTS_PER_USER
     from backend.settings import Settings
     assert ARCHIVE_LIMITS['history'] == AUDIT_EVENTS_PER_USER + IMPORTED_AUDIT_EVENTS_PER_USER
     assert ARCHIVE_LIMITS['runs'] >= Settings.from_env({}).max_runs_per_user
@@ -1604,3 +1604,49 @@ def test_an_archive_from_before_schema_seventeen_restores_without_its_nicknames(
         payload['shoes'][0]['nickname'] = 'x' * 81
         with pytest.raises(Invalid):
             parse_backup(json.dumps(payload).encode())
+
+
+def test_an_account_past_a_million_kilometres_still_restores_its_own_backup(workspace):
+    """SPEC-193: a typed total is limited, but runs add to it, so the stored one may be larger."""
+    with workspace.sessions() as db:
+        shoe = add_shoe(db, mileage=1_000_000)
+        add_run(db, shoe.id)
+        db.add(models.MonthlyMileage(user_id=1, year=2025, month=3, km=1_000_005.25, adjustment_km=1_000_005.25))
+        db.commit()
+        payload = exports.build_account_export(db, db.get(models.User, 1))[0]
+        preview = account_restore.preview_restore(db, 2, json.dumps(payload).encode(), workspace.config)
+        account_restore.apply_restore(db, 2, preview["token"], "restore-operation-1", workspace.config)
+        db.expire_all()
+        assert db.query(models.Shoe).filter_by(user_id=2).one().mileage == 1_000_005
+        assert db.query(models.MonthlyMileage).filter_by(user_id=2, year=2025).one().km == 1_000_005.25
+
+
+@pytest.mark.parametrize(("table", "field"), [
+    ("shoes", "mileage"), ("shoes", "baseline_mileage"), ("monthly_mileages", "km"), ("monthly_mileages", "adjustment_km"),
+])
+def test_an_archive_total_no_account_can_reach_is_refused(workspace, table, field):
+    """SPEC-193: a number too large to round is a file error (400), not a server error."""
+    with workspace.sessions() as db:
+        payload = archive(db)
+        payload[table][0][field] = 1e300
+        with pytest.raises(Invalid):
+            account_restore.preview_restore(db, 2, json.dumps(payload).encode(), workspace.config)
+
+
+def test_the_race_limit_counts_the_finished_goal_an_update_keeps(workspace, monkeypatch):
+    """SPEC-193: moving a finished goal keeps its race first, so the preview counts that one as well."""
+    from datetime import timedelta
+
+    from backend import schemas
+    from backend.clock import local_today
+    from backend.services import account_import_plan, race_goals
+    today = local_today()
+    past, later = (today - timedelta(days=5)).isoformat(), (today + timedelta(days=60)).isoformat()
+    with workspace.sessions() as db:
+        race_goals.save_race_goal(db, 2, schemas.RaceGoalUpdate(**{**RACE, "race_date": past}), today - timedelta(days=40))
+        raw = json.dumps({**archive(db), "race_goal": {**RACE, "race_date": later}}).encode()
+        assert account_restore.preview_restore(db, 2, raw, workspace.config, "update")["summary"]["new_race_results"] == 1
+        assert account_restore.preview_restore(db, 2, raw, workspace.config, "merge")["summary"]["new_race_results"] == 0
+        monkeypatch.setattr(account_import_plan, "RACE_RESULTS_PER_USER", 0)
+        with pytest.raises(Conflict, match="比賽紀錄會超過上限"):
+            account_restore.preview_restore(db, 2, raw, workspace.config, "update")

@@ -10,7 +10,7 @@ from pathlib import Path
 
 import pytest
 
-from scripts import claude_stop_hook
+from scripts import claude_stop_hook, runtime_support
 
 
 def test_layout_checks_only_run_for_layout_files():
@@ -31,7 +31,7 @@ def test_a_broken_task_runner_still_blocks_the_turn(tmp_path):
     """The hook imports scripts/task.py, so a turn that breaks it must not end unverified."""
     scripts = tmp_path / "scripts"
     scripts.mkdir()
-    for name in ("claude_stop_hook.py", "browser_runner.py"):
+    for name in ("claude_stop_hook.py", "browser_runner.py", "runtime_support.py"):
         shutil.copy(claude_stop_hook.ROOT / "scripts" / name, scripts / name)
     (scripts / "task.py").write_text("def broken(\n", encoding="utf-8")
 
@@ -143,7 +143,7 @@ def test_read_event_decodes_utf8_regardless_of_the_console_code_page(monkeypatch
 
 def test_layout_check_is_skipped_when_browsers_cannot_launch(monkeypatch):
     commands: list[tuple[tuple[str, ...], float]] = []
-    monkeypatch.setattr(claude_stop_hook.shutil, "which", lambda _name: "/usr/bin/node")
+    monkeypatch.setattr(runtime_support.shutil, "which", lambda _name: "/usr/bin/node")
     monkeypatch.setattr(
         claude_stop_hook,
         "_run_process",
@@ -154,6 +154,20 @@ def test_layout_check_is_skipped_when_browsers_cannot_launch(monkeypatch):
 
     monkeypatch.setattr(claude_stop_hook, "run_check", lambda check, **_kwargs: (True, ""))
     assert claude_stop_hook.run_verification({"frontend/styles.css"}) == (True, "")
+
+
+@pytest.mark.skipif(os.name == "nt", reason="POSIX signals")
+def test_a_second_signal_does_not_interrupt_the_cleanup():
+    before = signal.getsignal(signal.SIGTERM)
+    cleaned = False
+    with pytest.raises(SystemExit) as stopped, claude_stop_hook._termination_handlers():
+        try:
+            signal.raise_signal(signal.SIGTERM)
+        finally:
+            signal.raise_signal(signal.SIGTERM)
+            cleaned = True
+    assert cleaned and stopped.value.code == 128 + signal.SIGTERM
+    assert signal.getsignal(signal.SIGTERM) == before
 
 
 def test_layout_check_runs_through_the_browser_watchdog(monkeypatch):

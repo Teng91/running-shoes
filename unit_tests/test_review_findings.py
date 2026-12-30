@@ -2,7 +2,7 @@
 
 from types import SimpleNamespace
 
-from backend import agent, llm
+from backend import agent, llm_stream
 from backend.services import email_codes, invites
 from backend.settings import Settings, account_name_key
 from backend.tools import db_tools
@@ -31,14 +31,14 @@ def _delta(name="", arguments="", index=0, call_id=None):
 
 def test_streamed_tool_names_merge_whether_split_or_repeated():
     repeated: dict = {}
-    llm._merge_tool_call_deltas(repeated, [_delta("list_my_shoes", '{"a"', call_id="c1")])
-    llm._merge_tool_call_deltas(repeated, [_delta("list_my_shoes", ":1}")])
+    llm_stream._merge_tool_call_deltas(repeated, [_delta("list_my_shoes", '{"a"', call_id="c1")])
+    llm_stream._merge_tool_call_deltas(repeated, [_delta("list_my_shoes", ":1}")])
     assert repeated[0]["name"] == "list_my_shoes"
     assert repeated[0]["arguments"] == '{"a":1}'
 
     split: dict = {}
     for piece in ("list_", "my_", "shoes"):
-        llm._merge_tool_call_deltas(split, [_delta(piece)])
+        llm_stream._merge_tool_call_deltas(split, [_delta(piece)])
     assert split[0]["name"] == "list_my_shoes"
 
 

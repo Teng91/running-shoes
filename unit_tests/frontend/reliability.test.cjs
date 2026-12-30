@@ -1,5 +1,6 @@
 const nodeVm = require('node:vm');
-const { runContext, test, assert, fs, vm, extract, transportContext, readText, scriptSource, installApiNamespace } = require('./helpers.cjs');
+const { installNamespaces, requestTracker, runContext, test, assert, fs, vm, extract, transportContext, readText, scriptSource, installApiNamespace } = require('./helpers.cjs');
+const createPage = globals => installNamespaces(nodeVm.createContext(globals));
 
 test('SPEC-019 run retry clears only its own error and keeps aggregate failures visible', async () => {
   const nodes = { 'run-load-error': { hidden: true }, 'data-load-error': { hidden: false } };
@@ -58,7 +59,7 @@ function sessionContext(token, extra = {}) {
   const listeners = {}, notices = [];
   const storage = { getItem: key => stored.get(key) ?? null, setItem: (key, value) => stored.set(key, value),
     removeItem: key => stored.delete(key) };
-  const context = nodeVm.createContext({
+  const context = createPage({
     localStorage: storage, atob, TextDecoder, Uint8Array, DOMException,
     window: { addEventListener: (name, listener) => { listeners[name] = listener; } },
     document: { visibilityState: 'visible' }, clearAuth() {}, showLoginView() {},
@@ -126,7 +127,7 @@ test('SPEC-143 renewal waits until half the token has passed and retries at most
 });
 
 test('SPEC-087 a browser that blocks site storage still starts and keeps the login in memory', () => {
-  const context = nodeVm.createContext({ document: { getElementById: () => null, querySelectorAll: () => [] }, window: new EventTarget() });
+  const context = createPage({ document: { getElementById: () => null, querySelectorAll: () => [] }, window: new EventTarget() });
   nodeVm.runInContext(`Object.defineProperty(globalThis, 'localStorage', {
     get() { throw new Error('SecurityError: site data is blocked'); } })`, context);
   for (const file of ['app-lifecycle.js', 'app-state.js', 'app-session.js', 'app-auth.js']) {
@@ -224,8 +225,13 @@ function stalledBodyContext(status = 200) {
     return { ok: status < 400, status, headers: { get: () => null }, json: body, blob: body };
   };
   for (const file of ['app-exports.js', 'app-reports.js']) nodeVm.runInContext(readText('frontend/' + file), context, { filename: file });
-  nodeVm.runInContext(extract('init'), context);
-  state.untilReading = async () => { while (!state.reading) await new Promise(setImmediate); };
+  nodeVm.runInContext(extract('init') + '\n' + extract('previousMonthValue'), context);
+  state.untilReading = async () => {
+    for (let turns = 0; !state.reading; turns++) {
+      assert.ok(turns < 1000, 'the request never started reading its body');
+      await new Promise(setImmediate);
+    }
+  };
   state.expire = () => { for (const { callback } of [...state.timers.values()]) callback(); };
   return { context, state };
 }
@@ -309,7 +315,7 @@ test('SPEC-019 annual charts use one summary request rather than downloading ind
   const context = runContext({ document: { getElementById: id => nodes[id], querySelector: () => ({ dataset: { panel: 'monthly' } }) },
     apiGet: async url => { calls.push(url); return { shoes: [{ shoe_id: 99, monthly_km: [5, ...Array(11).fill(0)] }] }; },
     chartInstances: {}, shoes: [], retiredShoes: [], yearlyRunsCache: new Map(), renderedPanels: new Map(),
-    shoeStackedRequestId: 0, getThemeColor: () => '#000', brandColor: () => '#000', shoeColor: () => '#000',
+    shoeStackedRequests: requestTracker(), getThemeColor: () => '#000', brandColor: () => '#000', shoeColor: () => '#000',
     Chart: function(_, config) { this.config = config; this.destroy = () => {}; },
   });
   vm.runInContext(extract('renderShoeStackedChart'), context);

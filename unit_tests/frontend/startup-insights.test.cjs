@@ -85,8 +85,8 @@ test('failed reload retains previous data and exposes a retry; recovery hides er
   });
   context.seedCoreData({ shoes: [{ id: 1 }] });
   vm.runInContext(`let authToken = 'test', selectedYear;
-    let runs = [], spendingLoadRequestId = 0,
-    spendingLoadPending = false, goalProgressRequestId = 0, runSummary, runPageOffset, runPageHasMore, runDayFilter, runListRequestId = 0;
+    let runs = [], spendingLoadRequests = appRequests.create(),
+    spendingLoadPending = false, goalProgressRequests = appRequests.create(), runSummary, runPageOffset, runPageHasMore, runDayFilter, runListRequestId = 0;
     ${panelWiring()}
     ${extract('loadData')}`, context);
   await context.loadData();
