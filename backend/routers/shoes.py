@@ -8,25 +8,14 @@ from sqlalchemy.orm import Session
 from backend import models, schemas
 from backend.auth import get_current_user
 from backend.dependencies import OperationKey, get_db, get_settings
-from backend.forecasting import shoe_response_fields
-from backend.read_models.shoe_statistics import forecasts_for_shoes, shoes_by_status
+from backend.read_models.shoe_statistics import shoes_by_status
+from backend.read_models.shoes import shoe_outputs
 from backend.routers.errors import service_errors
 from backend.services import shoes as shoes_service
 from backend.services.operations import legacy_operation
 from backend.settings import Settings
-from backend.shoe_metrics import shoe_metrics
 
 router = APIRouter(tags=["shoes"])
-
-
-def _shoe_outputs(db: Session, user_id: int, shoes: list[models.Shoe]) -> list[schemas.ShoeOut]:
-    forecasts = forecasts_for_shoes(db, user_id, shoes)
-    return [
-        schemas.ShoeOut.model_validate(shoe).model_copy(
-            update={**shoe_metrics(shoe), **shoe_response_fields(forecasts[shoe.id])}
-        )
-        for shoe in shoes
-    ]
 
 
 @router.get("/api/shoes/active", response_model=list[schemas.ShoeOut])
@@ -35,7 +24,7 @@ def list_active(
     db: Session = Depends(get_db),
 ):
     rows = shoes_by_status(db, current_user.id, retired=False)
-    return _shoe_outputs(db, current_user.id, rows)
+    return shoe_outputs(db, current_user.id, rows)
 
 
 @router.get("/api/shoes/retired", response_model=list[schemas.ShoeOut])
@@ -44,7 +33,7 @@ def list_retired(
     db: Session = Depends(get_db),
 ):
     rows = shoes_by_status(db, current_user.id, retired=True)
-    return _shoe_outputs(db, current_user.id, rows)
+    return shoe_outputs(db, current_user.id, rows)
 
 
 @router.post("/api/shoes", response_model=schemas.ShoeOut)
@@ -59,7 +48,7 @@ def create_shoe(
         if operation_key:
             return legacy_operation(db, current_user.id, "shoe.create", config, operation_key,
                                     payload.model_dump(exclude_unset=True))
-        return _shoe_outputs(
+        return shoe_outputs(
             db,
             current_user.id,
             [
@@ -80,10 +69,10 @@ def update_shoe(
     operation_key: OperationKey = None,
 ):
     with service_errors():
-        if operation_key and payload.expected_version is not None:
+        if operation_key:
             return legacy_operation(db, current_user.id, "shoe.update", config, operation_key,
                                     payload.model_dump(exclude_unset=True), entity_id=shoe_id)
-        return _shoe_outputs(
+        return shoe_outputs(
             db, current_user.id, [shoes_service.update_shoe(db, current_user.id, shoe_id, payload)]
         )[0]
 
@@ -98,7 +87,7 @@ def delete_shoe(
     operation_key: OperationKey = None,
 ):
     with service_errors():
-        if operation_key and expected_version is not None:
+        if operation_key:
             return legacy_operation(db, current_user.id, "shoe.delete", config, operation_key,
                                     {}, entity_id=shoe_id, expected_version=expected_version)
         return shoes_service.delete_shoe(db, current_user.id, shoe_id, expected_version)

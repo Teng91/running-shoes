@@ -1,4 +1,4 @@
-"""Executable architecture constraints for the modular backend."""
+"""Executable architecture constraints for the backend, frontend, and project harness."""
 
 import ast
 import io
@@ -16,10 +16,9 @@ ROUTERS = ROOT / "backend" / "routers"
 SERVICES = ROOT / "backend" / "services"
 API_CONTRACT = ROOT / "unit_tests" / "api_contract.json"
 MAIN_ROUTE_BUDGET = 0
-# SPEC-163, SPEC-164: the same-day goal rule is pure all the way down. The import field patches
-# themselves import no service, database or HTTP module; the archive contract they read takes its
-# caps from services.retention, so their check stops at their own imports.
-PURE_RULE_MODULES = ("backend/race_result_rules.py",)
+# SPEC-163, SPEC-164: same-day goal rules and account import field patches are pure all the way
+# down. Archive validation shares only root-level domain errors, fingerprints and retention limits.
+PURE_RULE_MODULES = ("backend/race_result_rules.py", "backend/services/account_import_changes.py")
 QUERY_FREE_MODULES = ("backend/race_result_rules.py", "backend/services/account_import_changes.py")
 # SPEC-184: the modules at the backend root are the rules read models build on, so they never read
 # through one. The report's model adapter sits above both.
@@ -226,7 +225,7 @@ def root_read_model_imports(backend: Path) -> list[str]:
 def router_cross_imports(routers: Path) -> list[str]:
     """SPEC-090: a route module never imports another one.
 
-    Shared HTTP helpers (``errors.py``, ``password_notices.py``) define no router and may be
+    Shared HTTP helpers (``errors.py``, ``password_notices.py``, ``slots.py``) define no router and may be
     imported by any route module.
     """
     route_modules = {

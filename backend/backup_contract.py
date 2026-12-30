@@ -9,15 +9,15 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_valida
 
 from backend import models, schemas
 from backend.clock import latest_today
-from backend.rounding import round_metric
-from backend.run_metrics import DEFAULT_ACTIVITY_TYPE, counts_toward_training, is_plausible_duration
-from backend.services.errors import Invalid
-from backend.services.fingerprints import payload_hash
-from backend.services.retention import (
+from backend.errors import Invalid
+from backend.fingerprints import payload_hash
+from backend.retention import (
     AUDIT_EVENTS_PER_USER,
     IMPORTED_AUDIT_EVENTS_PER_USER,
     RACE_RESULTS_PER_USER,
 )
+from backend.rounding import round_metric
+from backend.run_metrics import DEFAULT_ACTIVITY_TYPE, counts_toward_training, is_plausible_duration
 from backend.settings import megabytes_label
 
 MAX_RUN_ALIASES = 50_000
@@ -40,7 +40,8 @@ class BackupShoe(schemas.ShoeCreate):
     # Shoes had a nickname until schema 17 (SPEC-183). Older archives still carry it and v1
     # fingerprints cover it, so it is read, but no shoe stores it and new archives leave it out.
     nickname: str = Field(default="", max_length=80)
-    baseline_mileage: float | None = Field(default=None, ge=0, le=1_000_000, allow_inf_nan=False)
+    mileage: float = Field(default=0, ge=0, allow_inf_nan=False)
+    baseline_mileage: float | None = Field(default=None, ge=0, allow_inf_nan=False)
     is_deleted: bool = False
 
 
@@ -66,7 +67,13 @@ class BackupRun(schemas.RunCreate):
 
 class BackupMonth(schemas.MonthlyMileageCreate):
     model_config = ConfigDict(extra="forbid")
-    adjustment_km: float | None = Field(default=None, ge=0, le=1_000_000, allow_inf_nan=False)
+    km: float = Field(default=0, ge=0, allow_inf_nan=False)
+    adjustment_km: float | None = Field(default=None, ge=0, allow_inf_nan=False)
+
+    @field_validator("km")
+    @classmethod
+    def validate_km_limit(cls, value: float) -> float:
+        return round_metric(value, 2)
 
 
 class BackupGoal(BaseModel):
@@ -232,19 +239,19 @@ class AccountBackup(BaseModel):
 
     def _reconcile_shoes(self, by_shoe: dict[int, float]) -> None:
         for shoe in self.shoes:
-            logged = round(by_shoe.get(shoe.id, 0), 2)
+            logged = round_metric(by_shoe.get(shoe.id, 0))
             baseline = shoe.mileage - logged if shoe.baseline_mileage is None else shoe.baseline_mileage
             if baseline < -0.005 or abs(baseline + logged - shoe.mileage) > 0.011:
                 raise ValueError("鞋款總里程與歷史調整／日誌不一致")
-            shoe.baseline_mileage = round(max(0, baseline), 2)
+            shoe.baseline_mileage = round_metric(max(0, baseline))
 
     def _reconcile_months(self, by_month: dict[tuple[int, int], float]) -> None:
         for month in self.monthly_mileages:
-            logged = round(by_month.get((month.year, month.month), 0), 2)
+            logged = round_metric(by_month.get((month.year, month.month), 0))
             adjustment = month.km - logged if month.adjustment_km is None else month.adjustment_km
             if adjustment < -0.005 or abs(adjustment + logged - month.km) > 0.011:
                 raise ValueError("月跑量與歷史調整／日誌不一致")
-            month.adjustment_km = round(max(0, adjustment), 2)
+            month.adjustment_km = round_metric(max(0, adjustment))
 
 
 def parse_backup(raw: bytes) -> AccountBackup:

@@ -4,20 +4,21 @@ function fmtMoney(v) {
   return '$' + Math.round(v).toLocaleString();
 }
 
-let spendingLoadRequestId = 0;
+const spendingLoadRequests = appRequests.create();
 let spendingLoadPending = false;
 let spendingShown = false; // SPEC-190: what is on screen stays while it is read again
 // The chosen year of the spending chart; only this feature reads it (SPEC-154).
 let selectedSpendingYear = null;
 
-registerFeatureReset('spending', () => {
+appFeatures.registerFeatureReset('spending', () => {
   selectedSpendingYear = null;
-  spendingLoadRequestId += 1;
+  spendingLoadRequests.invalidate();
   spendingLoadPending = false;
   spendingShown = false;
-  applyCoreResource('spending', null);
+  appResources.applyCoreResource('spending', null);
   document.getElementById('spending-table').replaceChildren();
   document.getElementById('spending-cards').replaceChildren();
+  document.getElementById('spending-year-select').innerHTML = '<option value="">無資料</option>';
 });
 
 // Nothing to show yet, or it could not be read: one card says so.
@@ -30,23 +31,23 @@ function clearSpending(card) {
 
 async function loadSpendingData() {
   if (spendingLoadPending) return;
-  const session = captureAuthSession();
-  const requestId = ++spendingLoadRequestId;
+  const session = appSession.captureAuthSession();
+  const requestId = spendingLoadRequests.begin();
   spendingLoadPending = true;
   try {
     const summary = await appApi.apiGet('/spending/summary');
     await new Promise(appShell.afterPress);
-    if (!isCurrentAuthSession(session) || requestId !== spendingLoadRequestId) return;
-    applyCoreResource('spending', summary);  // rejects a malformed summary (SPEC-094)
+    if (!appSession.isCurrentAuthSession(session) || !spendingLoadRequests.owns(requestId)) return;
+    appResources.applyCoreResource('spending', summary);  // rejects a malformed summary (SPEC-094)
     if (document.querySelector('.tab-panel.active')?.dataset.panel === 'shoes') renderSpendingCharts();
     else appShell.markPanelStale('shoes');
   } catch (error) {
     await new Promise(appShell.afterPress);
-    if (error.name === 'AbortError' || !isCurrentAuthSession(session) || requestId !== spendingLoadRequestId) return;
+    if (error.name === 'AbortError' || !appSession.isCurrentAuthSession(session) || !spendingLoadRequests.owns(requestId)) return;
     appShell.markPanelStale('shoes');
     clearSpending(`<div class="card-sub">支出載入失敗：${esc(error.message)}</div><button class="btn btn-edit" data-click="load-spending">重試</button>`);
   } finally {
-    if (requestId === spendingLoadRequestId) spendingLoadPending = false;
+    if (spendingLoadRequests.owns(requestId)) spendingLoadPending = false;
   }
 }
 
@@ -87,7 +88,7 @@ function onSpendingYearChange() {
 
 function renderSpendingCards() {
   const summary = coreData.spendingSummary;
-  const start = calendarMonthParts(summary.start_month);
+  const start = appDates.calendarMonthParts(summary.start_month);
   const highest = summary.highest_month;
   const spanLabel = start ? `從 ${start.year}/${String(start.month).padStart(2, '0')} 到今月，共 ${summary.month_span} 個月` : '無購買紀錄';
   const cards = [
@@ -240,15 +241,15 @@ function renderSpendingTable() {
 // ====== Init ======
 
 // SPEC-101: spending lives at the bottom of the shoes tab.
-registerPanel('shoes', { render: () => renderSpendingCharts() });
+appFeatures.registerPanel('shoes', { render: () => renderSpendingCharts() });
 
 // SPEC-106: invalidating spending drops the loaded summary and any read in flight.
-registerResourceCache('spending', () => {
-  applyCoreResource('spending', null); spendingLoadRequestId++; spendingLoadPending = false;
+appResources.registerResourceCache('spending', () => {
+  appResources.applyCoreResource('spending', null); spendingLoadRequests.invalidate(); spendingLoadPending = false;
 });
 
 // SPEC-113: this feature's delegated UI actions; markup names them with data-click and the like.
-registerUiActions({
+appFeatures.registerUiActions({
   click: {
     'load-spending': () => loadSpendingData(),
   },

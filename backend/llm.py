@@ -66,9 +66,10 @@ def configure(config: LLMConfig | None) -> None:
     The model list was fetched with the previous key and default model, so it goes too (SPEC-192).
     """
     global _config
-    _config = config
-    for cache in (_MODELS_CACHE, _MODELS_CACHE_META, _MODELS_FAILED_AT):
-        cache.clear()
+    with _MODELS_CACHE_LOCK:
+        _config = config
+        for cache in (_MODELS_CACHE, _MODELS_CACHE_META, _MODELS_FAILED_AT):
+            cache.clear()
 
 
 def current_config() -> LLMConfig:
@@ -227,7 +228,7 @@ def _daily_token_totals(ranking_body: Any) -> dict[str, int]:
             continue
         try:
             total_tokens = int(row.get("total_tokens") or 0)
-        except (TypeError, ValueError):
+        except (OverflowError, TypeError, ValueError):
             continue
         totals[ranked_slug] = totals.get(ranked_slug, 0) + total_tokens
     return totals

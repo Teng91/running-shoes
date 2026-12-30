@@ -40,6 +40,7 @@ from datetime import date, timedelta
 from sqlalchemy.orm import Session
 
 from backend import models
+from backend.clock import monday_of
 from backend.read_models.race_plan_runs import runs_per_week, week_targets, whole_km
 from backend.read_models.race_readiness import (
     LONG_RUN_SHARE,
@@ -107,12 +108,8 @@ def suggested_plan_weeks(distance_km: float, race_day: date, today: date) -> int
     A goal saved without a length stores this, as the race goal form does, so the plan start
     is fixed when the goal is saved instead of moving as the race comes closer.
     """
-    weeks_until_race = (_monday(race_day) - _monday(today)).days // 7 + 1
+    weeks_until_race = (monday_of(race_day) - monday_of(today)).days // 7 + 1
     return max(MIN_PLAN_WEEKS, min(profile_for(distance_km).weeks, weeks_until_race))
-
-
-def _monday(day: date) -> date:
-    return day - timedelta(days=day.weekday())
 
 
 def _adapted(weeks: list[dict], recent: list[tuple[float, float]], volume: float,
@@ -261,9 +258,9 @@ def build_plan(goal: dict, runs: list[tuple[date, float]], as_of: date,
     distance = float(goal["distance_km"])
     profile = profile_for(distance)
     total = goal.get("plan_weeks") or profile.weeks
-    race_monday = _monday(race_day)
+    race_monday = monday_of(race_day)
     start = race_monday - timedelta(weeks=total - 1)
-    baseline_end = min(start, _monday(as_of))
+    baseline_end = min(start, monday_of(as_of))
     baseline_runs = [km for day, km in runs if baseline_end - timedelta(weeks=BASELINE_WEEKS) <= day < baseline_end]
     baseline = sum(baseline_runs) / BASELINE_WEEKS
     base = max(baseline, MIN_BASE_KM)
@@ -288,7 +285,7 @@ def build_plan(goal: dict, runs: list[tuple[date, float]], as_of: date,
         weeks.append(week)
     longest_planned = _longest_planned(weeks)
     long_threshold = round_metric(distance * LONG_RUN_SHARE, 1)
-    weeks_until_race = (race_monday - _monday(as_of)).days // 7 + 1
+    weeks_until_race = (race_monday - monday_of(as_of)).days // 7 + 1
     longer, higher = (None, None)
     if longest_planned < long_threshold:
         longer, higher = _long_run_options(profile, total, base, long_base, distance, per_week,

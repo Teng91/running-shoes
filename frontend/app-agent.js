@@ -1,15 +1,15 @@
 // ====== Agent / Chat ======
 let agentHistory = [];
-let agentRequestId = 0;
+const agentRequests = appRequests.create();
 let agentController = null;
 let agentRetryHistory = [];
 
-registerFeatureReset('agent-chat', resetAgentChat);
+appFeatures.registerFeatureReset('agent-chat', resetAgentChat);
 // SPEC-135: a streaming answer or unsent text postpones an automatic update (SPEC-059).
-registerBusyCheck(() => Boolean(agentController) || Boolean(document.getElementById('agent-input')?.value.trim()));
+appFeatures.registerBusyCheck(() => Boolean(agentController) || Boolean(document.getElementById('agent-input')?.value.trim()));
 // SPEC-135: the conversation follows the app view; sign-in no longer calls the agent by name.
 // A session's end already reset it, so only this account's saved turns come back.
-onAuthView({ appShown: () => { restoreAgentChat(); void loadAgentModels(); } });
+appAuth.onAuthView({ appShown: () => { restoreAgentChat(); void loadAgentModels(); } });
 
 const AGENT_GREETING = '你好！我是跑鞋助手，可以幫你查詢跑鞋資料、分析跑量、推薦新鞋。有什麼想問的嗎？';
 // SPEC-059: completed turns live in this tab's sessionStorage, so a reload (including an
@@ -21,7 +21,7 @@ const AGENT_CHAT_STORED_TURNS = 20;
 // 清空對話（登出/切換帳號時呼叫）：重設上下文陣列 + 還原畫面為初始問候語，
 // 避免前一個使用者的對話殘留給下一位（隱私）。
 function resetAgentChat() {
-  agentRequestId += 1;
+  agentRequests.invalidate();
   agentController?.abort();
   agentController = null;
   lastUserText = '';
@@ -41,7 +41,7 @@ function resetAgentChat() {
 function saveAgentChat() {
   try {
     // SPEC-134: the turns belong to the account ID (SPEC-129), not to its name.
-    const account = captureAuthSession().account;
+    const account = appSession.captureAuthSession().account;
     if (!agentHistory.length || !account) sessionStorage.removeItem(AGENT_CHAT_STORAGE_KEY);
     else sessionStorage.setItem(AGENT_CHAT_STORAGE_KEY, JSON.stringify({
       account, history: agentHistory.slice(-AGENT_CHAT_STORED_TURNS),
@@ -55,7 +55,7 @@ function restoreAgentChat() {
   if (agentHistory.length) return;
   let saved = null;
   try { saved = JSON.parse(sessionStorage.getItem(AGENT_CHAT_STORAGE_KEY) || 'null'); } catch {}
-  const account = captureAuthSession().account;
+  const account = appSession.captureAuthSession().account;
   const turns = saved && account && saved.account === account && Array.isArray(saved.history)
     ? saved.history.filter(turn => ['user', 'assistant'].includes(turn?.role) && typeof turn.content === 'string' && turn.content)
     : [];
@@ -233,11 +233,11 @@ async function sendAgentMessage(retryText) {
     addAgentMessage('bot', '⚠️ 目前沒有可用的今日免費模型，請稍後刷新再試。');
     return;
   }
-  const session = captureAuthSession();
-  const requestId = ++agentRequestId;
+  const session = appSession.captureAuthSession();
+  const requestId = agentRequests.begin();
   const controller = new AbortController();
   agentController = controller;
-  const isCurrentRequest = () => requestId === agentRequestId && isCurrentAuthSession(session) && !controller.signal.aborted;
+  const isCurrentRequest = () => agentRequests.owns(requestId) && appSession.isCurrentAuthSession(session) && !controller.signal.aborted;
   const requestHistory = (retryText ? agentRetryHistory : agentHistory).slice();
   agentRetryHistory = requestHistory.slice();
   // Store for retry
@@ -459,7 +459,7 @@ function showAgentFailure(turn, e) {
 }
 
 // SPEC-113: this feature's delegated UI actions; markup names them with data-click and the like.
-registerUiActions({
+appFeatures.registerUiActions({
   click: {
     'send-agent-message': () => sendAgentMessage(),
   },

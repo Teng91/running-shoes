@@ -28,7 +28,7 @@ async function downloadAuthenticatedBlob(path, session, { fallbackFilename, fail
     }
     return { blob: await appApi.readAuthenticatedBody(res, 'blob'), disposition: res.headers.get('Content-Disposition') || '' };
   }, { timeoutMs: appApi.TRANSFER_TIMEOUT_MS });
-  if (!isCurrentAuthSession(session)) return false;
+  if (!appSession.isCurrentAuthSession(session)) return false;
   const match = disposition.match(/filename="([^"]+)"/);
   const url = window.URL.createObjectURL(blob);
   const link = document.createElement('a');
@@ -42,22 +42,18 @@ async function downloadAuthenticatedBlob(path, session, { fallbackFilename, fail
   return true;
 }
 
-let exportRequestId = 0;
-let exportPendingSession = null;
-let accountBackupRequestId = 0;
-let accountBackupPendingSession = null;
+const exportOperations = appForms.getFormOperations('exports');
 
 async function doExport() {
-  if (exportPendingSession && isCurrentAuthSession(exportPendingSession)) return;
+  const operation = exportOperations.begin('shoe-export');
+  if (!operation) return;
   const format = document.getElementById('export-format').value;
   const mode = document.getElementById('export-mode').value;
 
   const btn = document.querySelector('#export-modal .btn-primary');
   const originalText = btn.textContent;
   // SPEC-132: like the account backup, a file that arrives after sign-out is never saved.
-  const session = captureAuthSession();
-  const requestId = ++exportRequestId;
-  exportPendingSession = session;
+  const session = operation.session;
   showExportError('');
   btn.disabled = true;
   btn.textContent = '匯出中';
@@ -77,12 +73,11 @@ async function doExport() {
     closeExportModal();
 
   } catch (e) {
-    if (e.name === 'AbortError' || !isCurrentAuthSession(session) || requestId !== exportRequestId) return;
+    if (e.name === 'AbortError' || !exportOperations.owns('shoe-export', operation)) return;
     console.error('匯出失敗:', e);
     showExportError('匯出失敗：' + e.message);
   } finally {
-    if (requestId === exportRequestId) {
-      exportPendingSession = null;
+    if (exportOperations.finish('shoe-export', operation)) {
       btn.disabled = false;
       btn.textContent = originalText;
     }
@@ -95,10 +90,9 @@ async function exportAccountData(fromWorkspace = false) {
     else showExportError(message);
   };
   const button = fromWorkspace ? document.getElementById('workspace-export') : null;
-  if ((accountBackupPendingSession && isCurrentAuthSession(accountBackupPendingSession)) || button?.disabled) return;
-  const session = captureAuthSession();
-  const requestId = ++accountBackupRequestId;
-  accountBackupPendingSession = session;
+  const operation = exportOperations.begin('account-backup');
+  if (!operation) return;
+  const session = operation.session;
   if (button) { button.disabled = true; button.textContent = '正在下載…'; }
   report(fromWorkspace ? '正在從目前網站下載此帳號的資料…' : '');
   try {
@@ -111,22 +105,17 @@ async function exportAccountData(fromWorkspace = false) {
     if (fromWorkspace) report('資料檔案已交給瀏覽器，請查看下載項目。' + (includeHistory ? '已包含異動歷史。' : '此檔案不含異動歷史。') + '可在本機版登入後選擇此 JSON 匯入。');
     else closeExportModal();
   } catch (e) {
-    if (e.name === 'AbortError' || !isCurrentAuthSession(session) || requestId !== accountBackupRequestId) return;
+    if (e.name === 'AbortError' || !exportOperations.owns('account-backup', operation)) return;
     report(e.message || '完整備份失敗');
   } finally {
-    if (requestId === accountBackupRequestId) {
-      accountBackupPendingSession = null;
-      if (button && isCurrentAuthSession(session)) { button.disabled = false; button.textContent = '下載目前帳號資料 JSON'; }
+    if (exportOperations.finish('account-backup', operation)) {
+      if (button && appSession.isCurrentAuthSession(session)) { button.disabled = false; button.textContent = '下載目前帳號資料 JSON'; }
     }
   }
 }
 
-registerFeatureReset('account-export', () => {
+appFeatures.registerFeatureReset('account-export', () => {
   // SPEC-161: a sign-out from another tab or an expired session must not leave it over the sign-in form.
-  exportRequestId += 1;
-  exportPendingSession = null;
-  accountBackupRequestId += 1;
-  accountBackupPendingSession = null;
   closeExportModal();
   showExportError('');
   document.getElementById('workspace-export-status').textContent = '';
@@ -137,10 +126,10 @@ registerFeatureReset('account-export', () => {
 });
 
 // SPEC-135: Escape closes this dialog through the shared registry (app-lifecycle.js).
-registerDialog('export-modal', { close: closeExportModal, backdrop: true });
+appFeatures.registerDialog('export-modal', { close: closeExportModal, backdrop: true });
 
 // SPEC-113: this feature's delegated UI actions; markup names them with data-click and the like.
-registerUiActions({
+appFeatures.registerUiActions({
   click: {
     'export-account': element => exportAccountData(element.dataset.fromWorkspace === 'true'),
     'open-export': () => openExportModal(),

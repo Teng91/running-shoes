@@ -8,10 +8,15 @@ import re
 import signal
 import subprocess
 import sys
-import threading
 import time
 from collections.abc import Iterator
 from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+if __package__ in (None, "") and str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+
+from scripts.runtime_support import installed_signal_handlers  # noqa: E402
 
 
 class _TerminatedBySignal(BaseException):
@@ -121,29 +126,13 @@ def _kill_survivors(owned: dict[int, tuple[int, str] | None]) -> None:
 
 @contextlib.contextmanager
 def _termination_handlers() -> Iterator[None]:
-    if os.name == 'nt' or threading.current_thread() is not threading.main_thread():
-        yield
-        return
-    previous: list[tuple[int, object]] = []
-
     def _handle(signum: int, _frame: object) -> None:
         signal.signal(signum, signal.SIG_IGN)
         raise _TerminatedBySignal(signum)
 
-    for name in ('SIGTERM', 'SIGHUP'):
-        signum = getattr(signal, name, None)
-        if signum is None:
-            continue
-        current = signal.getsignal(signum)
-        if name == 'SIGHUP' and current == signal.SIG_IGN:
-            continue
-        previous.append((signum, current))
-        signal.signal(signum, _handle)
-    try:
+    with installed_signal_handlers(("SIGTERM", "SIGHUP"), _handle,
+                                   main_thread_only=True, preserve_ignored=("SIGHUP",)):
         yield
-    finally:
-        for signum, handler in previous:
-            signal.signal(signum, handler)  # type: ignore[arg-type]
 
 
 def _write_timeout_artifact(artifact_dir: Path, label: str, timeout_seconds: float) -> None:

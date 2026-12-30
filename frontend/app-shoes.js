@@ -1,32 +1,21 @@
-// SPEC-187, SPEC-188: the last save of each shoe, by ID, with the versions it leads from and to. What
-// is opened next may still show the shoe as it was before that save, or before the reload after it.
-const shoeSaves = new Map();
-
-// Every update of a shoe is sent here. `ready` is the version to continue from, when it is not known yet.
-function saveShoe(shoe, changes, ready = null) {
-  const earlier = shoeSaves.get(shoe.id), save = { earlier, from: shoe.version, to: null };
-  const send = version => {
-    // Saves that follow each other with no change from elsewhere in between count as one.
-    save.from = earlier?.to === version ? earlier.from : version;
-    return appApi.apiPut('/shoes/' + shoe.id, { ...changes, expected_version: version });
-  };
-  save.done = (ready ? ready.then(send) : send(shoe.version)).then(saved => {
-    save.to = saved?.version;
-    save.earlier = null;
-    return saved;
+// SPEC-187, SPEC-188: save promises and version chaining live in a DOM-independent controller.
+let shoeSaveController = null;
+async function initializeShoeSaveController() {
+  const version = document.querySelector('meta[name="app-asset-version"]').content;
+  const { createShoeSaveController } = await import('./runtime/shoe-save-controller.mjs?v=' + encodeURIComponent(version));
+  shoeSaveController = createShoeSaveController({
+    save: (shoe, changes, expectedVersion) => appApi.apiPut('/shoes/' + shoe.id,
+      { ...changes, expected_version: expectedVersion }),
   });
-  shoeSaves.set(shoe.id, save);
-  return save.done;
+}
+appBoot.registerBootTask('shoe-save-controller', initializeShoeSaveController, 25);
+
+function saveShoe(shoe, changes, ready = null) {
+  return shoeSaveController.save(shoe, changes, ready);
 }
 
-// The shoe as this page last saved it, when only its own saves changed the shoe since it was shown;
-// null when there is none or when the shoe also changed elsewhere. A refused save changed nothing.
 async function ownLaterSave(shoe) {
-  for (let save = shoeSaves.get(shoe.id); save; save = save.earlier) {
-    const saved = await save.done.catch(() => null);
-    if (saved) return save.from <= shoe.version && shoe.version < saved.version ? saved : null;
-  }
-  return null;
+  return shoeSaveController.ownLaterSave(shoe);
 }
 
 // The shoe in the reload that was under way when it was opened, e.g. after a run changed its mileage.
@@ -38,24 +27,24 @@ async function reloadedShoe(reload, id) {
 // The version an edited cell continues from. A cell that also changed elsewhere keeps the version it
 // was shown at, so the server refuses the edit instead of overwriting that change.
 async function versionToContinue(shoe, field, reload) {
-  const session = captureAuthSession();
+  const session = appSession.captureAuthSession();
   const own = await ownLaterSave(shoe) || shoe;
   const loaded = await reloadedShoe(reload, shoe.id);
-  requireAuthSession(session);
+  appSession.requireAuthSession(session);
   return loaded?.version > own.version && loaded[field] === own[field] ? loaded.version : own.version;
 }
 
 // ====== Inline Edit (double-click) ======
 // 現役與退役共用的表格內即時編輯：差別只在操作哪個陣列（arr）
-async function inlineEditRow(arr, idx, field, el) {
+async function inlineEditRow(shoeRow, field, el) {
   if (el.querySelector('.inline-input')) return;
   const operations = appForms.getFormOperations('shoes');
   const operation = operations.capture();
   const input = document.createElement('input');
   input.type = 'number';
   input.className = 'inline-input';
-  input.value = arr[idx][field];
-  const shoe = { ...arr[idx] }, reload = resourceStore.pending('shoes');
+  const shoe = { ...shoeRow }, reload = appResources.store.pending('shoes');
+  input.value = shoe[field];
   let committed = false;
   const editor = appInlineEdits.beginInlineEdit(el.closest('tbody').id, () => { committed = true; input.remove?.(); }, { kind: 'shoe', base: shoe, field, input });
   const commit = async () => {
@@ -67,18 +56,18 @@ async function inlineEditRow(arr, idx, field, el) {
     const changed = shoe[field] == null || val !== Number(shoe[field]);
     if (Number.isFinite(val) && val >= 0 && changed) {
       try {
-        await saveShoe(shoe, { [field]: val }, reload || shoeSaves.has(shoe.id) ? versionToContinue(shoe, field, reload) : null);
+        await saveShoe(shoe, { [field]: val }, reload || shoeSaveController.has(shoe.id) ? versionToContinue(shoe, field, reload) : null);
         if (operations.current(operation)) {
-          discardWorkspaceEditor('shoe', shoe.id);
-          persistWorkspaceDrafts();
+          appWorkspace.discardWorkspaceEditor('shoe', shoe.id);
+          appWorkspace.persistWorkspaceDrafts();
           await appShell.loadData({ mutation: 'shoe' });
         }
       } catch (e) {
         if (operations.current(operation) && e.name !== 'AbortError') alert(e.message || '更新失敗');
       }
     } else if (operations.current(operation)) {
-      discardWorkspaceEditor('shoe', shoe.id);
-      persistWorkspaceDrafts();
+      appWorkspace.discardWorkspaceEditor('shoe', shoe.id);
+      appWorkspace.persistWorkspaceDrafts();
     }
     if (operations.current(operation)) appShell.refreshPanels('shoes');
   };
@@ -89,8 +78,8 @@ async function inlineEditRow(arr, idx, field, el) {
     committed = true;
     appInlineEdits.finishInlineEdit(editor);
     // SPEC-192: a cancelled edit is no draft to go on with.
-    discardWorkspaceEditor('shoe', shoe.id);
-    persistWorkspaceDrafts();
+    appWorkspace.discardWorkspaceEditor('shoe', shoe.id);
+    appWorkspace.persistWorkspaceDrafts();
     appShell.refreshPanels('shoes');
   });
   el.innerHTML = '';
@@ -116,15 +105,15 @@ class ShoeModal {
     this.btnDelete = document.getElementById('btn-delete');
     this.btnMove = document.getElementById('btn-move');
     this.titleEl = document.getElementById('modal-title');
-    // SPEC-137: saving, deleting, moving and closing go through registerUiActions and
-    // registerDialog below, like every other dialog.
+    // SPEC-137: saving, deleting, moving and closing go through appFeatures.registerUiActions and
+    // appFeatures.registerDialog below, like every other dialog.
   }
 
   // ── 公開 API ──────────────────────────────────────────────
   openForCreate() {
     this.mode = 'create';
     this.shoe = null;
-    this.context = { mode: this.mode, shoe: null, session: captureAuthSession(), saving: false };
+    this.context = { mode: this.mode, shoe: null, session: appSession.captureAuthSession(), saving: false };
     this._resetForm();
     this._updateUI({ title: '新增跑鞋', showDelete: false, showMove: false });
     this._show();
@@ -133,7 +122,7 @@ class ShoeModal {
   openForEdit(shoe, isRetired) {
     this.mode = isRetired ? 'editRetired' : 'editActive';
     this.shoe = { ...shoe };
-    this.context = { mode: this.mode, shoe: this.shoe, session: captureAuthSession(), saving: false };
+    this.context = { mode: this.mode, shoe: this.shoe, session: appSession.captureAuthSession(), saving: false };
     this._fillForm(shoe);
     this._updateUI({
       title: isRetired ? '編輯退役跑鞋' : '編輯跑鞋',
@@ -149,8 +138,8 @@ class ShoeModal {
   // SPEC-187, SPEC-188: a form opened while its shoe is still being saved or reloaded takes the new data
   // over once it arrives; what was typed in the meantime stays. `context.following` lasts until then.
   _follow(context) {
-    const reload = resourceStore.pending('shoes');
-    if (!reload && !shoeSaves.has(context.shoe.id)) return;
+    const reload = appResources.store.pending('shoes');
+    if (!reload && !shoeSaveController.has(context.shoe.id)) return;
     context.following = (async () => {
       this._takeOver(context, await ownLaterSave(context.shoe));
       const loaded = await reloadedShoe(reload, context.shoe.id);
@@ -160,9 +149,9 @@ class ShoeModal {
   }
 
   _takeOver(context, shoe) {
-    if (this.context !== context || !isCurrentAuthSession(context.session) || !(shoe?.version > context.shoe.version)) return;
+    if (this.context !== context || !appSession.isCurrentAuthSession(context.session) || !(shoe?.version > context.shoe.version)) return;
     this._rebase(context, shoe, context.shown);
-    persistWorkspaceDrafts();
+    appWorkspace.persistWorkspaceDrafts();
   }
 
   // A typed field that the reload changed too: the form keeps its version, so saving is refused.
@@ -177,10 +166,12 @@ class ShoeModal {
   // being saved by then.
   async _settle(context) {
     this._setBusy(true);
-    await context.following;
-    if (this.context !== context || !this._canSubmit(context)) return false;
-    this._setBusy(false);
-    return true;
+    try {
+      await context.following;
+      return this.context === context && !context.saving && appSession.isCurrentAuthSession(context.session);
+    } finally {
+      if (this.context === context && !context.saving) this._setBusy(false);
+    }
   }
 
   // ── 內部邏輯 ──────────────────────────────────────────────
@@ -222,7 +213,7 @@ class ShoeModal {
   close() { this.context = null; this._setBusy(false); this.el.classList.remove('active'); this.shoe = null; }
 
   _canSubmit(context) {
-    return context && !context.saving && isCurrentAuthSession(context.session);
+    return context && !this.saving && !context.saving && appSession.isCurrentAuthSession(context.session);
   }
 
   async _mutate(context, request, errorMessage, acknowledged = null, { forceClose = false } = {}) {
@@ -237,13 +228,13 @@ class ShoeModal {
       const baseline = acknowledged || operation.form;
       if (this.context === context && (forceClose || (appForms.matchesForm(baseline.fields)
           && JSON.stringify(getSelectedCategories()) === baseline.categories))) {
-        discardWorkspaceEditor('shoe', context.mode === 'create' ? null : context.shoe?.id);
+        appWorkspace.discardWorkspaceEditor('shoe', context.mode === 'create' ? null : context.shoe?.id);
         this.close();
       }
       if (this.context === context && saved?.version !== undefined) {
         this._rebase(context, saved, baseline);
       }
-      persistWorkspaceDrafts();
+      appWorkspace.persistWorkspaceDrafts();
       await appShell.loadData({ mutation: 'shoe' });
     } catch (error) {
       if (this.context === context && operations.owns(context, operation) && error.name !== 'AbortError') {
@@ -343,7 +334,7 @@ class ShoeModal {
 
 // 初始化一次
 const shoeModal = new ShoeModal();
-registerFeatureReset('shoe-editor', () => { shoeModal.close(); shoeSaves.clear(); });
+appFeatures.registerFeatureReset('shoe-editor', () => { shoeModal.close(); shoeSaveController.clear(); });
 
 // 給舊呼叫處用的精簡 wrapper
 function openAddModal()      { shoeModal.openForCreate(); }
@@ -358,7 +349,7 @@ function openRetiredEditModal(i) { shoeModal.openForEdit(shoeInRow('retired-tabl
 function closeModal()        { shoeModal.close(); }
 
 // SPEC-107: an open shoe form is saved as a workspace draft and can be resumed later.
-registerWorkspaceEditor('shoe', {
+appWorkspace.registerWorkspaceEditor('shoe', {
   capture: () => {
     if (!document.getElementById('modal').classList.contains('active') || !shoeModal.context) return null;
     return { kind: 'shoe', base: shoeModal.mode === 'create' ? null : shoeModal.context.shoe, mode: shoeModal.mode,
@@ -373,10 +364,10 @@ registerWorkspaceEditor('shoe', {
 
 // SPEC-135: Escape closes this dialog through the shared registry (app-lifecycle.js).
 // SPEC-137: a backdrop click closes it too, as its own click handler used to.
-registerDialog('modal', { close: closeModal, backdrop: true });
+appFeatures.registerDialog('modal', { close: closeModal, backdrop: true });
 
 // SPEC-113: this feature's delegated UI actions; markup names them with data-click and the like.
-registerUiActions({
+appFeatures.registerUiActions({
   click: {
     'add-shoe': () => openAddModal(),
     'edit-shoe': element => openEditModal(Number(element.dataset.index)),
@@ -392,7 +383,7 @@ registerUiActions({
     'inline-edit': element => {
       const { table, index, field } = element.dataset;
       const shoe = shoeInRow(table, table === 'retired-table' ? coreData.retiredShoes : coreData.shoes, Number(index));
-      return inlineEditRow([shoe], 0, field, element);
+      return inlineEditRow(shoe, field, element);
     },
   },
 });

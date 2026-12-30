@@ -757,7 +757,7 @@ TENG-88（`unit_tests/test_reset_login_lockout.py`）確認登入被鎖定後，
 
 ## SPEC-078 每日加密異地備份
 
-[規格與具名案例](specs/078-daily-encrypted-offsite-backup.md) 以文字解析 `offsite-backup.yml`：每天排程且可手動觸發、只有讀取權限、第一步缺少密碼就失敗、快照放在 checkout 之外、加密後刪除明文並在上傳前解密驗證、只上傳 `.tar.gz.enc` 且保留 30 天，步驟中沒有會把資料印到 log 的指令。
+[規格與具名案例](specs/078-daily-encrypted-offsite-backup.md) 以文字解析 `offsite-backup.yml`：每天排程且可手動觸發、只有讀取權限、第一步缺少密碼就失敗、快照放在 checkout 之外、加密後刪除明文並在上傳前解密驗證、只上傳 `.tar.gz.enc` 且保留 30 天，步驟中沒有會把資料印到 log 的指令。 SPEC-078 當時的 passphrase 加密方式已由 SPEC-148 的 age 公開金鑰流程取代；目前只上傳加密 artifact，CI 不具備解密能力。
 
 ## SPEC-077 側邊欄的邀請碼管理入口
 
@@ -793,7 +793,7 @@ TENG-88（`unit_tests/test_reset_login_lockout.py`）確認登入被鎖定後，
 
 ## SPEC-069 近 90 天沒穿的鞋不預估退役日
 
-[規格與具名案例](specs/069-idle-shoe-forecast.md) 以 Python 測試涵蓋純函式（穿過但近 90 天沒穿 → 不預估；新鞋 → 計畫月跑量）與批次查詢（未來日期的紀錄不算穿過、單鞋分析一致），Node vm 驗證單鞋分析顯示「—」與清單提示文字。
+[規格與具名案例](specs/069-idle-shoe-forecast.md) 以 Python 測試涵蓋純函式（穿過但近 90 天沒穿 → 不預估；新鞋不再用計畫月跑量估算（SPEC-138））與批次查詢（未來日期的紀錄不算穿過、單鞋分析一致），Node vm 驗證單鞋分析顯示「—」與清單提示文字。
 
 ## SPEC-068 跑鞋里程與 Strava 相同的捨去規則
 

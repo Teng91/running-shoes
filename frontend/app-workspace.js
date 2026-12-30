@@ -1,15 +1,14 @@
 // DOM bridge for the injected account workspace; persistent records never contain auth tokens.
 const localWorkspace = { controller: null, session: null, account: null, activating: null,
   runDraftId: null, consumedRunDraftId: null, fresh: new Set(), edited: new Set(), editors: {}, restoring: false, error: '', readFailed: false, ready: false, syncing: null, syncRefreshRequested: false, syncFlushRequested: false, channel: null };
-const workspaceForms = {
-  run: ['run-date', 'run-km', 'run-activity', 'run-duration', 'run-shoe'],
-};
+const workspaceForms = {};
 // SPEC-107: features register how their drafts are captured and restored, so the workspace
 // never reaches into another feature's form or modal.
 const workspaceFormAdapters = {};
 const workspaceEditors = new Map();
 const workspaceModalViews = [];
 const workspaceModalClosers = [];
+let workspaceForegroundSyncTimer = null;
 
 // adapter: { isDraft(values) whether the values are worth keeping, restore(id, value), reset() }.
 function registerWorkspaceForm(name, ids, adapter) {
@@ -45,7 +44,7 @@ async function initializeLocalWorkspace() {
     const { createWorkspaceController } = await import('./runtime/workspace-controller.mjs?v=' + encodeURIComponent(version));
     const storage = await openLocalWorkspaceStore();
     localWorkspace.controller = createWorkspaceController({ storage,
-      session: { capture: captureAuthSession, current: isCurrentAuthSession },
+      session: { capture: appSession.captureAuthSession, current: appSession.isCurrentAuthSession },
       clock: () => Date.now(), newKey: appApi.newOperationKey,
       send: operation => appApi.apiPost('/runs', operation.payload, { idempotencyKey: operation.operation_id }),
       changed: () => { void renderWorkspaceQueue(); },
@@ -68,11 +67,19 @@ async function initializeLocalWorkspace() {
   window.addEventListener('online', () => { void syncWorkspace(); });
   window.addEventListener('offline', () => { void renderWorkspaceQueue(); });
   // Leases left by a closed tab are recovered on foreground or the next bounded tick.
-  window.addEventListener('focus', () => { void syncWorkspace({ refresh: true }); });
+  window.addEventListener('focus', scheduleWorkspaceForegroundSync);
   document.addEventListener('visibilitychange', () => {
-    if (document.visibilityState === 'visible') void syncWorkspace({ refresh: true });
+    if (document.visibilityState === 'visible') scheduleWorkspaceForegroundSync();
   });
   setInterval(() => { if (document.visibilityState === 'visible') void syncWorkspace(); }, 30000);
+}
+
+function scheduleWorkspaceForegroundSync() {
+  if (workspaceForegroundSyncTimer !== null) return;
+  workspaceForegroundSyncTimer = setTimeout(() => {
+    workspaceForegroundSyncTimer = null;
+    void syncWorkspace({ refresh: true });
+  }, 100);
 }
 
 function notifyWorkspaceCommit(account) {
@@ -81,15 +88,15 @@ function notifyWorkspaceCommit(account) {
 }
 
 function receiveWorkspaceCommit(message) {
-  if (message?.type !== 'run-committed' || !captureAuthSession().token || !navigator.onLine ||
+  if (message?.type !== 'run-committed' || !appSession.captureAuthSession().token || !navigator.onLine ||
       !localWorkspace.controller?.account || message.account !== localWorkspace.controller.account) return;
   void syncWorkspace({ refresh: true });
 }
 
 function activateLocalWorkspace() {
-  const session = captureAuthSession();
+  const session = appSession.captureAuthSession();
   if (!localWorkspace.ready || !session.token || !session.name) return Promise.resolve();
-  if (localWorkspace.session && isCurrentAuthSession(localWorkspace.session)) return localWorkspace.activating || Promise.resolve();
+  if (localWorkspace.session && appSession.isCurrentAuthSession(localWorkspace.session)) return localWorkspace.activating || Promise.resolve();
   localWorkspace.session = session;
   // SPEC-129: the partition is the account's permanent ID, so another spelling of the name or a
   // new account reusing a deleted name never shares it; older name partitions are moved in once.
@@ -101,7 +108,7 @@ function activateLocalWorkspace() {
   localWorkspace.fresh.clear(); localWorkspace.edited.clear(); localWorkspace.editors = {};
   localWorkspace.activating = (async () => {
     const records = await localWorkspace.controller.attach(localWorkspace.account, legacy);
-    if (!isCurrentAuthSession(session)) return;
+    if (!appSession.isCurrentAuthSession(session)) return;
     localWorkspace.restoring = true;
     try {
       for (const row of records.filter(row => row.key[1] === 'resource')) {
@@ -128,10 +135,10 @@ function activateLocalWorkspace() {
       }
     } finally { localWorkspace.restoring = false; }
     await renderWorkspaceQueue();
-    if (!isCurrentAuthSession(session)) return;
+    if (!appSession.isCurrentAuthSession(session)) return;
     void syncWorkspace();
   })().catch(error => {
-    if (!isCurrentAuthSession(session)) return;
+    if (!appSession.isCurrentAuthSession(session)) return;
     localWorkspace.error = '恢復本機資料失敗：' + error.message;
     void renderWorkspaceQueue();
   });
@@ -140,14 +147,14 @@ function activateLocalWorkspace() {
 
 function applyLocalResource(resource, value) {
   if (localWorkspace.fresh.has(resource)) return false;
-  if (resource === 'shoes' || resource === 'monthly' || resource === 'goal') applyCoreResource(resource, value);
+  if (resource === 'shoes' || resource === 'monthly' || resource === 'goal') appResources.applyCoreResource(resource, value);
   if (resource === 'runs' && workspaceRuns && value.month === workspaceRuns.month()) workspaceRuns.applyCachedPage(value);
   return true;
 }
 
 function workspaceDataArrived(resource, value) {
   localWorkspace.fresh.add(resource);
-  const session = captureAuthSession();
+  const session = appSession.captureAuthSession();
   if (!localWorkspace.controller?.account || !session.token) return;
   if (resource === 'runs') value = { month: workspaceRuns?.month(), rows: value.page.rows,
     summary: value.summary, hasMore: value.page.hasMore };
@@ -155,13 +162,13 @@ function workspaceDataArrived(resource, value) {
 }
 
 function workspaceStorageError(error, session = null) {
-  if (session && !isCurrentAuthSession(session)) return;
+  if (session && !appSession.isCurrentAuthSession(session)) return;
   localWorkspace.error = '本機儲存失敗，請保留目前輸入內容：' + error.message;
   void renderWorkspaceQueue();
 }
 
 function workspaceActionError(error, session = null) {
-  if (session && !isCurrentAuthSession(session)) return;
+  if (session && !appSession.isCurrentAuthSession(session)) return;
   if (error?.code === 'workspace_refusal') {
     const feedback = document.getElementById('workspace-sync-status');
     if (feedback) feedback.textContent = error.message;
@@ -201,10 +208,12 @@ function persistWorkspaceDrafts(event = null) {
     if (workspaceForms.run.includes(event.target.id)) localWorkspace.runDraftId = appApi.newOperationKey();
   }
   if (!localWorkspace.controller?.account || localWorkspace.restoring) return;
-  const session = captureAuthSession();
+  const session = appSession.captureAuthSession();
   const forms = {};
   if (!localWorkspace.runDraftId) localWorkspace.runDraftId = appApi.newOperationKey();
-  if (document.getElementById('run-km').value && localWorkspace.runDraftId !== localWorkspace.consumedRunDraftId) forms.run = appForms.readForm(workspaceForms.run);
+  const runValues = workspaceForms.run ? appForms.readForm(workspaceForms.run) : null;
+  if (runValues && workspaceFormAdapters.run?.isDraft?.(runValues)
+      && localWorkspace.runDraftId !== localWorkspace.consumedRunDraftId) forms.run = runValues;
   for (const [name, adapter] of Object.entries(workspaceFormAdapters)) {
     const values = appForms.readForm(workspaceForms[name]);
     if (adapter.isDraft(values)) forms[name] = values;
@@ -228,7 +237,9 @@ function resumeWorkspaceEditor(key) {
   editor.resume(draft);
   for (const [id, value] of Object.entries(draft.values || {})) {
     const element = document.getElementById(id);
-    if (element) element.value = value;
+    if (!element) continue;
+    if (element.tagName === 'SELECT' && ![...element.options].some(option => option.value === String(value))) continue;
+    element.value = value;
   }
   editor.restored?.(draft);
   if (draft.inline) {
@@ -239,17 +250,17 @@ function resumeWorkspaceEditor(key) {
 }
 
 async function submitWorkspaceRun(url, payload, options) {
-  const session = captureAuthSession();
+  const session = appSession.captureAuthSession();
   if (!localWorkspace.ready) {
     if (!navigator.onLine) throw Error('本機儲存不可用，請保留草稿並連線後重試');
     return appApi.apiPost(url, payload, options);
   }
   await activateLocalWorkspace();
-  requireAuthSession(session);
+  appSession.requireAuthSession(session);
   const draftId = localWorkspace.runDraftId || appApi.newOperationKey();
   await localWorkspace.controller.enqueue(payload, options.idempotencyKey, draftId);
   localWorkspace.consumedRunDraftId = draftId;
-  requireAuthSession(session);
+  appSession.requireAuthSession(session);
   if (navigator.onLine) await localWorkspace.controller.flush();
   const remaining = await localWorkspace.controller.read('queue');
   const row = remaining.find(item => item.operation.operation_id === options.idempotencyKey);
@@ -262,7 +273,7 @@ async function submitWorkspaceRun(url, payload, options) {
 // form's draft and the form shows why, instead of emptying as if the run were saved.
 async function returnRefusedRun(row, session) {
   await localWorkspace.controller.remove(row.operation.operation_id);
-  requireAuthSession(session);
+  appSession.requireAuthSession(session);
   localWorkspace.runDraftId = appApi.newOperationKey();
   persistWorkspaceDrafts();
   throw Error(row.message);
@@ -276,7 +287,7 @@ function setWorkspaceSyncState(message, busy = false) {
 }
 
 async function syncWorkspace({ manual = false, refresh = false } = {}) {
-  const unavailable = !captureAuthSession().token ? '請先登入，再同步此帳號的跑步紀錄。'
+  const unavailable = !appSession.captureAuthSession().token ? '請先登入，再同步此帳號的跑步紀錄。'
     : !navigator.onLine ? '目前離線；待送跑步會保留在這台裝置，連線後自動送出。'
     : !localWorkspace.controller?.account ? localWorkspace.error || '本機工作區尚未就緒，請稍後重試；若持續發生，請重新整理頁面。' : '';
   if (unavailable) {
@@ -286,7 +297,7 @@ async function syncWorkspace({ manual = false, refresh = false } = {}) {
   localWorkspace.syncRefreshRequested ||= manual || refresh;
   // A sync arriving mid-run may follow a newly queued or re-paired run: flush again (TENG-8).
   if (localWorkspace.syncing) { localWorkspace.syncFlushRequested = true; return localWorkspace.syncing; }
-  const pending = performWorkspaceSync(captureAuthSession());
+  const pending = performWorkspaceSync(appSession.captureAuthSession());
   localWorkspace.syncing = pending;
   try { await pending; }
   finally {
@@ -306,9 +317,9 @@ async function performWorkspaceSync(session) {
       localWorkspace.syncFlushRequested = false;
       const { synced } = await localWorkspace.controller.flush();
       total += synced;
-      if (!isCurrentAuthSession(session)) return;
+      if (!appSession.isCurrentAuthSession(session)) return;
       const queue = await localWorkspace.controller.read('queue');
-      if (!isCurrentAuthSession(session)) return;
+      if (!appSession.isCurrentAuthSession(session)) return;
       const blocked = queue.filter(row => row.status === 'blocked').length;
       message = queue.length
         ? `本次已同步 ${total} 筆跑步紀錄；仍有 ${queue.length} 筆留在此裝置。` +
@@ -321,16 +332,16 @@ async function performWorkspaceSync(session) {
           do {
             localWorkspace.syncRefreshRequested = false;
             await appShell.refreshCoreData({ mutation: 'run' });
-          } while (isCurrentAuthSession(session) && localWorkspace.syncRefreshRequested);
+          } while (appSession.isCurrentAuthSession(session) && localWorkspace.syncRefreshRequested);
           note = total ? '' : ' 已重新載入雲端資料。';
         } catch {
           note = total ? ' 紀錄已送出，但畫面更新失敗，請重新整理頁面。' : ' 雲端資料載入失敗，請按「更新雲端資料」重試。';
         }
       }
-    } while (isCurrentAuthSession(session) && localWorkspace.syncFlushRequested);
-    if (isCurrentAuthSession(session)) setWorkspaceSyncState(message + note);
+    } while (appSession.isCurrentAuthSession(session) && localWorkspace.syncFlushRequested);
+    if (appSession.isCurrentAuthSession(session)) setWorkspaceSyncState(message + note);
   } catch (error) {
-    if (isCurrentAuthSession(session)) setWorkspaceSyncState('同步未完成，請重試：' + error.message);
+    if (appSession.isCurrentAuthSession(session)) setWorkspaceSyncState('同步未完成，請重試：' + error.message);
   }
 }
 
@@ -339,12 +350,12 @@ let workspaceQueueRenderId = 0;
 async function renderWorkspaceQueue() {
   const status = document.getElementById('workspace-status');
   if (!status) return;
-  const session = captureAuthSession();
+  const session = appSession.captureAuthSession();
   const renderId = ++workspaceQueueRenderId;
   let queue;
   try { queue = await localWorkspace.controller?.read('queue') || []; }
   catch (error) {
-    if (!captureAuthSession().token || !isCurrentAuthSession(session) || renderId !== workspaceQueueRenderId) return;
+    if (!appSession.captureAuthSession().token || !appSession.isCurrentAuthSession(session) || renderId !== workspaceQueueRenderId) return;
     localWorkspace.error = '本機儲存讀取失敗：' + error.message;
     localWorkspace.readFailed = true;
     status.textContent = localWorkspace.error;
@@ -352,7 +363,7 @@ async function renderWorkspaceQueue() {
     if (button && !localWorkspace.syncing) { button.disabled = true; button.textContent = '本機儲存不可用'; }
     return;
   }
-  if (!captureAuthSession().token || !isCurrentAuthSession(session) || renderId !== workspaceQueueRenderId) return;
+  if (!appSession.captureAuthSession().token || !appSession.isCurrentAuthSession(session) || renderId !== workspaceQueueRenderId) return;
   // A read that works again ends a passing read failure; other errors wait for a successful
   // clear or the next account.
   if (localWorkspace.readFailed) { localWorkspace.readFailed = false; localWorkspace.error = ''; }
@@ -384,10 +395,10 @@ async function renderWorkspaceQueue() {
       const retry = document.createElement('button'); retry.className = 'btn btn-edit'; retry.textContent = '重新配對並重試';
       retry.onclick = async () => {
         if (!select.value) return;
-        const actionSession = captureAuthSession();
+        const actionSession = appSession.captureAuthSession();
         try {
           await localWorkspace.controller.resolve(row.operation.operation_id, Number(select.value));
-          if (isCurrentAuthSession(actionSession)) await syncWorkspace();
+          if (appSession.isCurrentAuthSession(actionSession)) await syncWorkspace();
         } catch (error) { workspaceActionError(error, actionSession); }
       };
       card.append(select, retry);
@@ -395,7 +406,7 @@ async function renderWorkspaceQueue() {
     const remove = document.createElement('button'); remove.className = 'btn btn-delete'; remove.textContent = '移除本機待送出紀錄';
     remove.onclick = async () => {
       if (!confirm('只移除此裝置的待送出紀錄，不會撤銷伺服器已成功儲存的紀錄。確定移除？')) return;
-      const actionSession = captureAuthSession();
+      const actionSession = appSession.captureAuthSession();
       try { await localWorkspace.controller.remove(row.operation.operation_id); } catch (error) { workspaceActionError(error, actionSession); }
     };
     card.append(remove); target.append(card);
@@ -413,7 +424,7 @@ async function renderWorkspaceQueue() {
 }
 
 function openWorkspaceModal() {
-  document.getElementById('workspace-owner').textContent = '目前網站：' + window.location.origin + '；目前帳號：' + captureAuthSession().name + '。匯入只寫入這個網站的此帳號。';
+  document.getElementById('workspace-owner').textContent = '目前網站：' + window.location.origin + '；目前帳號：' + appSession.captureAuthSession().name + '。匯入只寫入這個網站的此帳號。';
   document.getElementById('workspace-modal').classList.add('active');
   void renderWorkspaceQueue();
   workspaceModalViews.forEach(view => view());
@@ -462,7 +473,9 @@ async function clearLocalWorkspace() {
   finally { owner.finish('clear', operation); }
 }
 
-registerFeatureReset('local-workspace', () => {
+appFeatures.registerFeatureReset('local-workspace', () => {
+  clearTimeout(workspaceForegroundSyncTimer);
+  workspaceForegroundSyncTimer = null;
   workspaceQueueRenderId += 1;
   localWorkspace.controller?.detach();
   localWorkspace.runDraftId = null; localWorkspace.consumedRunDraftId = null;
@@ -479,20 +492,28 @@ registerFeatureReset('local-workspace', () => {
 });
 
 // SPEC-106: drafts reconcile with loaded data that still matches the screen.
-registerDataHooks({ arrived: (resource, value, current) => { if (current) workspaceDataArrived(resource, value); } });
+appFeatures.registerDataHooks({ arrived: (resource, value, current) => { if (current) workspaceDataArrived(resource, value); } });
 
 // SPEC-108: drafts are saved before a session ends, and the workspace attaches when the app opens.
-onAuthView({ sessionEnding: () => persistWorkspaceDrafts(), appShown: () => { void activateLocalWorkspace(); } });
+appAuth.onAuthView({ sessionEnding: () => persistWorkspaceDrafts(), appShown: () => { void activateLocalWorkspace(); } });
 
 // SPEC-135: Escape closes this dialog through the shared registry (app-lifecycle.js).
-registerDialog('workspace-modal', { close: closeWorkspaceModal, backdrop: true });
+appFeatures.registerDialog('workspace-modal', { close: closeWorkspaceModal, backdrop: true });
 
 // SPEC-113: this feature's delegated UI actions; markup names them with data-click and the like.
-registerUiActions({
+appFeatures.registerUiActions({
   click: {
     'open-workspace': () => openWorkspaceModal(),
     'close-workspace': () => closeWorkspaceModal(),
     'sync-workspace': () => syncWorkspace({ manual: true }),
     'clear-local-workspace': () => clearLocalWorkspace(),
   },
+});
+
+appBoot.registerBootTask('local-workspace', initializeLocalWorkspace, 50);
+
+const appWorkspace = Object.freeze({
+  discardWorkspaceEditor, forgetLocalWorkspace, initializeLocalWorkspace, onWorkspaceModalOpen,
+  persistWorkspaceDrafts, registerWorkspaceEditor, registerWorkspaceForm, registerWorkspaceRuns,
+  submitWorkspaceRun,
 });

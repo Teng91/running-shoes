@@ -10,15 +10,15 @@ from sqlalchemy.orm import Session
 
 from backend import models
 
-# Newest rows kept per account. Older audit events can no longer be shown or
-# recovered; receipts far beyond any realistic offline-queue replay are dropped.
-# Local and imported (read-only) audit events are capped separately.
-AUDIT_EVENTS_PER_USER = 5_000
-IMPORTED_AUDIT_EVENTS_PER_USER = 5_000
-MUTATION_RECEIPTS_PER_USER = 1_000
-RUN_TOMBSTONES_PER_USER = 50_000
-# Finished races an account keeps (SPEC-155); a new one beyond it is refused, never pruned.
-RACE_RESULTS_PER_USER = 200
+__all__ = ["RACE_RESULTS_PER_USER"]
+
+from backend.retention import (
+    AUDIT_EVENTS_PER_USER,
+    IMPORTED_AUDIT_EVENTS_PER_USER,
+    MUTATION_RECEIPTS_PER_USER,
+    RACE_RESULTS_PER_USER,
+    RUN_TOMBSTONES_PER_USER,
+)
 
 
 def _keep_newest(

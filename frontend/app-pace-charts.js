@@ -3,15 +3,15 @@
 // (`/api/analytics/personal-bests`, `/api/analytics/race`, `/api/analytics/pace`); these renderers
 // only lay them out.
 // Pace axes are reversed so that faster is higher.
-let racePrepRequestId = 0;
-let personalBestsRequestId = 0;
+const racePrepRequests = appRequests.create();
+const personalBestsRequests = appRequests.create();
 const PACE_DAY_MS = 86400000;
 
 // SPEC-161: these cards change only when new data arrives, so the next account must not see this
 // one's bests, race or plan while it loads, or after a failed load.
-registerFeatureReset('race-prep', () => {
-  racePrepRequestId++;
-  personalBestsRequestId++;
+appFeatures.registerFeatureReset('race-prep', () => {
+  racePrepRequests.invalidate();
+  personalBestsRequests.invalidate();
   for (const id of ['personal-bests', 'race-cards', 'race-plan-table']) document.getElementById(id).replaceChildren();
   for (const id of ['race-plan-note', 'race-long-note', 'race-intensity-note', 'pace-trend-note']) document.getElementById(id).textContent = '';
   document.getElementById('race-plan').hidden = true;
@@ -41,9 +41,9 @@ function onRaceGoalShown(view) {
 
 async function renderPaceAnalysis() {
   if (document.querySelector('.tab-panel.active')?.dataset.panel !== 'monthly') return;
-  const requestId = ++racePrepRequestId;
+  const requestId = racePrepRequests.begin();
   const load = (resource, path, valid) => appShell.loadPanelData('monthly', resource, {
-    path, valid, label: '比賽準備', isLatest: () => requestId === racePrepRequestId,
+    path, valid, label: '比賽準備', isLatest: () => racePrepRequests.owns(requestId),
   });
   const [race, pace] = await Promise.all([
     load('race-readiness', '/analytics/race', value => value && 'goal' in value),
@@ -51,7 +51,7 @@ async function renderPaceAnalysis() {
   ]);
   // SPEC-184: the race cards and the plan do not need the pace trend, nor the other way round; a
   // read that failed leaves its own half as it was, and the load-error banner offers a reload.
-  if (requestId !== racePrepRequestId || (!race && !pace)) return;
+  if (!racePrepRequests.owns(requestId) || (!race && !pace)) return;
   // Race preparation that arrives on another tab is drawn when the panel is shown again.
   if (document.querySelector('.tab-panel.active')?.dataset.panel !== 'monthly') {
     appShell.markPanelStale('monthly');
@@ -88,7 +88,7 @@ async function renderRacePreparation(race, colors, requestId) {
     await planShown;
   } catch (error) {
     console.error('載入訓練課表失敗:', error);
-    if (requestId === racePrepRequestId) appShell.markPanelStale('monthly');
+    if (racePrepRequests.owns(requestId)) appShell.markPanelStale('monthly');
   }
 }
 
@@ -97,10 +97,10 @@ async function renderRacePreparation(race, colors, requestId) {
 // out, and its button hands the best to the race goal form as the reference result.
 async function renderPersonalBests() {
   if (document.querySelector('.tab-panel.active')?.dataset.panel !== 'monthly') return;
-  const requestId = ++personalBestsRequestId;
+  const requestId = personalBestsRequests.begin();
   const bests = await appShell.loadPanelData('monthly', 'personal-bests', {
     path: '/analytics/personal-bests', label: '個人最佳', valid: value => Array.isArray(value?.distances),
-    isLatest: () => requestId === personalBestsRequestId,
+    isLatest: () => personalBestsRequests.owns(requestId),
   });
   if (!bests) return;
   document.getElementById('personal-bests').innerHTML = bests.distances.map(personalBestCard).join('');
@@ -168,7 +168,7 @@ async function renderRacePlan(race, requestId) {
   const table = document.getElementById('race-plan-table');
   if (!race.plan) { section.hidden = true; table.innerHTML = ''; return; }
   const view = await raceFormat.racePlanView(race);
-  if (requestId !== racePrepRequestId) return;
+  if (!racePrepRequests.owns(requestId)) return;
   section.hidden = false;
   table.innerHTML = view.rows;
   document.getElementById('race-plan-note').textContent = view.note;
@@ -334,7 +334,7 @@ function paceTrendText(analysis) {
 }
 
 // SPEC-105: race readiness follows the monthly charts on the monthly tab.
-registerPanel('monthly', { render: () => {
+appFeatures.registerPanel('monthly', { render: () => {
   renderPersonalBests();
   renderPaceAnalysis();
 } });

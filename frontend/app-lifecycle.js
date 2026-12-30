@@ -35,7 +35,7 @@ const formOperationOwners = new Map();
 function getFormOperations(name) {
   if (!formOperationOwners.has(name)) {
     if (!formOperationFactory) throw new Error('Form runtime is not initialized');
-    const owner = formOperationFactory({ capture: captureAuthSession, current: isCurrentAuthSession });
+    const owner = formOperationFactory({ capture: appSession.captureAuthSession, current: appSession.isCurrentAuthSession });
     formOperationOwners.set(name, owner);
     registerFeatureReset('form-' + name, () => owner.reset());
   }
@@ -163,10 +163,24 @@ function notifyDataHooks(event, ...values) {
   for (const hook of dataHooks) hook[event]?.(...values);
 }
 
-// SPEC-173: the registry's other side, for the shell, the updater, the dialogs and the dispatcher, as
-// one frozen namespace. Features register with the bare register*() functions, which the load-order
-// check follows (SPEC-106); the maps and lists behind them stay private to this script.
+// SPEC-173: both sides of the registry, for features, the shell, updater, dialogs and dispatcher,
+// use one frozen namespace. The maps and lists behind it stay private to this script.
 const appFeatures = Object.freeze({
   initializeFeatureLifecycle, resetFeatureLifecycles, featureBusy, closeDialog, installUiActions,
   panelHooksFor, resourceReaderEntries, resourceReaderFor, notifyDataHooks,
+  registerFeatureReset, registerPanel, registerResourceReader, registerDataHooks,
+  registerDialog, registerBusyCheck, registerUiActions,
 });
+
+// Short-lived async reads all use one monotonic ticket contract; owners still pair it with
+// their session and resource checks before applying a response.
+function createRequestTracker() {
+  let sequence = 0;
+  return Object.freeze({
+    begin: () => ++sequence,
+    owns: ticket => ticket === sequence,
+    invalidate: () => { sequence += 1; },
+    current: () => sequence,
+  });
+}
+const appRequests = Object.freeze({ create: createRequestTracker });

@@ -3,7 +3,7 @@
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request
-from pydantic import BaseModel, Field, ValidationError
+from pydantic import ValidationError
 from sqlalchemy.orm import Session
 from starlette.concurrency import run_in_threadpool
 
@@ -54,10 +54,6 @@ async def preview(
             return await run_in_threadpool(account_restore.preview_restore, db, user.id, raw, config, mode)
 
 
-class RestoreApply(BaseModel):
-    token: str = Field(min_length=36, max_length=36)
-
-
 @router.delete("/account-restore/preview/{token}")
 def discard(
     token: str, user: models.User = Depends(get_current_user), db: Session = Depends(get_db),
@@ -69,7 +65,7 @@ def discard(
 @router.post("/account-restore/apply")
 def apply(
     request: Request,
-    payload: RestoreApply,
+    payload: schemas.RestoreApply,
     operation_id: Annotated[str, Header(alias="Idempotency-Key", min_length=16, max_length=128,
                                        pattern=r"^[A-Za-z0-9._:-]+$")],
     config: Settings = Depends(get_settings), user: models.User = Depends(get_current_user),

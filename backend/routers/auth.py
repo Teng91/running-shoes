@@ -121,8 +121,8 @@ def change_password(request: Request, payload: schemas.UserChangePassword, backg
         if error.status_code == 401:
             record_login_failure(request, account)
         raise
-    changed = accounts.find_user(db, payload.username)
-    notify_password_changed(request, background, db, changed.id if changed else None, email_codes.CHANGED_BY_USER)
+    notify_password_changed(request, background, db, result["user_id"], email_codes.CHANGED_BY_USER)
+    result.pop("user_id")
     return result
 
 MAIL_OFF = "Email is not configured"

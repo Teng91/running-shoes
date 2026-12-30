@@ -20,6 +20,12 @@ function formatLocalTimestamp(value) {
   });
 }
 
+function previousMonthValue(now = new Date()) {
+  const { year, month: currentMonth } = appCalendar.appCalendarDate(now);
+  const month = currentMonth - 1;
+  return month === 0 ? `${year - 1}-12` : `${year}-${String(month).padStart(2, '0')}`;
+}
+
 function refreshDateLimits() {
   const today = appCalendar.localDateISO();
   ['run-date', 'edit-run-date', 'strava-start-date', 'strava-end-date'].forEach(id => {
@@ -63,12 +69,12 @@ function resumeCalendarDay() {
   lastResultsDay = lastCalendarDay;
   if (!changed) return;
   followCalendarDay(previous, lastCalendarDay);
-  if (!captureAuthSession().token) return;
+  if (!appSession.captureAuthSession().token) return;
   // Invalidate date-based results, but leave tab, picked month, picked date and drafts alone.
-  resourceStore.invalidate(CALENDAR_DAY_RESOURCES);
+  appResources.store.invalidate(CALENDAR_DAY_RESOURCES);
   appShell.refreshPanels();
   // SPEC-178: refresh server-computed 90-day shoe forecasts (and spending month span) once loaded.
-  if (resourceStore.peek?.('shoes') !== undefined) void appShell.loadData?.({ mutation: 'shoe' });
+  if (appResources.store.peek?.('shoes') !== undefined) void appShell.loadData?.({ mutation: 'shoe' });
 }
 
 // SPEC-147: the account's zone can move "today" (app-state.js applies it first, since its
@@ -87,3 +93,5 @@ document.addEventListener('pointerdown', refreshDateLimits, true);
 document.addEventListener('keydown', event => {
   if (event.key === 'Enter') refreshDateLimits();
 }, true);
+
+const appDates = Object.freeze({ calendarMonthParts, formatLocalTimestamp, previousMonthValue, refreshDateLimits });

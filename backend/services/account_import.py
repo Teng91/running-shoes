@@ -7,8 +7,10 @@ from sqlalchemy.orm import Session
 
 from backend import models
 from backend.backup_contract import AccountBackup
+from backend.clock import naive_utc
 from backend.read_models.account_clock import account_today
 from backend.read_models.goal_progress import yearly_goal_km
+from backend.rounding import round_metric
 from backend.services.account_import_plan import ImportPlan, month_key
 from backend.services.errors import Conflict
 from backend.services.fingerprints import payload_hash
@@ -16,11 +18,6 @@ from backend.services.identifiers import allocate_id, first_race_goal_version
 from backend.services.mileage import RunDelta, apply_run_mileage_deltas
 from backend.services.race_results import keep_finished_goal
 from backend.settings import Settings
-
-
-def _naive_utc(value: datetime) -> datetime:
-    """SQLite DateTime columns store naive UTC; convert aware instants before writing."""
-    return value.astimezone(UTC).replace(tzinfo=None) if value.tzinfo is not None else value
 
 
 def _utc_epoch(value: datetime) -> float:
@@ -148,7 +145,7 @@ def _import_months(db: Session, uid: int, backup: AccountBackup, plan: ImportPla
                                                   month=month_item.month, km=0, adjustment_km=0)
                 db.add(month_row)
                 db.flush()
-            month_row.km = round(month_row.km + float(month_item.adjustment_km or 0), 2)
+            month_row.km = round_metric(month_row.km + float(month_item.adjustment_km or 0))
             month_row.adjustment_km = float(month_item.adjustment_km or 0)
         if month_row is None:
             raise Conflict("月份資料不存在，請重試")
@@ -205,7 +202,7 @@ def _import_reports(db: Session, uid: int, backup: AccountBackup, plan: ImportPl
             data = report_item.model_dump(exclude_none=True)
             for field_name in ("created_at", "updated_at"):
                 if isinstance(data.get(field_name), datetime):
-                    data[field_name] = _naive_utc(data[field_name])
+                    data[field_name] = naive_utc(data[field_name])
             db.add(models.MonthlyReport(user_id=uid, **data))
         elif update_existing:
             _update_fields(report_row, plan.changes.reports.get((report_item.year, report_item.month), {}))
@@ -225,7 +222,7 @@ def _import_strava_history(db: Session, uid: int, backup: AccountBackup, config:
             continue
         import_slots -= 1
         data = import_item.model_dump()
-        data["imported_at"] = _naive_utc(import_item.imported_at)
+        data["imported_at"] = naive_utc(import_item.imported_at)
         import_row = models.StravaImport(user_id=uid, **data)
         db.add(import_row)
         db.flush()

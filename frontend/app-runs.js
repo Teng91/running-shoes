@@ -5,13 +5,17 @@ async function initializeRunFeature() {
   const version = document.querySelector('meta[name="app-asset-version"]').content;
   const { createRunController } = await import('./runtime/run-controller.mjs?v=' + encodeURIComponent(version));
   runController = createRunController({
-    transport: { post: submitWorkspaceRun, put: appApi.apiPut, delete: appApi.apiDelete },
-    session: { capture: captureAuthSession, current: isCurrentAuthSession },
+    transport: { post: appWorkspace.submitWorkspaceRun, put: appApi.apiPut, delete: appApi.apiDelete },
+    session: { capture: appSession.captureAuthSession, current: appSession.isCurrentAuthSession },
     newKey: appApi.newOperationKey,
   });
 }
+appWorkspace.registerWorkspaceForm('run', ['run-date', 'run-km', 'run-activity', 'run-duration', 'run-shoe'], {
+  isDraft: values => Boolean(values['run-km']),
+});
+appBoot.registerBootTask('run-feature', initializeRunFeature, 10);
 
-registerFeatureReset('run-editor', () => {
+appFeatures.registerFeatureReset('run-editor', () => {
   closeRunModal();
   runController.reset();
   document.getElementById('add-run-btn').disabled = false;
@@ -197,11 +201,11 @@ function showRunLoadError(failed) {
   appShell.afterPress(() => { document.getElementById('run-load-error').hidden = !failed; });
 }
 
-registerResourceReader('runs', runsResourceReader());
-registerPanel('runs', { key: () => selectedRunMonth(), render: () => populateRunShoeSelects() });
+appFeatures.registerResourceReader('runs', runsResourceReader());
+appFeatures.registerPanel('runs', { key: () => selectedRunMonth(), render: () => populateRunShoeSelects() });
 // Reload runs when a full refresh (e.g. account-timezone crossing a month boundary after
 // loadData or a timezone change in settings) moved #run-month away from the loaded month.
-registerDataHooks({
+appFeatures.registerDataHooks({
   refreshed: resource => {
     if (!resource && runController?.state?.requestedMonth
         && runController.state.requestedMonth !== selectedRunMonth()) {
@@ -255,7 +259,7 @@ function filterRunDay(date) {
 }
 
 async function addRun() {
-  refreshDateLimits();
+  appDates.refreshDateLimits();
   if (runController.saving) return;
   const error = document.getElementById('run-error');
   error.textContent = '';
@@ -303,7 +307,7 @@ async function addRun() {
     if (!queued && unchanged && document.getElementById('run-month').value === form.month) {
       document.getElementById('run-month').value = date.slice(0, 7);
     }
-    persistWorkspaceDrafts();
+    appWorkspace.persistWorkspaceDrafts();
     if (!queued) await appShell.loadData({ mutation: 'run' });
   } catch (errorMessage) {
     if (errorMessage.name === 'AbortError' || !runController.isCurrentCreate(operation)) return;
@@ -319,7 +323,7 @@ function showEditedRunDate(run) {
   const input = document.getElementById('edit-run-date');
   input.dataset.savedDate = run.date;
   input.value = run.date;
-  refreshDateLimits();
+  appDates.refreshDateLimits();
 }
 
 function openRunModal(runId) {
@@ -345,7 +349,7 @@ async function saveRun() {
   if (!runController.editor || runController.editor.saving) return;
   const snapshot = runController.editor;
   const error = document.getElementById('edit-run-error');
-  if (!isCurrentAuthSession(snapshot.session)) return;
+  if (!appSession.isCurrentAuthSession(snapshot.session)) return;
   const draft = appForms.readForm(['edit-run-date', 'edit-run-km', 'edit-run-activity', 'edit-run-duration', 'edit-run-shoe']);
   const payload = {
     date: document.getElementById('edit-run-date').value,
@@ -371,14 +375,14 @@ async function saveRun() {
     snapshot.saving = true;
     if (!await runController.saveEditor(snapshot, payload)) return;
     if (runController.editor === snapshot && appForms.matchesForm(draft)) {
-      discardWorkspaceEditor('run', snapshot.id);
+      appWorkspace.discardWorkspaceEditor('run', snapshot.id);
       closeRunModal();
       document.getElementById('run-month').value = payload.date.slice(0, 7);
     }
-    persistWorkspaceDrafts();
+    appWorkspace.persistWorkspaceDrafts();
     await appShell.loadData({ mutation: 'run' });
   } catch (saveError) {
-    if (runController.editor !== snapshot || !isCurrentAuthSession(snapshot.session) || saveError.name === 'AbortError') return;
+    if (runController.editor !== snapshot || !appSession.isCurrentAuthSession(snapshot.session) || saveError.name === 'AbortError') return;
     error.textContent = saveError.message || '儲存失敗。';
     error.style.display = 'block';
   } finally {
@@ -388,26 +392,26 @@ async function saveRun() {
 
 async function deleteEditingRun() {
   const run = runController.editor;
-  if (run?.saving || (run && !isCurrentAuthSession(run.session))) return;
+  if (run?.saving || (run && !appSession.isCurrentAuthSession(run.session))) return;
   if (!run || !confirm(`確定刪除 ${run.date.replace(/-/g, '/')} 的 ${run.km} km 紀錄？`)) return;
   try {
     run.saving = true;
     if (!await runController.deleteEditor(run)) return;
     if (runController.editor === run) {
-      discardWorkspaceEditor('run', run.id);
+      appWorkspace.discardWorkspaceEditor('run', run.id);
       closeRunModal();
     }
     appShell.markPanelStale('runs');
     appShell.renderActivePanel();
-    persistWorkspaceDrafts();
+    appWorkspace.persistWorkspaceDrafts();
     await appShell.loadData({ mutation: 'run' });
   } catch (error) {
-    if (runController.editor === run && isCurrentAuthSession(run.session) && error.name !== 'AbortError') alert(error.message || '刪除失敗');
+    if (runController.editor === run && appSession.isCurrentAuthSession(run.session) && error.name !== 'AbortError') alert(error.message || '刪除失敗');
   } finally { run.saving = false; }
 }
 
 // SPEC-108: the workspace reaches run state only through what this feature registers.
-registerWorkspaceRuns({
+appWorkspace.registerWorkspaceRuns({
   month: () => selectedRunMonth(),
   applyCachedPage: value => {
     Object.assign(runController.state, { rows: value.rows, summary: value.summary, hasMore: value.hasMore, offset: 0 });
@@ -417,7 +421,7 @@ registerWorkspaceRuns({
 });
 
 // SPEC-108: an open run editor is a workspace draft and can be resumed later.
-registerWorkspaceEditor('run', {
+appWorkspace.registerWorkspaceEditor('run', {
   capture: () => {
     if (!document.getElementById('run-modal').classList.contains('active') || !runController.editor) return null;
     const { id, version, date, km, shoe_id, duration_seconds = null, activity_type = 'road' } = runController.editor;
@@ -437,10 +441,10 @@ registerWorkspaceEditor('run', {
 });
 
 // SPEC-135: Escape closes this dialog through the shared registry (app-lifecycle.js).
-registerDialog('run-modal', { close: closeRunModal, backdrop: true });
+appFeatures.registerDialog('run-modal', { close: closeRunModal, backdrop: true });
 
 // SPEC-113: this feature's delegated UI actions; markup names them with data-click and the like.
-registerUiActions({
+appFeatures.registerUiActions({
   click: {
     'retry-runs': () => loadRunsForSelectedMonth(runController.state.retryOptions),
     'load-runs': () => loadRunsForSelectedMonth(),

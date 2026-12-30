@@ -14,7 +14,7 @@ def search_payload(output: str) -> dict[str, Any] | None:
         payload = json.loads(output)
     except (TypeError, json.JSONDecodeError):
         return None
-    return payload if payload.get("tool") == "web_search" else None
+    return payload if isinstance(payload, dict) and payload.get("tool") == "web_search" else None
 
 
 def source_summary_event(

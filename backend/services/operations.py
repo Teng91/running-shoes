@@ -8,19 +8,21 @@ from pydantic import BaseModel, ValidationError
 from sqlalchemy.orm import Session
 
 from backend import models, schemas
-from backend.forecasting import shoe_response_fields
-from backend.read_models.shoe_statistics import forecasts_for_shoes
+from backend.read_models.shoes import shoe_outputs
 from backend.services import goals, history, monthly, runs, shoes
-from backend.services.errors import Conflict, Invalid
+from backend.services.errors import Conflict, Invalid, NotFound
 from backend.services.fingerprints import payload_hash
 from backend.services.transactions import write_transaction
 from backend.settings import Settings
-from backend.shoe_metrics import shoe_metrics
 
 
-def execute_operation(db: Session, user_id: int, command: schemas.MutationCommand, config: Settings) -> dict:
+def execute_operation(
+    db: Session, user_id: int, command: schemas.MutationCommand, config: Settings, *,
+    request_fingerprint: dict[str, Any] | None = None, infer_legacy_version: bool = False,
+) -> dict:
     try:
-        fingerprint = payload_hash(command.model_dump(exclude={"operation_id"}))
+        fingerprint = payload_hash(request_fingerprint if request_fingerprint is not None
+                                   else command.model_dump(exclude={"operation_id"}))
     except ValueError as exc:
         raise Invalid("操作內容包含不合法的數值") from exc
     with write_transaction(db, user_id, reason=command.kind, operation_id=command.operation_id):
@@ -31,7 +33,11 @@ def execute_operation(db: Session, user_id: int, command: schemas.MutationComman
             if receipt.payload_hash != fingerprint:
                 raise Conflict("操作識別碼已用於不同內容")
             return receipt.response_json
-        response = _dispatch(db, user_id, command, config)
+        dispatch_command = command
+        if infer_legacy_version and command.expected_version is None:
+            current_version = _legacy_current_version(db, user_id, command.kind, command.entity_id)
+            dispatch_command = command.model_copy(update={"expected_version": current_version or 0})
+        response = _dispatch(db, user_id, dispatch_command, config)
         db.add(models.MutationReceipt(user_id=user_id, operation_id=command.operation_id,
                                        payload_hash=fingerprint, response_json=response))
         return response
@@ -101,8 +107,7 @@ def _dispatch(db: Session, user_id: int, command: schemas.MutationCommand, confi
     db.refresh(row)
     response = handlers.output.model_validate(row).model_dump(mode="json")
     if entity == "shoe":
-        response.update(shoe_metrics(row))
-        response.update(shoe_response_fields(forecasts_for_shoes(db, user_id, [row])[row.id]))
+        response = shoe_outputs(db, user_id, [row])[0].model_dump(mode="json")
     return response
 
 
@@ -113,10 +118,37 @@ def legacy_operation(
     """Run a legacy per-entity route through the canonical receipt-keyed operation."""
     data = dict(payload or {})
     version = data.pop("expected_version", expected_version)
+    if entity_id is not None and entity_id <= 0:
+        raise NotFound("找不到這筆資料")
+    request_fingerprint = {"kind": kind, "entity_id": entity_id, "expected_version": version, "payload": data}
     try:
-        # A missing key fails validation like any malformed one and becomes Invalid below.
+        # Legacy writes historically allowed an omitted version. Capture the current version
+        # only after checking for a matching receipt, so a retry can replay after the row changed.
+        if version is None and kind.endswith((".update", ".delete")):
+            command = schemas.MutationCommand.model_construct(
+                operation_id=key or "", kind=kind, payload=data, entity_id=entity_id, expected_version=None
+            )
+            return execute_operation(db, user_id, command, config,
+                                     request_fingerprint=request_fingerprint, infer_legacy_version=True)
         command = schemas.MutationCommand(operation_id=key or "", kind=kind, payload=data,
                                            entity_id=entity_id, expected_version=version)
-        return execute_operation(db, user_id, command, config)
+        return execute_operation(db, user_id, command, config, request_fingerprint=request_fingerprint)
     except ValidationError as exc:
         raise Invalid("操作內容格式錯誤；更新或刪除必須提供版本") from exc
+
+
+def _legacy_current_version(
+    db: Session, user_id: int, kind: schemas.MutationKind, entity_id: int | None,
+) -> int | None:
+    """Resolve a legacy update's version inside its write reservation, after receipt lookup."""
+    entity = kind.split(".", 1)[0]
+    if entity == "goal":
+        return db.query(models.RunningGoal.version).filter_by(user_id=user_id).scalar()
+    version_column = {
+        "run": models.Run.version,
+        "shoe": models.Shoe.version,
+        "monthly": models.MonthlyMileage.version,
+    }.get(entity)
+    if version_column is None or entity_id is None:
+        return None
+    return db.query(version_column).filter_by(id=entity_id, user_id=user_id).scalar()

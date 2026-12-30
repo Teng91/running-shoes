@@ -3,21 +3,22 @@
 // ====== Training trends: heatmap, streaks, weekly load and goal pace ======
 // The backend owns every aggregate (daily km, streaks, rolling averages, goal line);
 // these renderers only lay out the returned values.
-let trendsRequestId = 0;
+const trendsRequests = appRequests.create();
 
 // SPEC-072: end of the 16-week window shown by the weekly charts; null is the latest. A new
 // year shows that year's latest weeks again (SPEC-145: this script tracks the year itself).
 let weeklyWindowEnd = null;
 let weeklyWindowYear = null;
 let weeklyWindow = null;
-registerFeatureReset('weekly-window', () => {
-  trendsRequestId++;
+appFeatures.registerFeatureReset('weekly-window', () => {
+  trendsRequests.invalidate();
   weeklyWindowEnd = null;
   weeklyWindowYear = null;
   weeklyWindow = null;
   // SPEC-161: the heatmap and notes are this account's; the next one starts from the empty shell.
   for (const id of ['streak-stats', 'run-heatmap']) document.getElementById(id).replaceChildren();
   for (const id of ['weekly-note', 'cumulative-note', 'long-run-note', 'weekday-note']) document.getElementById(id).textContent = '';
+  for (const id of ['heatmap-title', 'weekday-title', 'cumulative-title']) document.getElementById(id).textContent = '';
 });
 
 function addDaysISO(iso, days) {
@@ -57,13 +58,13 @@ async function renderTrends() {
     weeklyWindowYear = year;
     weeklyWindowEnd = null;
   }
-  const requestId = ++trendsRequestId;
+  const requestId = trendsRequests.begin();
   const windowEnd = weeklyWindowEnd;
   const query = windowEnd ? `&weeks_end=${encodeURIComponent(windowEnd)}` : '';
   const trends = await appShell.loadPanelData('monthly', 'training-trends', {
     path: `/analytics/trends?year=${year}${query}`, key: windowEnd ? `${year}|${windowEnd}` : String(year), label: '訓練趨勢',
     valid: value => Array.isArray(value.daily) && Array.isArray(value.weekly) && !!value.cumulative,
-    isLatest: () => requestId === trendsRequestId,
+    isLatest: () => trendsRequests.owns(requestId),
   });
   if (!trends) return;
   // The panel dropped its old charts, so trends that arrive on another tab redraw it later.
@@ -411,14 +412,14 @@ function renderCumulativeChart(trends) {
 }
 
 // SPEC-113: this feature's delegated UI actions; markup names them with data-click and the like.
-registerUiActions({
+appFeatures.registerUiActions({
   click: {
     'weekly-page': element => changeWeeklyWindow(Number(element.dataset.step)),
   },
 });
 
 // SPEC-145: the trends follow the monthly charts (which fill the year selector) on the monthly tab.
-registerPanel('monthly', { render: () => {
+appFeatures.registerPanel('monthly', { render: () => {
   // A redrawn panel (another year, theme or goal) never shows the previous charts while it loads.
   appCharts.dropCharts('weekly', 'cumulative', 'longRun', 'weekday');
   renderTrends();

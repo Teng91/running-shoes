@@ -32,7 +32,7 @@ def update_running_goal(
     operation_key: OperationKey = None,
 ):
     with service_errors():
-        if operation_key and payload.expected_version is not None:
+        if operation_key:
             return legacy_operation(db, current_user.id, "goal.update", config, operation_key,
                                     payload.model_dump(exclude_unset=True))
         return goals.update_goal(db, current_user.id, payload)

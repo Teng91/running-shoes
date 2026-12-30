@@ -2,7 +2,7 @@
 const inlineEditors = new Map();
 const inlineTableRows = new Map();
 // SPEC-135: an open inline edit postpones an automatic update (SPEC-059).
-registerBusyCheck(() => inlineEditors.size > 0);
+appFeatures.registerBusyCheck(() => inlineEditors.size > 0);
 
 function beginInlineEdit(table, cancel, draft = null) {
   inlineEditors.get(table)?.cancel();
@@ -28,7 +28,7 @@ function preserveInlineTable(table) {
   return inlineEditors.has(table);
 }
 
-registerFeatureReset('inline-editors', () => {
+appFeatures.registerFeatureReset('inline-editors', () => {
   for (const editor of inlineEditors.values()) editor.cancel();
   inlineEditors.clear();
   inlineTableRows.clear();

@@ -14,12 +14,10 @@ import hashlib
 import json
 import os
 import re
-import shutil
-import signal
 import subprocess
 import sys
 import time
-from collections.abc import Callable, Iterator
+from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -29,6 +27,7 @@ if __package__ in (None, "") and str(ROOT) not in sys.path:
 
 try:
     from scripts.browser_runner import stop_process_tree
+    from scripts.runtime_support import browser_probe, installed_signal_handlers
     from scripts.task import TEST_SECRET_KEY, project_python
 except Exception as error:
     if __name__ != "__main__":
@@ -167,13 +166,7 @@ def _run_process(
 
 def layout_dependencies_available(*, timeout: float = BROWSER_PROBE_TIMEOUT_SECONDS) -> bool:
     """True only when Chromium and WebKit can launch; missing host libraries skip the check."""
-    if shutil.which("node") is None or timeout <= 0:
-        return False
-    try:
-        returncode, _, _ = _run_process(("node", "scripts/browser_probe.cjs"), timeout=timeout)
-    except (OSError, subprocess.TimeoutExpired):
-        return False
-    return returncode == 0
+    return browser_probe(ROOT, timeout=timeout)[0]
 
 
 def layout_check(*, watchdog_seconds: int = LAYOUT_WATCHDOG_SECONDS) -> Check:
@@ -292,23 +285,12 @@ def read_event() -> dict[str, object]:
 
 
 @contextlib.contextmanager
-def _termination_handlers() -> Iterator[None]:
-    previous: list[tuple[int, object]] = []
-
+def _termination_handlers():
     def _handle(signum: int, _frame: object) -> None:
-        signal.signal(signum, signal.SIG_IGN)
         raise SystemExit(128 + signum)
 
-    for name in ("SIGTERM", "SIGINT", "SIGHUP"):
-        signum = getattr(signal, name, None)
-        if signum is not None:
-            previous.append((signum, signal.getsignal(signum)))
-            signal.signal(signum, _handle)
-    try:
+    with installed_signal_handlers(("SIGTERM", "SIGINT", "SIGHUP"), _handle):
         yield
-    finally:
-        for signum, handler in previous:
-            signal.signal(signum, handler)  # type: ignore[arg-type]
 
 
 def main() -> int:

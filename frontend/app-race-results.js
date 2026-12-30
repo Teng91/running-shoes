@@ -2,18 +2,18 @@
 // after the next goal, with its gaps and its plan. The backend owns every number
 // (`/api/race-results`); this script only lays them out, and a kept race's plan uses the same
 // layout as the goal's plan (runtime/race-plan-view.mjs).
-let raceResultsRequestId = 0;
-let raceHistoryPlanRequestId = 0;
+const raceResultsRequests = appRequests.create();
+const raceHistoryPlanRequests = appRequests.create();
 let raceResultsShown = null;   // the last { current, races } on screen
 let raceResultTarget = null;   // the race the form edits: a kept race, or { current } for the goal race
 let raceHistoryPlanId = null;
 
 // SPEC-175: an open race result form postpones an automatic update (SPEC-059).
-registerBusyCheck(() => !document.getElementById('race-result-form').hidden);
+appFeatures.registerBusyCheck(() => !document.getElementById('race-result-form').hidden);
 
-registerFeatureReset('race-results', () => {
-  raceResultsRequestId++;
-  raceHistoryPlanRequestId++;
+appFeatures.registerFeatureReset('race-results', () => {
+  raceResultsRequests.invalidate();
+  raceHistoryPlanRequests.invalidate();
   raceResultsShown = null;
   raceResultTarget = null;
   raceHistoryPlanId = null;
@@ -34,8 +34,8 @@ function loadRaceResults(isLatest = () => true) {
 }
 
 async function renderRaceResults() {
-  const requestId = ++raceResultsRequestId;
-  const value = await loadRaceResults(() => requestId === raceResultsRequestId);
+  const requestId = raceResultsRequests.begin();
+  const value = await loadRaceResults(() => raceResultsRequests.owns(requestId));
   if (!value) return;
   const refreshed = value !== raceResultsShown;
   raceResultsShown = value;
@@ -151,7 +151,7 @@ function readRaceResultForm() {
 async function newestRaceResults(wanted) {
   for (let tries = 0; tries < 5 && wanted(); tries++) {
     const list = await loadRaceResults();
-    if (list || resourceStore.getError('race-results')) return list;
+    if (list || appResources.store.getError('race-results')) return list;
   }
   return null;
 }
@@ -183,7 +183,7 @@ function raceResultRequest(target, finish) {
 function showRaceResultFailure(failure, fallback, { refreshGoal = false } = {}) {
   document.getElementById('race-result-status').textContent = failure.message || fallback;
   if (failure.status !== 409) return;
-  invalidateDataResources(refreshGoal ? ['race-results', 'race-readiness'] : ['race-results']);
+  appResources.invalidateDataResources(refreshGoal ? ['race-results', 'race-readiness'] : ['race-results']);
   appShell.refreshPanels('race');
 }
 
@@ -215,7 +215,7 @@ async function saveRaceResult() {
     keepSavedRace(saved);
     if (raceResultTarget === target) closeRaceResultForm();
     status.textContent = '比賽成績已儲存。';
-    invalidateDataResources(['race-results']);
+    appResources.invalidateDataResources(['race-results']);
     appShell.refreshPanels('race');
   } catch (failure) {
     if (failure.name === 'AbortError' || !operations.owns('change', operation)) return;
@@ -239,9 +239,22 @@ async function deleteRaceResult(element) {
     await appApi.apiDelete(`/race-results/${Number(race.id)}?expected_version=${Number(version)}`);
     if (!operations.owns('change', operation)) return;
     if (raceResultTarget?.id === race.id) closeRaceResultForm();
+    raceResultsShown = {
+      ...raceResultsShown,
+      races: raceResultsShown.races.filter(item => item.id !== race.id),
+    };
+    renderRaceHistory(raceResultsShown);
     status.textContent = '比賽紀錄已刪除，可以在異動歷史復原。';
-    invalidateDataResources(['race-results']);
-    appShell.refreshPanels('race');
+    appResources.invalidateDataResources(['race-results']);
+    try {
+      const refreshed = await loadRaceResults(() => operations.owns('change', operation));
+      if (refreshed && operations.owns('change', operation)) {
+        raceResultsShown = refreshed;
+        renderRaceHistory(refreshed);
+      } else if (operations.owns('change', operation)) status.textContent += ' 清單重新載入失敗，請切換分頁後重試。';
+    } catch {
+      if (operations.owns('change', operation)) status.textContent += ' 清單重新載入失敗，請切換分頁後重試。';
+    }
   } catch (failure) {
     if (failure.name === 'AbortError' || !operations.owns('change', operation)) return;
     showRaceResultFailure(failure, '比賽紀錄刪除失敗。');
@@ -262,21 +275,21 @@ function closeRaceHistoryPlan() {
 
 // A kept race's plan, rebuilt by the backend; the layout is the goal plan's (SPEC-127).
 async function loadRaceHistoryPlan(race) {
-  const session = captureAuthSession();
-  const requestId = ++raceHistoryPlanRequestId;
+  const session = appSession.captureAuthSession();
+  const requestId = raceHistoryPlanRequests.begin();
   raceHistoryPlanId = race.id;
   const status = document.getElementById('race-result-status');
   try {
     const plan = await appApi.apiGet(`/race-results/${Number(race.id)}/plan`);
     const view = await raceFormat.racePlanView({ ...plan, kept: true });
-    if (!isCurrentAuthSession(session) || requestId !== raceHistoryPlanRequestId || raceHistoryPlanId !== race.id) return;
+    if (!appSession.isCurrentAuthSession(session) || !raceHistoryPlanRequests.owns(requestId) || raceHistoryPlanId !== race.id) return;
     document.getElementById('race-history-plan-title').textContent = `${race.race_date.replace(/-/g, '/')} ${raceTitle(race)}的課表`;
     document.getElementById('race-history-plan-table').innerHTML = view.rows;
     document.getElementById('race-history-plan-note').textContent = view.note;
     document.getElementById('race-history-plan').hidden = false;
   } catch (failure) {
-    if (failure.name === 'AbortError' || !isCurrentAuthSession(session)
-      || requestId !== raceHistoryPlanRequestId || raceHistoryPlanId !== race.id) return;
+    if (failure.name === 'AbortError' || !appSession.isCurrentAuthSession(session)
+      || !raceHistoryPlanRequests.owns(requestId) || raceHistoryPlanId !== race.id) return;
     closeRaceHistoryPlan();
     status.textContent = failure.message || '課表載入失敗。';
   }
@@ -290,10 +303,10 @@ function showRaceHistoryPlan(element) {
 }
 
 // SPEC-105: the finished races follow race preparation on the analysis tab.
-registerPanel('monthly', { render: () => { renderRaceResults(); } });
+appFeatures.registerPanel('monthly', { render: () => { renderRaceResults(); } });
 
 // SPEC-113: this feature's delegated UI actions; markup names them with data-click and the like.
-registerUiActions({
+appFeatures.registerUiActions({
   click: {
     'race-result-form': element => (element.dataset.open === 'true' ? openRaceResultForm(element) : closeRaceResultForm()),
     'use-race-day-run': () => useRaceDayRun(),

@@ -78,6 +78,81 @@ def _new_outside(stored: StoredRuns, outside: list[dict[str, object]]) -> dict[s
     }
 
 
+def _gear_groups(
+    rows: list[dict[str, object]],
+    conflicts: list[dict[str, object]],
+    existing_ids: set[str],
+    deleted_ids: set[str],
+    manual_ids: set[str],
+    shoes: list[models.Shoe],
+) -> tuple[list[dict[str, object]], int, int, float]:
+    """Group importable activities and manual conflicts by gear."""
+    shoes_by_key: dict[str, list[models.Shoe]] = {}
+    for shoe in shoes:
+        key = normalize_gear(f"{shoe.brand} {shoe.model}")
+        if key:
+            shoes_by_key.setdefault(key, []).append(shoe)
+
+    groups: dict[str, dict[str, object]] = {}
+    seen: set[str] = set()
+    duplicate_count = deleted_count = 0
+    importable_km = 0.0
+    for row in rows:
+        strava_id = str(row["strava_id"])
+        if strava_id in existing_ids or strava_id in seen:
+            duplicate_count += 1
+            continue
+        seen.add(strava_id)
+        if strava_id in deleted_ids:
+            deleted_count += 1
+            continue
+        if strava_id in manual_ids:
+            continue
+        km = float(cast(float, row["km"]))
+        importable_km += km
+        gear = str(row["gear"])
+        group = groups.setdefault(gear, {"gear": gear, "count": 0, "km": 0.0, "first_date": str(row["date"])})
+        group["first_date"] = min(str(group["first_date"]), str(row["date"]))
+        group["count"] = int(cast(int, group["count"])) + 1
+        group["km"] = round_metric(float(cast(float, group["km"])) + km, 2)
+
+    # SPEC-092: a conflict the user imports needs a shoe, so its gear always gets a group.
+    for conflict in conflicts:
+        gear = str(conflict["gear"])
+        group = groups.setdefault(gear, {"gear": gear, "count": 0, "km": 0.0, "first_date": str(conflict["date"])})
+        group["first_date"] = min(str(group["first_date"]), str(conflict["date"]))
+        group["conflict_count"] = int(cast(int, group.get("conflict_count", 0))) + 1
+
+    for group in groups.values():
+        group.setdefault("conflict_count", 0)
+        candidates = shoes_by_key.get(normalize_gear(str(group["gear"])), [])
+        suggested = candidates[0] if len(candidates) == 1 else None
+        group["suggested_shoe_id"] = suggested.id if suggested else None
+        group["shoe_name"] = f"{suggested.brand} {suggested.model}" if suggested else None
+        group["ambiguous_match"] = len(candidates) > 1
+    return sorted(groups.values(), key=lambda group: str(group["gear"])), duplicate_count, deleted_count, importable_km
+
+
+def _conflict_candidates(db: Session, user_id: int, conflicts: list[dict[str, object]]) -> dict[int, dict[str, object]]:
+    candidate_ids = {run_id for item in conflicts for run_id in cast(list[int], item["candidate_run_ids"])}
+    if not candidate_ids:
+        return {}
+    return {
+        row.id: {
+            "run_id": row.id,
+            "km": float(row.km),
+            "duration_seconds": row.duration_seconds,
+            "shoe_name": shoe_label(row.brand, row.model, deleted=row.is_deleted) if row.brand else None,
+        }
+        for row in db.query(
+            models.Run.id, models.Run.km, models.Run.duration_seconds,
+            models.Shoe.brand, models.Shoe.model, models.Shoe.is_deleted,
+        )
+        .outerjoin(models.Shoe, (models.Shoe.id == models.Run.shoe_id) & (models.Shoe.user_id == user_id))
+        .filter(models.Run.user_id == user_id, models.Run.id.in_(candidate_ids))
+    }
+
+
 def build_preview(
     db: Session,
     user_id: int,
@@ -102,61 +177,11 @@ def build_preview(
         )
         .all()
     )
-    shoes_by_key: dict[str, list[models.Shoe]] = {}
-    for shoe in shoes:
-        key = normalize_gear(f"{shoe.brand} {shoe.model}")
-        if key:
-            shoes_by_key.setdefault(key, []).append(shoe)
-    groups: dict[str, dict[str, object]] = {}
-    seen: set[str] = set()
-    duplicate_count = 0
-    deleted_count = 0
-    importable_km = 0.0
-    for row in rows:
-        strava_id = str(row["strava_id"])
-        if strava_id in existing_ids or strava_id in seen:
-            duplicate_count += 1
-            continue
-        seen.add(strava_id)
-        if strava_id in deleted_ids:
-            deleted_count += 1
-            continue
-        if strava_id in manual_ids:
-            continue
-        importable_km += float(cast(float, row["km"]))
-        gear = str(row["gear"])
-        group = groups.setdefault(
-            gear, {"gear": gear, "count": 0, "km": 0.0, "first_date": str(row["date"])}
-        )
-        group["first_date"] = min(str(group["first_date"]), str(row["date"]))
-        group["count"] = int(cast(int, group["count"])) + 1
-        group["km"] = round_metric(float(cast(float, group["km"])) + float(cast(float, row["km"])), 2)
-    # SPEC-092: a conflict the user imports needs a shoe, so its gear always gets a group;
-    # conflict_count says how many of the group's activities wait for that choice.
-    for conflict in conflicts:
-        gear = str(conflict["gear"])
-        group = groups.setdefault(gear, {"gear": gear, "count": 0, "km": 0.0, "first_date": str(conflict["date"])})
-        group["first_date"] = min(str(group["first_date"]), str(conflict["date"]))
-        group["conflict_count"] = int(cast(int, group.get("conflict_count", 0))) + 1
-    for group in groups.values():
-        group.setdefault("conflict_count", 0)
-        candidates = shoes_by_key.get(normalize_gear(str(group["gear"])), [])
-        suggested_shoe = candidates[0] if len(candidates) == 1 else None
-        group["suggested_shoe_id"] = suggested_shoe.id if suggested_shoe else None
-        group["shoe_name"] = (
-            f"{suggested_shoe.brand} {suggested_shoe.model}" if suggested_shoe else None
-        )
-        group["ambiguous_match"] = len(candidates) > 1
+    groups, duplicate_count, deleted_count, importable_km = _gear_groups(
+        rows, conflicts, existing_ids, deleted_ids, manual_ids, shoes
+    )
     corrections = date_corrections(rows, existing_dates)
-    candidate_ids = {run_id for conflict in conflicts for run_id in cast(list[int], conflict["candidate_run_ids"])}
-    conflict_candidates = {
-        row.id: {"run_id": row.id, "km": float(row.km), "duration_seconds": row.duration_seconds,
-                 "shoe_name": shoe_label(row.brand, row.model, deleted=row.is_deleted) if row.brand else None}
-        for row in db.query(models.Run.id, models.Run.km, models.Run.duration_seconds, models.Shoe.brand,
-                            models.Shoe.model, models.Shoe.is_deleted)
-        .outerjoin(models.Shoe, (models.Shoe.id == models.Run.shoe_id) & (models.Shoe.user_id == user_id))
-        .filter(models.Run.user_id == user_id, models.Run.id.in_(candidate_ids))
-    } if candidate_ids else {}
+    conflict_candidates = _conflict_candidates(db, user_id, conflicts)
     return {
         "total_rows": len(rows) + invalid,
         "run_count": len(rows),
@@ -184,6 +209,6 @@ def build_preview(
         ],
         "invalid_count": invalid,
         **_new_outside(stored, list(outside)),
-        "gear_groups": sorted(groups.values(), key=lambda group: str(group["gear"])),
+        "gear_groups": groups,
         "warnings": warnings,
     }

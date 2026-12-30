@@ -10,12 +10,14 @@ from backend.services.transactions import write_transaction
 
 def update_goal(db: Session, user_id: int, payload: schemas.RunningGoalUpdate):
     with write_transaction(db, user_id, reason="goal.update"):
+        current_version = db.query(models.RunningGoal.version).filter(
+            models.RunningGoal.user_id == user_id
+        ).scalar()
         expected_version = payload.expected_version
         if expected_version is None:
-            current_version = db.query(models.RunningGoal.version).filter(
-                models.RunningGoal.user_id == user_id
-            ).scalar()
             expected_version = int(current_version or 0)
+        elif current_version is None and expected_version != 0:
+            raise Conflict("跑量目標已被更新，請重新載入後再編輯")
         yearly_km = goal_service.yearly_goal_km(payload.monthly_km)
         insert_statement = sqlite_insert(models.RunningGoal).values(
             user_id=user_id,

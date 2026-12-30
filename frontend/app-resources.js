@@ -11,7 +11,7 @@ async function initializeDataResources() {
     import('./runtime/core-data.mjs?v=' + encodeURIComponent(version)),
   ]);
   useCoreDataStore(createCoreDataStore());
-  resourceStore = createResourceStore({ session: { capture: captureAuthSession, current: isCurrentAuthSession },
+  resourceStore = createResourceStore({ session: { capture: appSession.captureAuthSession, current: appSession.isCurrentAuthSession },
     onErrors: failed => appFeatures.notifyDataHooks('failures', failed) });
   registerResourceCaches();
 }
@@ -30,7 +30,7 @@ function applyCoreResource(resource, value) {
   return coreDataStore.apply(resource, value);
 }
 
-registerFeatureReset('dashboard-data', () => coreDataStore?.reset());
+appFeatures.registerFeatureReset('dashboard-data', () => coreDataStore?.reset());
 
 // SPEC-106: a feature registers what invalidating one of its caches resets, when it loads;
 // the hooks are installed once the store exists.
@@ -53,5 +53,11 @@ function registerResourceCaches() {
 function invalidateDataResources(resources) {
   resourceStore.invalidate(resources);
 }
-registerFeatureReset('data-resources', () => resourceStore?.reset());
+appFeatures.registerFeatureReset('data-resources', () => resourceStore?.reset());
+appBoot.registerBootTask('data-resources', initializeDataResources, 20);
+
+const appResources = Object.freeze({
+  get store() { return resourceStore; },
+  applyCoreResource, initializeDataResources, invalidateDataResources, registerResourceCache,
+});
 

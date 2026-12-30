@@ -2,6 +2,7 @@
 
 from collections.abc import Callable
 
+from sqlalchemy import func
 from sqlalchemy.orm import Session
 
 from backend import models
@@ -15,7 +16,7 @@ def seed_default_data(session_factory: Callable[[], Session], config: Settings) 
         return
     db = session_factory()
     try:
-        demo_user = db.query(models.User).filter(models.User.username == "Demo").first()
+        demo_user = db.query(models.User).filter(func.lower(models.User.username) == "demo").first()
         if not demo_user:
             if not config.migration_password:
                 raise RuntimeError(

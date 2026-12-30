@@ -133,7 +133,7 @@ function isChosenMonth(value) {
 // Core account data (SPEC-095): shoes, retiredShoes, monthlyMileages, runningGoal,
 // stravaImports, spendingSummary and monthlySpending live in the store of
 // runtime/core-data.mjs. Scripts read them as coreData.shoes and so on; the view is
-// read-only and its arrays are frozen. initializeDataResources() replaces this empty
+// read-only and its arrays are frozen. appResources.initializeDataResources() replaces this empty
 // placeholder (equal to coreDataDefaults(), which a frontend test keeps in step) with the
 // store's view before any data arrives; only app-resources.js applies data to the store.
 let coreData = Object.freeze({

@@ -6,8 +6,10 @@ from typing import Any, Protocol
 
 from backend import models
 from backend.backup_contract import AccountBackup
+from backend.clock import naive_utc
 from backend.race_result_rules import goal_edit_patch
 from backend.read_models.goal_progress import yearly_goal_km
+from backend.rounding import round_metric
 from backend.run_metrics import counts_toward_training
 
 # A run after the import: (shoe key, date, km, activity type). A shoe key is ('existing', target ID)
@@ -49,7 +51,7 @@ class ImportTargets(Protocol):
 def changed_fields(row: Any, values: dict[str, Any]) -> dict[str, Any]:
     def comparable(name, value):
         if name in {"mileage", "baseline_mileage", "km", "adjustment_km", "monthly_km", "yearly_km", "expected_mileage"} and isinstance(value, (int, float)):
-            return round(value, 2)
+            return round_metric(value, 2)
         if isinstance(value, datetime):
             return value.replace(tzinfo=UTC) if value.tzinfo is None else value.astimezone(UTC)
         return value
@@ -96,7 +98,7 @@ def _report_changes(plan: ImportTargets, backup: AccountBackup, changes: ImportC
             for field_name in ("created_at", "updated_at"):
                 stamp = values.get(field_name)
                 if isinstance(stamp, datetime) and stamp.tzinfo is not None:
-                    values[field_name] = stamp.astimezone(UTC).replace(tzinfo=None)
+                    values[field_name] = naive_utc(stamp)
             patch = changed_fields(plan.reports[period], values)
             if patch:
                 changes.reports[period] = patch
@@ -171,15 +173,15 @@ def _shoe_changes(plan: ImportTargets, backup: AccountBackup, by_shoe: dict[Shoe
     for shoe_item in backup.shoes:
         target = plan.existing('shoe', shoe_item.id)
         if target is None:
-            changes.new_shoe_mileages[shoe_item.id] = round(float(shoe_item.baseline_mileage or 0) + by_shoe.get(('source', shoe_item.id), 0), 2)
+            changes.new_shoe_mileages[shoe_item.id] = round_metric(float(shoe_item.baseline_mileage or 0) + by_shoe.get(('source', shoe_item.id), 0))
         elif target in plan.shoes:
             patch = changed_fields(plan.shoes[target], shoe_item.model_dump(exclude={'id', 'mileage', 'nickname'}))
             if patch:
                 changes.shoes[target] = patch
             baselines[target] = float(shoe_item.baseline_mileage or 0)
     for identifier, shoe_row in plan.shoes.items():
-        total = round(baselines[identifier] + by_shoe.get(('existing', identifier), 0), 2)
-        if round(shoe_row.mileage, 2) != total:
+        total = round_metric(baselines[identifier] + by_shoe.get(('existing', identifier), 0))
+        if round_metric(shoe_row.mileage) != total:
             changes.shoes.setdefault(identifier, {})['mileage'] = total
 
 
@@ -190,7 +192,7 @@ def _month_changes(plan: ImportTargets, backup: AccountBackup, by_month: dict[tu
         current = plan.months.get(period)
         incoming = incoming_months.get(period)
         adjustment = float(incoming.adjustment_km or 0) if incoming else float(current.adjustment_km or 0) if current else 0
-        values = {'adjustment_km': adjustment, 'km': round(adjustment + by_month.get(period, 0), 2)}
+        values = {'adjustment_km': adjustment, 'km': round_metric(adjustment + by_month.get(period, 0))}
         patch = changed_fields(current, values) if current else values
         if patch:
             changes.months[period] = patch

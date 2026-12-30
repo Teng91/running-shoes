@@ -1,12 +1,14 @@
 """User-scoped source matching shared by import previews and execution."""
 
 from dataclasses import dataclass, field
+from datetime import date
 from typing import Any, Literal
 
 from sqlalchemy.orm import Session
 
 from backend import models
 from backend.backup_contract import AccountBackup, BackupImport, BackupRun, backup_fingerprint
+from backend.read_models.account_clock import account_today
 from backend.run_metrics import counts_toward_training
 from backend.services.account_import_changes import ImportChanges, build_changes
 from backend.services.errors import Conflict
@@ -132,7 +134,7 @@ def _written_months(plan: ImportPlan, backup: AccountBackup, new_runs: list[Back
                        if counts_toward_training(row.activity_type)}
 
 
-def summarize_import(plan: ImportPlan, backup: AccountBackup, config: Settings, mode: RestoreMode) -> dict:
+def summarize_import(db: Session, plan: ImportPlan, backup: AccountBackup, config: Settings, mode: RestoreMode) -> dict:
     new_shoes = [s for s in backup.shoes if plan.existing("shoe", str(s.id)) is None]
     new_runs = [row for row in backup.runs if plan.run_targets[row.id] is None]
     active = sum(not row.is_deleted for row in plan.shoes.values())
@@ -149,7 +151,13 @@ def summarize_import(plan: ImportPlan, backup: AccountBackup, config: Settings, 
     available_imports = max(0, config.max_strava_import_history_per_user - plan.import_count)
     periods = plan.months.keys()
     reports = plan.reports.keys()
-    new_races = sum(row.race_date not in plan.race_results for row in backup.race_results)
+    new_race_dates = {row.race_date for row in backup.race_results if row.race_date not in plan.race_results}
+    if (mode == "update" and backup.race_goal and plan.race_goal
+            and plan.race_goal.race_date != backup.race_goal.race_date
+            and date.fromisoformat(plan.race_goal.race_date) <= account_today(db, plan.user_id)
+            and plan.race_goal.race_date not in plan.race_results):
+        new_race_dates.add(plan.race_goal.race_date)
+    new_races = len(new_race_dates)
     if len(plan.race_results) + new_races > RACE_RESULTS_PER_USER:
         raise Conflict("還原後比賽紀錄會超過上限")
     return {"mode": mode, "source_username": backup.username, "exported_at": backup.exported_at.isoformat(),

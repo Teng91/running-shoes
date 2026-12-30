@@ -6,7 +6,7 @@ service used before SPEC-147, so existing accounts keep their calendar. No other
 hard-codes an offset or reads the server's zone.
 """
 
-from datetime import date, datetime, timedelta, timezone, tzinfo
+from datetime import UTC, date, datetime, timedelta, timezone, tzinfo
 from functools import cache
 from zoneinfo import ZoneInfo, available_timezones
 
@@ -43,6 +43,17 @@ def zone_for(user: object) -> ZoneInfo:
 
 def local_now(tz: tzinfo = DEFAULT_ZONE) -> datetime:
     return datetime.now(tz)
+
+
+def naive_utc(value: datetime | None = None) -> datetime:
+    """Normalize SQLite timestamps to naive UTC, or return the current UTC instant."""
+    instant = datetime.now(UTC) if value is None else value
+    return instant.astimezone(UTC).replace(tzinfo=None) if instant.tzinfo is not None else instant
+
+
+def monday_of(day: date) -> date:
+    """The Monday starting the ISO-style week containing ``day``."""
+    return day - timedelta(days=day.weekday())
 
 
 def local_today(tz: tzinfo = DEFAULT_ZONE) -> date:

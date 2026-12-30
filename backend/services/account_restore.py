@@ -32,7 +32,7 @@ def preview_restore(db: Session, user_id: int, raw: bytes, config: Settings, mod
         raise Invalid("更新匯入需要 v2 以後的帳號資料檔；舊版檔案請選擇只新增")
     with write_transaction(db, user_id, reason="account.preview"):
         plan = build_import_plan(db, user_id, backup, mode)
-        summary = summarize_import(plan, backup, config, mode)
+        summary = summarize_import(db, plan, backup, config, mode)
         # Serialize the validated models straight to JSON text and release them before
         # rebuilding the stored payload, so two full Python copies never coexist.
         archive_json = backup.model_dump_json()
@@ -75,7 +75,7 @@ def apply_restore(db: Session, user_id: int, token: str, operation_id: str, conf
         mode = payload["mode"]
         backup = AccountBackup.model_validate(payload["backup"])
         plan = build_import_plan(db, user_id, backup, mode)
-        summary = summarize_import(plan, backup, config, mode)
+        summary = summarize_import(db, plan, backup, config, mode)
         execute_import(db, user_id, backup, config, plan, update_existing=mode == "update")
         response = {"ok": True, "summary": summary}
         db.add(models.MutationReceipt(user_id=user_id, operation_id=operation_id,

@@ -1,31 +1,45 @@
 """Transactional Strava import orchestration independent of FastAPI."""
 
+import json
 from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import Any, cast
+from zoneinfo import ZoneInfo
 
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from backend import models
+from backend import strava_import as csv_import
 from backend.read_models.strava_preview import build_preview, stored_runs
 from backend.run_metrics import DEFAULT_ACTIVITY_TYPE
+from backend.services.errors import Conflict, Invalid, NotFound
 from backend.services.identifiers import allocate_id
 from backend.services.mileage import RunDelta, apply_run_mileage_deltas
 from backend.services.transactions import write_transaction
 from backend.strava_import import date_corrections, duration_backfills, resolve_conflicts
 
 
-class InvalidShoeMappingError(Exception):
+class InvalidShoeMappingError(Invalid):
     """Raised when a mapped shoe is invalid or belongs to another user."""
 
+    def __init__(self, reason: str) -> None:
+        self.reason = reason
+        super().__init__("鞋款配對格式錯誤")
 
-class RunQuotaExceededError(Exception):
+
+class RunQuotaExceededError(Conflict):
     """Raised when an import would exceed the per-user run limit."""
 
+    def __init__(self) -> None:
+        super().__init__("匯入後跑步紀錄將超過上限")
 
-class DuplicateImportError(Exception):
+
+class DuplicateImportError(Conflict):
     """Raised when concurrent imports include the same Strava activity."""
+
+    def __init__(self) -> None:
+        super().__init__("部分 Strava 活動已存在，請重新預覽")
 
 
 @dataclass(frozen=True)
@@ -69,6 +83,68 @@ def preview(
     outside: Sequence[dict[str, object]] = (),
 ) -> dict[str, object]:
     return build_preview(db, user_id, rows, invalid, warnings, outside)
+
+
+def preview_upload(
+    db: Session, user_id: int, zone: ZoneInfo, raw: bytes, start_date: str, end_date: str,
+    max_rows: int, include_walks_hikes: bool = False,
+) -> dict[str, object]:
+    """Parse, filter and summarize one uploaded file without HTTP concerns."""
+    rows, invalid, warnings = csv_import.parse_csv(raw, max_rows=max_rows, zone=zone)
+    rows, outside = csv_import.filter_rows(rows, start_date, end_date)
+    rows, walk_count, walk_km = csv_import.split_shoe_only(rows, include_walks_hikes)
+    outside_rows = csv_import.split_shoe_only(outside, include_walks_hikes)[0]
+    result = preview(db, user_id, rows, invalid, warnings, outside_rows)
+    result.update({
+        "filtered_out": len(outside),
+        "walk_hike_count": walk_count,
+        "walk_hike_km": walk_km,
+        "walk_hike_included": include_walks_hikes,
+    })
+    if not include_walks_hikes:
+        result["total_rows"] = len(rows) + invalid + walk_count
+    return result
+
+
+def import_upload(
+    db: Session, user_id: int, zone: ZoneInfo, raw: bytes, mapping: str, start_date: str,
+    end_date: str, max_rows: int, max_runs: int, history_limit: int, conflicts: str = "{}",
+    include_walks_hikes: bool = False,
+) -> dict[str, int | float]:
+    """Validate the upload and run the transactional import use case."""
+    parsed_mapping = _json_object(mapping, "鞋款配對格式錯誤")
+    choices = _json_object(conflicts or "{}", "重複活動的選擇格式錯誤")
+    rows, invalid, _warnings = csv_import.parse_csv(raw, max_rows=max_rows, zone=zone)
+    normalized_start, normalized_end = csv_import.normalize_date_range(start_date, end_date)
+    rows, outside = csv_import.filter_rows(rows, normalized_start, normalized_end)
+    rows, walk_count, _walk_km = csv_import.split_shoe_only(rows, include_walks_hikes)
+    try:
+        result = import_runs(
+            db, user_id, rows, parsed_mapping, start_date=normalized_start, end_date=normalized_end,
+            invalid=invalid, filtered_out=len(outside), max_runs=max_runs, history_limit=history_limit,
+            conflict_choices=choices,
+        )
+    except csv_import.DuplicateConflictLinkError as exc:
+        raise Invalid("同一筆手動紀錄只能連結一個 Strava 活動") from exc
+    except csv_import.ConflictChoiceError as exc:
+        raise Conflict("重複活動的選擇已過期，請重新預覽") from exc
+    except InvalidShoeMappingError as exc:
+        if exc.reason == "ownership":
+            raise NotFound("鞋款不存在或不屬於目前帳號") from exc
+        raise
+    response = dict(result.as_dict())
+    response["skipped_walk_hike"] = 0 if include_walks_hikes else walk_count
+    return response
+
+
+def _json_object(raw: str, message: str) -> dict[str, Any]:
+    try:
+        value = json.loads(raw)
+    except (TypeError, ValueError, RecursionError) as exc:
+        raise Invalid(message) from exc
+    if not isinstance(value, dict):
+        raise Invalid(message)
+    return value
 
 
 def import_runs(

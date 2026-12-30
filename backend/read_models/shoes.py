@@ -2,10 +2,11 @@
 
 from sqlalchemy.orm import Session
 
-from backend import models
+from backend import models, schemas
+from backend.forecasting import shoe_response_fields
 from backend.read_models import insights
 from backend.read_models.shoe_matching import resolve_shoe, shoe_label
-from backend.read_models.shoe_statistics import shoes_by_status
+from backend.read_models.shoe_statistics import forecasts_for_shoes, shoes_by_status
 from backend.rounding import round_metric
 from backend.schemas import SHOE_CATEGORIES
 from backend.shoe_metrics import lifecycle_usage_percent, shoe_lifecycle, shoe_metrics
@@ -48,6 +49,17 @@ def _shoe_data(shoe: models.Shoe) -> dict:
         "original_price_twd": round_metric(shoe.orig_price),
         **_lifecycle(shoe),
     }
+
+
+def shoe_outputs(db: Session, user_id: int, shoes: list[models.Shoe]) -> list[schemas.ShoeOut]:
+    """Build the canonical inventory response, including lifecycle and retirement fields."""
+    forecasts = forecasts_for_shoes(db, user_id, shoes)
+    return [
+        schemas.ShoeOut.model_validate(shoe).model_copy(
+            update={**shoe_metrics(shoe), **shoe_response_fields(forecasts[shoe.id])}
+        )
+        for shoe in shoes
+    ]
 
 
 def shoe_names(db: Session, user_id: int) -> dict[int, str]:

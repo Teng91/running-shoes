@@ -19,6 +19,11 @@ from dataclasses import dataclass
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
+if __package__ in (None, "") and str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+
+from scripts.runtime_support import browser_probe as _probe_browsers  # noqa: E402
+
 VENV_ROOT = ROOT / "venv"
 TEST_SECRET_KEY = "test-only-harness-secret-key-not-for-production"
 
@@ -162,23 +167,7 @@ BROWSER_SETUP_HINT = (
 @functools.lru_cache(maxsize=1)
 def browser_probe() -> tuple[bool, str]:
     """Launch the pinned browsers once; downloaded binaries alone may not start."""
-    if shutil.which("node") is None:
-        return False, "Node.js is not installed."
-    try:
-        result = subprocess.run(
-            ("node", "scripts/browser_probe.cjs"),
-            cwd=ROOT,
-            capture_output=True,
-            text=True,
-            encoding="utf-8",
-            errors="replace",
-            timeout=120,
-            check=False,
-        )
-    except (OSError, subprocess.TimeoutExpired) as error:
-        return False, f"browser probe could not run: {error}"
-    lines = [line.strip() for line in (result.stderr + result.stdout).splitlines() if line.strip()]
-    return result.returncode == 0, lines[-1] if lines else "Playwright browsers are unavailable."
+    return _probe_browsers(ROOT)
 
 
 def layout_dependencies_available() -> bool:

@@ -1,6 +1,6 @@
 const CACHE_PREFIX = 'running-shoes-shell-';
-const CACHE_NAME = 'running-shoes-shell-v198';
-const APP_ASSET_VERSION = '5.8.8';
+const CACHE_NAME = 'running-shoes-shell-v199';
+const APP_ASSET_VERSION = '5.8.9';
 const versioned = path => `${path}?v=${APP_ASSET_VERSION}`;
 const APP_SHELL = [
   '/',
@@ -17,6 +17,8 @@ const APP_SHELL = [
   versioned('/app-local-store.js'),
   versioned('/app-workspace.js'),
   versioned('/app-account.js'),
+  versioned('/app-admin.js'),
+  versioned('/app-account-security.js'),
   versioned('/app-account-restore.js'),
   versioned('/app-history.js'),
   versioned('/app-core.js'),
@@ -52,6 +54,7 @@ const APP_SHELL = [
   versioned('/runtime/strava-controller.mjs'),
   versioned('/runtime/workspace-controller.mjs'),
   versioned('/runtime/account-restore-controller.mjs'),
+  versioned('/runtime/shoe-save-controller.mjs'),
   versioned('/runtime/core-data.mjs'),
   versioned('/runtime/race-plan-view.mjs'),
   versioned('/styles.css'),

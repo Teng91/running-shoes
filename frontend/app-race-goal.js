@@ -12,13 +12,17 @@ let raceGoal = null;
 // on while the form stays open; saving or deleting must still name the goal the user saw.
 let raceFormVersion = 0;
 // SPEC-175: an open race goal form postpones an automatic update (SPEC-059).
-registerBusyCheck(() => !document.getElementById('race-settings').hidden);
+appFeatures.registerBusyCheck(() => !document.getElementById('race-settings').hidden);
 // The next account must never see, or save, this account's race in an open form.
-registerFeatureReset('race-goal-form', () => {
+appFeatures.registerFeatureReset('race-goal-form', () => {
   raceGoal = null;
   raceFormVersion = 0;
   setRaceSettingsOpen(false);
   document.getElementById('save-race-btn').disabled = false;
+  const distance = document.getElementById('race-distance');
+  const standardDistances = new Set(['21.0975', '10', '5', '42.195']);
+  [...distance.options].filter(option => !standardDistances.has(option.value)).forEach(option => option.remove());
+  document.getElementById('delete-race-btn').hidden = true;
   for (const [id, value] of Object.entries(raceFormValues(null))) document.getElementById(id).value = value;
   document.getElementById('race-goal-summary').textContent = '';
   document.getElementById('race-settings-status').textContent = '';
@@ -130,7 +134,7 @@ function readRaceForm() {
 }
 
 function reloadRaceViews() {
-  invalidateDataResources(['race-readiness', 'pace-analysis', 'race-results']);
+  appResources.invalidateDataResources(['race-readiness', 'pace-analysis', 'race-results']);
   appShell.refreshPanels('race');
 }
 
@@ -206,7 +210,7 @@ function usePersonalBest(button) {
 onRaceGoalShown(goal => { raceGoal = goal; prepareRaceForm(); });
 
 // SPEC-113: this feature's delegated UI actions; markup names them with data-click and the like.
-registerUiActions({
+appFeatures.registerUiActions({
   click: {
     'race-settings': element => toggleRaceSettings(element.dataset.open === 'true'),
     'delete-race-goal': () => deleteRaceGoal(),

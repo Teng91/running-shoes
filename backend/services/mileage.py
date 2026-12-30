@@ -6,6 +6,7 @@ from sqlalchemy import func
 from sqlalchemy.orm import Session
 
 from backend import models
+from backend.rounding import round_metric
 from backend.run_metrics import counts_toward_training
 from backend.services.identifiers import allocate_id
 
@@ -29,7 +30,7 @@ def apply_run_mileage_deltas(
     month_deltas: dict[tuple[int, int], float] = {}
     total_delta = 0.0
     for shoe_id, run_date, km, activity_type in run_values:
-        delta = round(km * multiplier, 2)
+        delta = round_metric(km * multiplier)
         shoe_deltas[shoe_id] = shoe_deltas.get(shoe_id, 0.0) + delta
         if counts_toward_training(activity_type):
             year, month = int(run_date[:4]), int(run_date[5:7])
@@ -47,7 +48,7 @@ def apply_run_mileage_deltas(
                 models.Shoe.version: models.Shoe.version + 1,
                 models.Shoe.mileage: func.max(
                     0,
-                    func.round(func.coalesce(models.Shoe.mileage, 0) + round(delta, 2), 2),
+                    func.round(func.coalesce(models.Shoe.mileage, 0) + round_metric(delta), 2),
                 ),
             },
             synchronize_session=False,
@@ -56,7 +57,7 @@ def apply_run_mileage_deltas(
     for (year, month), delta in month_deltas.items():
         if abs(delta) < 0.005:
             continue
-        rounded_delta = round(delta, 2)
+        rounded_delta = round_metric(delta)
         # Callers hold the SQLite writer reservation, so update-then-insert is
         # race free and a new identifier is only allocated for a new month.
         changed = db.query(models.MonthlyMileage).filter(
@@ -79,4 +80,4 @@ def apply_run_mileage_deltas(
                 km=rounded_delta, adjustment_km=0, version=0,
             ))
             db.flush()
-    return round(total_delta, 2)
+    return round_metric(total_delta)

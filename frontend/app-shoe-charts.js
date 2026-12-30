@@ -264,11 +264,11 @@ function renderValueChart({ labels, colors, textColor, mainTextColor }) {
 
 // ====== Shoe rotation timeline ======
 // One bar per shoe from its first to its last logged run; idle active shoes stand out.
-let shoeTimelineRequestId = 0;
+const shoeTimelineRequests = appRequests.create();
 // SPEC-161: the charts are dropped on sign-out; their notes name this account's shoes.
-registerFeatureReset('shoe-chart-notes', () => {
-  shoeTimelineRequestId++;
-  distanceMixRequestId++;
+appFeatures.registerFeatureReset('shoe-chart-notes', () => {
+  shoeTimelineRequests.invalidate();
+  distanceMixRequests.invalidate();
   for (const id of ['timeline-note', 'distance-mix-note']) document.getElementById(id).textContent = '';
 });
 const DAY_MS = 86400000;
@@ -284,10 +284,10 @@ function timelineMileageLines(row) {
 
 async function renderShoeTimeline() {
   appCharts.dropCharts('timeline');
-  const requestId = ++shoeTimelineRequestId;
+  const requestId = shoeTimelineRequests.begin();
   const timeline = await appShell.loadPanelData('shoes', 'shoe-timeline', {
     path: '/analytics/shoe-timeline', label: '跑鞋時間軸', valid: value => Array.isArray(value.shoes),
-    isLatest: () => requestId === shoeTimelineRequestId,
+    isLatest: () => shoeTimelineRequests.owns(requestId),
   });
   if (!timeline) return;
   // The chart was already cleared; draw it again when the tab returns.
@@ -394,17 +394,17 @@ function timelineTodayPlugin(today) {
 
 // ====== Distance mix per active shoe ======
 // The backend buckets every run; the chart shows how each pair is actually used.
-let distanceMixRequestId = 0;
+const distanceMixRequests = appRequests.create();
 // Distinct hues per bucket: red <5, yellow 5–10, green 10–15, blue 15–20, purple ≥20 km.
 const DISTANCE_COLORS = ['#ef4444', '#eab308', '#22c55e', '#3b82f6', '#a855f7'];
 
 async function renderDistanceMix() {
   appCharts.dropCharts('distanceMix');
-  const requestId = ++distanceMixRequestId;
+  const requestId = distanceMixRequests.begin();
   const mix = await appShell.loadPanelData('shoes', 'shoe-distance-mix', {
     path: '/analytics/shoe-distance-mix', label: '距離分布',
     valid: value => Array.isArray(value.shoes) && Array.isArray(value.buckets),
-    isLatest: () => requestId === distanceMixRequestId,
+    isLatest: () => distanceMixRequests.owns(requestId),
   });
   if (!mix) return;
   // The chart was already cleared; draw it again when the tab returns.
@@ -458,4 +458,4 @@ async function renderDistanceMix() {
 }
 
 // SPEC-101: shoe charts follow the shoes tab's tables.
-registerPanel('shoes', { render: () => renderCharts() });
+appFeatures.registerPanel('shoes', { render: () => renderCharts() });

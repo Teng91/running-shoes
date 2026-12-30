@@ -8,6 +8,7 @@ from sqlalchemy import case, func
 from sqlalchemy.orm import Session
 
 from backend import models
+from backend.clock import monday_of
 from backend.read_models import goal_progress
 from backend.read_models.run_statistics import PACE_RUN, TRAINING_RUN
 from backend.rounding import round_metric
@@ -103,7 +104,7 @@ def weekly_window(year: int, end: date, weeks_end: date | None) -> tuple[date, d
 
     The latest window is the default; earlier windows stop at the week holding 1 January.
     """
-    first_monday = date(year, 1, 1) - timedelta(days=date(year, 1, 1).weekday())
+    first_monday = monday_of(date(year, 1, 1))
     earliest_end = first_monday + timedelta(weeks=WEEKS - 1, days=6)
     window_end = end if weeks_end is None else min(end, max(weeks_end, min(earliest_end, end)))
     window_first = window_end - timedelta(days=window_end.weekday()) - timedelta(weeks=WEEKS - 1)
@@ -119,7 +120,7 @@ def _weekly(daily: dict[date, DailyRuns], end: date, weekly_goal: float | None,
             window_end: date | None = None) -> list[dict]:
     """Weeks ending at ``window_end``; a week is partial when the data ``end`` cuts it short."""
     last_day = end if window_end is None else window_end
-    last_monday = last_day - timedelta(days=last_day.weekday())
+    last_monday = monday_of(last_day)
     first_monday = last_monday - timedelta(weeks=WEEKS + ROLLING_WEEKS - 1)
     totals = []
     for index in range(WEEKS + ROLLING_WEEKS):

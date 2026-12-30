@@ -2,6 +2,18 @@
 window.clearInterval(window.__appBootLegacyPoll);
 let appBootHideTimer = null;
 let appBootWaitingForStyles = false;
+const bootTasks = [];
+
+function registerBootTask(name, initialize, order) {
+  if (bootTasks.some(task => task.name === name)) throw new Error('Duplicate app boot task: ' + name);
+  bootTasks.push({ name, initialize, order });
+}
+
+async function initializeAppBoot() {
+  for (const task of [...bootTasks].sort((left, right) => left.order - right.order)) {
+    await task.initialize();
+  }
+}
 
 function onAppStylesReady() {
   appBootWaitingForStyles = false;
@@ -57,3 +69,7 @@ function showAppBootError(message = '應用程式載入失敗，請重新載入�
   document.getElementById('app-boot-message').textContent = message;
   document.getElementById('app-boot-retry').hidden = false;
 }
+
+const appBoot = Object.freeze({
+  hideAppBoot, showAppBoot, showAppBootError, initializeAppBoot, registerBootTask,
+});
