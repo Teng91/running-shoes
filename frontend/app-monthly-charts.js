@@ -6,7 +6,7 @@
 let selectedYear = null;
 // Whether the user picked selectedYear in the menu, rather than the default chosen for them.
 let analysisYearPicked = false;
-registerFeatureReset('analysis-year', () => { selectedYear = null; analysisYearPicked = false; });
+appFeatures.registerFeatureReset('analysis-year', () => { selectedYear = null; analysisYearPicked = false; });
 
 function analysisYear() {
   return selectedYear;
@@ -47,12 +47,12 @@ function onYearChange() {
   appShell.renderActivePanel();
 }
 
-// SPEC-145: this chart's own request counter. A newer draw, a full redraw or a sign-out makes an
-// older yearly read stale; invalidating the annual cache is caught by resourceStore.current().
-let shoeStackedRequestId = 0;
-registerFeatureReset('shoe-stacked-chart', () => { shoeStackedRequestId++; });
-registerDataHooks({
-  invalidated: () => { shoeStackedRequestId++; },
+// SPEC-145: this chart's own stale-read ticket. A newer draw, a full redraw or a sign-out makes an
+// older yearly read stale; invalidating the annual cache is caught by appResources.store.current().
+const shoeStackedRequests = appRequests.create();
+appFeatures.registerFeatureReset('shoe-stacked-chart', () => { shoeStackedRequests.invalidate(); });
+appFeatures.registerDataHooks({
+  invalidated: () => { shoeStackedRequests.invalidate(); },
   // Loaded monthly history picks the year to show (before the panels redraw).
   arrived: resource => { if (resource === 'monthly') selectedYear = chooseAnalysisYear(selectedYear, analysisYearPicked); },
 });
@@ -72,11 +72,11 @@ async function renderShoeStackedChart() {
   appCharts.dropCharts('shoeStacked');
   const year = parseInt(document.getElementById('year-select')?.value, 10);
   if (!year) return;
-  const requestId = ++shoeStackedRequestId;
+  const requestId = shoeStackedRequests.begin();
   const yearRuns = await appShell.loadPanelData('monthly', 'annual-summary', {
     path: `/runs/year-summary?year=${year}`, key: String(year), label: '年度跑步紀錄',
     valid: value => Array.isArray(value.shoes),
-    isLatest: () => requestId === shoeStackedRequestId,
+    isLatest: () => shoeStackedRequests.owns(requestId),
   });
   if (!yearRuns) return;
 
@@ -320,10 +320,10 @@ function renderYearOverYearChart() {
 }
 
 // ====== Year in review ======
-let yearReviewRequestId = 0;
+const yearReviewRequests = appRequests.create();
 // SPEC-161: the next account never sees this account's year in review while its own loads.
-registerFeatureReset('year-review', () => {
-  yearReviewRequestId++;
+appFeatures.registerFeatureReset('year-review', () => {
+  yearReviewRequests.invalidate();
   document.getElementById('year-review').replaceChildren();
   document.getElementById('year-review-title').textContent = '年度回顧';
 });
@@ -334,11 +334,11 @@ async function renderYearReview() {
   const title = document.getElementById('year-review-title');
   const year = parseInt(document.getElementById('year-select')?.value, 10);
   if (!target || !year) return;
-  const requestId = ++yearReviewRequestId;
+  const requestId = yearReviewRequests.begin();
   const review = await appShell.loadPanelData('monthly', 'year-review', {
     path: `/analytics/year-review?year=${year}`, key: String(year), label: '年度回顧',
     valid: value => value?.year === year && typeof value.has_runs === 'boolean',
-    isLatest: () => requestId === yearReviewRequestId,
+    isLatest: () => yearReviewRequests.owns(requestId),
   });
   if (!review) return;
   title.textContent = review.complete || !review.end_date
@@ -367,10 +367,10 @@ async function renderYearReview() {
 }
 
 // SPEC-101: the monthly tab's year selector, review and charts.
-registerPanel('monthly', { render: () => renderMonthlyCharts() });
+appFeatures.registerPanel('monthly', { render: () => renderMonthlyCharts() });
 
 // SPEC-113: this feature's delegated UI actions; markup names them with data-click and the like.
-registerUiActions({
+appFeatures.registerUiActions({
   change: {
     'year': () => onYearChange(),
   },

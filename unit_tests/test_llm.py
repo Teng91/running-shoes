@@ -259,6 +259,19 @@ def test_spec118_falls_back_to_most_used_free_models_outside_the_top_50(monkeypa
     ]
 
 
+def test_a_ranking_row_without_a_finite_token_count_is_skipped(monkeypatch):
+    """SPEC-193: one broken row must not hide the whole model list."""
+    _ranking_fetch(monkeypatch, ["vendor/a:free", "vendor/b:free"], [("vendor/a:free", 10), ("vendor/b:free", 20)])
+    ranking = llm.httpx.get.side_effect
+    models_response, ranking_response = ranking
+    ranking_response.json.return_value["data"] += [
+        {"date": "2026-10-03", "model_permaslug": "vendor/a:free", "total_tokens": broken}
+        for broken in (float("inf"), float("nan"), "many", [])
+    ]
+    llm.httpx.get.side_effect = [models_response, ranking_response]
+    assert [model["id"] for model in llm._fetch_free_models()] == ["vendor/b:free", "vendor/a:free"]
+
+
 def test_spec118_fallback_is_unused_when_the_top_50_has_a_free_model(monkeypatch):
     paid = [(f"vendor/paid-{index}", 10_000 - index) for index in range(49)]
     _ranking_fetch(monkeypatch, ["vendor/top:free", "vendor/outside:free"],

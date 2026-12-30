@@ -89,13 +89,13 @@ test('SPEC-084 an established account never sees the card and skipping is rememb
 
 // The UI action table a script registers while it loads, run in the given context.
 function registeredUiActions(file, context) {
-  const source = readText(file), start = source.search(/^registerUiActions\(/m);
+  const source = readText(file), start = source.search(/^appFeatures\.registerUiActions\(/m);
   let depth = 0, end = start;
   for (; end < source.length; end++) {
     if (source[end] === '(') depth++;
     else if (source[end] === ')' && --depth === 0) break;
   }
-  return vm.runInContext(`(${source.slice(start + 'registerUiActions('.length, end)})`, context);
+  return vm.runInContext(`(${source.slice(start + 'appFeatures.registerUiActions('.length, end)})`, context);
 }
 
 test('SPEC-084 the step buttons open the shoe form, the run form, Strava and the goal settings', () => {

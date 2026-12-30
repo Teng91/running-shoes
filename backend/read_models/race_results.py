@@ -23,7 +23,7 @@ from backend.read_models.race_readiness import (
     zone_bounds,
 )
 from backend.read_models.run_statistics import TRAINING_RUN
-from backend.run_metrics import pace_seconds_per_km
+from backend.run_metrics import is_plausible_duration, pace_seconds_per_km
 
 # A plan of at most 24 weeks reads four baseline weeks before it; race week ends within 6 days.
 PLAN_LOOKBACK = timedelta(weeks=30)
@@ -114,7 +114,9 @@ def _race_day_run(db: Session, user_id: int, goal: dict) -> dict | None:
                    models.Run.duration_seconds.is_not(None),
                    models.Run.km >= goal["distance_km"] * RACE_DAY_SHARE)
            .order_by(models.Run.km.desc(), models.Run.id).first())
-    return None if row is None else {"km": float(row.km), "seconds": int(row.duration_seconds)}
+    if row is None or not is_plausible_duration(int(row.duration_seconds), goal["distance_km"]):
+        return None
+    return {"km": float(row.km), "seconds": int(row.duration_seconds)}
 
 
 def current_race(db: Session, user_id: int, as_of: date, races: list[dict]) -> dict | None:

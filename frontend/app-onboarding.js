@@ -4,7 +4,7 @@
 const ONBOARDING_RESOURCES = ['shoes', 'monthly', 'goal'];
 const onboardingLoaded = new Set();
 
-registerFeatureReset('onboarding', () => onboardingLoaded.clear());
+appFeatures.registerFeatureReset('onboarding', () => onboardingLoaded.clear());
 
 function onboardingSteps() {
   return {
@@ -18,7 +18,7 @@ function onboardingSteps() {
 // coming back as another account does not inherit the choice. A choice saved under the
 // name before SPEC-134 is adopted once by the account signed in with that name.
 function onboardingKey() {
-  const account = captureAuthSession().account;
+  const account = appSession.captureAuthSession().account;
   return account ? `onboarding-dismissed:aid:${account}` : null;
 }
 
@@ -26,7 +26,7 @@ function onboardingDismissed() {
   const key = onboardingKey();
   if (!key) return false;
   if (appStorage.readStoredValue(key) === '1') return true;
-  const legacyKey = `onboarding-dismissed:${String(captureAuthSession().name || '').toLowerCase()}`;
+  const legacyKey = `onboarding-dismissed:${String(appSession.captureAuthSession().name || '').toLowerCase()}`;
   if (appStorage.readStoredValue(legacyKey) !== '1') return false;
   appStorage.writeStoredValue(key, '1');
   appStorage.removeStoredValue(legacyKey);
@@ -71,12 +71,12 @@ function onboardingLogRun() {
 }
 
 // SPEC-101: the getting-started card sits on the runs tab, after the home summary.
-registerPanel('runs', { render: () => renderOnboarding() });
+appFeatures.registerPanel('runs', { render: () => renderOnboarding() });
 // SPEC-135: every redraw after a data change updates the card, wherever it came from.
-registerDataHooks({ refreshed: resource => noteOnboardingData(resource) });
+appFeatures.registerDataHooks({ refreshed: resource => noteOnboardingData(resource) });
 
 // SPEC-113: this feature's delegated UI actions; markup names them with data-click and the like.
-registerUiActions({
+appFeatures.registerUiActions({
   click: {
     'dismiss-onboarding': () => dismissOnboarding(),
     'onboarding-log-run': () => onboardingLogRun(),

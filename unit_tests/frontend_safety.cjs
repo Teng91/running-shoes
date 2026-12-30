@@ -246,6 +246,7 @@ module.exports = async function checkFrontendSafety(browser, baseUrl) {
           };
           shoeModal.openForEdit(first, false);
           const pending = shoeModal[action](); await shoeModal[action]();
+          await tick(); // a form opened after an earlier save of the same shoe settles that save first (SPEC-187)
           check(writes === 1 && document.getElementById('btn-delete').disabled, 'shoe mutation uses one snapshot lock');
           shoeModal.close();
           shoeModal.openForEdit({ ...first, id: 2, model: 'B' }, false);

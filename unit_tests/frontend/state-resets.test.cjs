@@ -1,7 +1,8 @@
 // SPEC-161: signing out or switching accounts in one tab leaves nothing of the previous account on
 // screen, and a click after midnight never swallows the redraw of date-based results.
 const nodeVm = require('node:vm');
-const { test, assert, extract, featureRegistrations, readText, sharedRequestHelpers } = require('./helpers.cjs');
+const { installNamespaces, requestTracker, test, assert, extract, featureRegistrations, htmlSource, readText, sharedRequestHelpers } = require('./helpers.cjs');
+const createPage = globals => installNamespaces(nodeVm.createContext(globals));
 
 function nodes() {
   return new Proxy({}, { get: (target, id) => target[id] ||= {
@@ -15,17 +16,16 @@ function nodes() {
 // Runs the named scripts' registerFeatureReset statements with the given helpers, then every reset.
 function runResets(names, helpers = {}, prelude = '') {
   const elements = nodes(), resets = new Map();
-  const context = nodeVm.createContext({
+  const context = createPage({
     document: { getElementById: id => elements[id], querySelectorAll: () => [] },
     registerFeatureReset: (name, reset) => resets.set(name, reset),
-    racePrepRequestId: 0, personalBestsRequestId: 0, trendsRequestId: 0, weeklyWindowEnd: 'x', weeklyWindowYear: 1,
-    weeklyWindow: {}, yearReviewRequestId: 0, shoeTimelineRequestId: 0, distanceMixRequestId: 0, emailRequestId: 0,
-    invitesRequestId: 0, cancelResetPassword() {}, runTotalsRequestId: 0,
-    exportRequestId: 0, exportPendingSession: null, accountBackupRequestId: 0, accountBackupPendingSession: null,
-    workspaceQueueRenderId: 0,
+    racePrepRequests: requestTracker(), personalBestsRequests: requestTracker(), trendsRequests: requestTracker(), weeklyWindowEnd: 'x', weeklyWindowYear: 1,
+    weeklyWindow: {}, yearReviewRequests: requestTracker(), shoeTimelineRequests: requestTracker(), distanceMixRequests: requestTracker(), emailRequests: requestTracker(),
+    invitesRequests: requestTracker(), cancelResetPassword() {}, runTotalsRequests: requestTracker(),
+    workspaceQueueRenderId: 0, workspaceForegroundSyncTimer: null, clearTimeout,
     ...helpers,
   });
-  const pattern = new RegExp(`^registerFeatureReset\\('(?:${names.join('|')})'`, 'gm');
+  const pattern = new RegExp(`^appFeatures\\.registerFeatureReset\\('(?:${names.join('|')})'`, 'gm');
   nodeVm.runInContext(`${prelude}\n${featureRegistrations(pattern)}`, context);
   assert.deepEqual([...resets.keys()].sort(), [...names].sort(), 'every named reset is registered');
   resets.forEach(reset => reset());
@@ -44,8 +44,17 @@ test('SPEC-161 the analysis tab and shoe chart notes forget the previous account
   assert.equal(elements['race-plan'].hidden, true);
   assert.equal(elements['year-review-title'].textContent, '年度回顧');
   // Loads still in flight for the previous account can no longer draw.
-  for (const name of ['racePrepRequestId', 'personalBestsRequestId', 'trendsRequestId', 'yearReviewRequestId',
-    'shoeTimelineRequestId', 'distanceMixRequestId']) assert.equal(context[name], 1, name);
+  for (const name of ['racePrepRequests', 'personalBestsRequests', 'trendsRequests', 'yearReviewRequests',
+    'shoeTimelineRequests', 'distanceMixRequests']) assert.equal(context[name].current(), 1, name);
+});
+
+test('SPEC-193 a sign-out puts the chart and run list titles back to those of the empty page', () => {
+  const { elements } = runResets(['weekly-window', 'run-insights'], { insightsMonth: '2026-12', closeShoeAnalytics() {},
+    dashboardAnalyticsRequests: requestTracker(), homeSummaryRequests: requestTracker(), resourceStore: { invalidate() {} } });
+  for (const id of ['heatmap-title', 'weekday-title', 'cumulative-title', 'run-table-title']) {
+    const [, empty] = new RegExp(`id="${id}"[^>]*>([^<]+)<`).exec(htmlSource);
+    assert.equal(elements[id].textContent, empty, id);
+  }
 });
 
 test('SPEC-161 account settings drop the typed email, its code and every status line', () => {
@@ -55,7 +64,7 @@ test('SPEC-161 account settings drop the typed email, its code and every status 
     assert.equal(elements[id].textContent, '', id);
   }
   assert.equal(elements['email-remove'].hidden, true);
-  assert.equal(context.emailRequestId, 1, 'a pending email lookup of the previous account is ignored');
+  assert.equal(context.emailRequests.current(), 1, 'a pending email lookup of the previous account is ignored');
 });
 
 test('SPEC-161 a sign-out closes the export dialog and clears its error', () => {
@@ -67,12 +76,14 @@ test('SPEC-161 a sign-out closes the export dialog and clears its error', () => 
 // SPEC-160: the next account can never see, or save, the previous account's race or admin codes.
 test('SPEC-160 a sign-out closes the race goal form and empties its fields', () => {
   const elements = new Proxy({}, { get: (target, id) => target[id] ||= {
-    id, value: 'previous', textContent: 'previous', hidden: false, setAttribute(name, value) { this[name] = value; } } });
+    id, value: 'previous', textContent: 'previous', hidden: false, options: [], setAttribute(name, value) { this[name] = value; } } });
+  const removed = [];
+  elements['race-distance'].options = ['21.0975', '10', '15', '42.195'].map(value => ({ value, remove() { removed.push(value); } }));
   const resets = new Map();
-  const context = nodeVm.createContext({ document: { getElementById: id => elements[id] },
+  const context = createPage({ document: { getElementById: id => elements[id] },
     registerFeatureReset: (name, reset) => resets.set(name, reset), raceFormVersion: 2, raceGoal: { race_name: 'A' } });
   nodeVm.runInContext(`${extract('raceFormValues')}\n${extract('setRaceSettingsOpen')}\n`
-    + featureRegistrations(/^registerFeatureReset\('race-goal-form'/gm), context);
+    + featureRegistrations(/^appFeatures\.registerFeatureReset\('race-goal-form'/gm), context);
   resets.get('race-goal-form')();
   assert.equal(elements['race-settings'].hidden, true, 'the form is closed, so prepareRaceForm fills it again');
   assert.equal(elements['race-edit-toggle'].hidden, false);
@@ -80,6 +91,8 @@ test('SPEC-160 a sign-out closes the race goal form and empties its fields', () 
     assert.equal(elements[id].value, '', id);
   }
   assert.equal(elements['race-distance'].value, '21.0975', 'the default distance');
+  assert.deepEqual(removed, ['15'], 'the distance only the previous account used leaves the list');
+  assert.equal(elements['delete-race-btn'].hidden, true);
   assert.equal(elements['race-goal-summary'].textContent, '');
 });
 
@@ -117,7 +130,7 @@ function workspaceHarness(controllerFactory) {
   const resets = new Map();
   let session = { generation: 1, token: 'tok-A', name: 'alice', account: 'aid-A' };
   const controller = controllerFactory(() => session);
-  const context = nodeVm.createContext({
+  const context = createPage({
     document: {
       getElementById: id => elements[id],
       createElement: tag => ({
@@ -139,10 +152,12 @@ function workspaceHarness(controllerFactory) {
     shoeFormat: { shoeLabel: shoe => shoe.name },
     esc: text => String(text),
     confirm: () => true,
-    structuredClone,
+    structuredClone, setTimeout, clearTimeout,
     controller,
   });
   nodeVm.runInContext(readText('frontend/app-workspace.js'), context, { filename: 'app-workspace.js' });
+  // The run form registers itself with the workspace (app-runs.js).
+  nodeVm.runInContext(featureRegistrations(/^appWorkspace\.registerWorkspaceForm\('run'/gm), context);
   nodeVm.runInContext('localWorkspace.ready = true; localWorkspace.controller = controller;', context);
   return {
     context, elements,
@@ -248,7 +263,7 @@ test('SPEC-160 late workspace queue action rejections never leak into the next a
 function calendarPage() {
   const listeners = {}, calls = [];
   let today = '2026-12-06';
-  const context = nodeVm.createContext({
+  const context = createPage({
     appCalendar: { localDateISO: () => today }, captureAuthSession: () => ({ token: 'synthetic' }),
     resourceStore: { invalidate: keys => calls.push('invalidate:' + keys.length) },
     appShell: { refreshPanels: () => calls.push('refresh') },
@@ -278,7 +293,7 @@ test('SPEC-171 crossing midnight advances an untouched run date and month withou
   const make = startDay => {
     const listeners = {}, nodes = new Proxy({}, { get: (target, id) => target[id] ||= { id, value: '', max: '' } });
     let today = startDay;
-    const context = nodeVm.createContext({
+    const context = createPage({
       appCalendar: { localDateISO: () => today }, captureAuthSession: () => ({ token: 'synthetic' }),
       resourceStore: { invalidate() {} }, appShell: { refreshPanels() {} },
       document: { getElementById: id => nodes[id], visibilityState: 'visible', addEventListener: (type, fn) => { listeners['document:' + type] = fn; } },
@@ -367,7 +382,7 @@ test('SPEC-175 export ignores 401 errors after session reset and blocks duplicat
   const btn = { disabled: false, textContent: '匯出' };
   let session = { generation: 1 }, calls = 0;
   const gate = deferred();
-  const context = nodeVm.createContext({
+  const context = createPage({
     document: { getElementById: id => elements[id], querySelector: () => btn,
       body: { appendChild() {} }, createElement: () => ({ click() {}, remove() {} }) },
     window: { URL: { createObjectURL: () => 'blob:x', revokeObjectURL() {} } },
@@ -406,7 +421,7 @@ test('SPEC-175 export ignores 401 errors after session reset and blocks duplicat
 test('SPEC-175 spending drops stale charts on reload and marks shoes panel stale on failure', async () => {
   const elements = nodes();
   const dropped = [], stale = [];
-  const context = nodeVm.createContext({
+  const context = createPage({
     document: { getElementById: id => elements[id], querySelector: () => ({ dataset: { panel: 'shoes' } }) },
     coreData: { spendingSummary: null, monthlySpending: [], shoes: [], retiredShoes: [] },
     appApi: { apiGet: async () => { throw new Error('offline'); } },
@@ -429,7 +444,7 @@ test('SPEC-175 spending drops stale charts on reload and marks shoes panel stale
 
 test('SPEC-175 beginInlineEdit cancels a preexisting editor on the same table', () => {
   const cancelled = [];
-  const context = nodeVm.createContext({
+  const context = createPage({
     registerBusyCheck() {}, registerFeatureReset() {},
   });
   nodeVm.runInContext(readText('frontend/app-inline-editors.js'), context, { filename: 'app-inline-editors.js' });
@@ -442,7 +457,7 @@ test('SPEC-175 beginInlineEdit cancels a preexisting editor on the same table', 
 test('SPEC-175 race plan load failure marks monthly panel stale without ReferenceError', async () => {
   const elements = nodes();
   const stale = [];
-  const context = nodeVm.createContext({
+  const context = createPage({
     document: { getElementById: id => elements[id], querySelector: () => ({ dataset: { panel: 'monthly' } }) },
     resourceStore: {
       read: async (name, { loader }) => ({ status: 'fulfilled', value: await loader(), ticket: 1 }),
@@ -488,7 +503,7 @@ test('SPEC-178 pageshow does not sign out when localStorage is blocked or write-
   // 1. Read-blocked storage (SecurityError on getItem).
   const listeners = new Map();
   let signedOut = 0;
-  const context = nodeVm.createContext({
+  const context = createPage({
     window: { addEventListener: (name, fn) => listeners.set(name, fn) },
     document: { getElementById: () => null, addEventListener() {} },
     localStorage: { getItem() { throw new Error('SecurityError'); } },
@@ -508,7 +523,7 @@ test('SPEC-178 pageshow does not sign out when localStorage is blocked or write-
   // 2. Readable but write-blocked storage (QuotaExceededError on setItem).
   const quotaListeners = new Map();
   let quotaSignedOut = 0;
-  const quotaCtx = nodeVm.createContext({
+  const quotaCtx = createPage({
     window: { addEventListener: (name, fn) => quotaListeners.set(name, fn) },
     document: { getElementById: () => null, addEventListener() {} },
     localStorage: {
@@ -539,7 +554,7 @@ test('SPEC-178 saveRaceGoal ignores late response after sign-out and loadSpendin
   elements['race-target'].value = '1:55:00';
   let session = { generation: 1 };
   const saveGate = deferred();
-  const raceCtx = nodeVm.createContext({
+  const raceCtx = createPage({
     document: { getElementById: id => elements[id] },
     appApi: { apiPut: () => saveGate.promise, apiDelete: async () => ({}) },
     appCalendar: { localDateISO: () => '2026-06-01' },
@@ -564,7 +579,7 @@ test('SPEC-178 saveRaceGoal ignores late response after sign-out and loadSpendin
   // 2. loadSpendingData arriving while on another tab marks shoes panel stale.
   const spendElements = nodes();
   const stale = [];
-  const spendCtx = nodeVm.createContext({
+  const spendCtx = createPage({
     document: { getElementById: id => spendElements[id], querySelector: () => ({ dataset: { panel: 'runs' } }) },
     coreData: { spendingSummary: null, monthlySpending: [], shoes: [], retiredShoes: [] },
     appApi: { apiGet: async () => ({ total_paid: 100, total_original: 200, savings: 100, average_discount_percent: 50, average_monthly_paid: 100, month_span: 1, start_month: '2026-01', highest_month: null, monthly: [] }) },
@@ -585,11 +600,11 @@ test('SPEC-178 sign-out resets clear dashboard, history pager, goal overview and
   const workspaceHistory = { request: 0, cursor: 'cursor-1' };
   const { elements, context } = runResets(['dashboard', 'goal-progress', 'workspace-history', 'agent-models'], {
     goalFormVersion: 1,
-    goalProgressRequestId: 0,
+    goalProgressRequests: requestTracker(),
     setGoalSettingsOpen() {},
     setGoalSettingsStatus() {},
     workspaceHistory,
-    agentModelsRequestId: 0,
+    agentModelsRequests: requestTracker(),
     resourceStore: { invalidate() {} },
   });
   for (const id of ['summary-cards', 'shoe-alerts', 'category-summary', 'shoe-table', 'retired-table', 'goal-overview', 'workspace-history']) {
@@ -599,8 +614,8 @@ test('SPEC-178 sign-out resets clear dashboard, history pager, goal overview and
   assert.equal(elements['history-more'].hidden, true);
   assert.equal(workspaceHistory.request, 1);
   assert.equal(workspaceHistory.cursor, null);
-  assert.equal(context.runTotalsRequestId, 1);
-  assert.equal(context.agentModelsRequestId, 1);
+  assert.equal(context.runTotalsRequests.current(), 1);
+  assert.equal(context.agentModelsRequests.current(), 1);
   assert.equal(elements['agent-refresh-btn'].disabled, false);
 });
 
@@ -609,7 +624,7 @@ test('SPEC-178 calendar rollover reloads shoe forecasts when shoes were loaded a
   const dateElements = Object.fromEntries(['run-date', 'run-month', 'edit-run-date', 'strava-start-date', 'strava-end-date']
     .map(id => [id, { id, value: '', max: '' }]));
   const loads = [];
-  const dateCtx = nodeVm.createContext({
+  const dateCtx = createPage({
     window: new EventTarget(), console,
     document: { getElementById: id => dateElements[id] || null, addEventListener() {} },
     registerFeatureReset() {}, captureAuthSession: () => ({ token: 'tok' }),
@@ -626,7 +641,7 @@ test('SPEC-178 calendar rollover reloads shoe forecasts when shoes were loaded a
   const monthlyElements = nodes();
   monthlyElements['year-select'].value = '2026';
   const readResources = [];
-  const monthlyCtx = nodeVm.createContext({
+  const monthlyCtx = createPage({
     document: { getElementById: id => monthlyElements[id], querySelector: () => ({ dataset: { panel: 'monthly' } }) },
     coreData: { monthlyMileages: [{ year: 2026, month: 3, mileage: 100 }], runningGoal: { start_year: 2026 }, shoes: [], retiredShoes: [] },
     appCalendar: { appCalendarDate: () => ({ year: 2026, month: 3, day: 15 }), localDateISO: () => '2026-03-15' },
@@ -653,7 +668,7 @@ test('SPEC-178 account action locks suppress concurrent duplicate saves and rele
   elements['timezone-select'].value = 'Asia/Tokyo';
   let calls = 0;
   const gate = deferred();
-  const context = nodeVm.createContext({
+  const context = createPage({
     document: { getElementById: id => elements[id], querySelectorAll: () => [] },
     window: new EventTarget(), CustomEvent,
     appApi: {
@@ -696,6 +711,7 @@ test('SPEC-178 Strava inputs unlock when reopening after successful import or mi
       add(name) { this.names.add(name); },
       remove(name) { this.names.delete(name); },
       contains(name) { return this.names.has(name); },
+      toggle(name, on) { this[on ? 'add' : 'remove'](name); },
     },
     replaceChildren() { this.innerHTML = ''; },
     querySelectorAll: () => [],
@@ -706,7 +722,7 @@ test('SPEC-178 Strava inputs unlock when reopening after successful import or mi
     transport: { upload: () => { const g = deferred(); uploadGates.push(g); return g.promise; } },
     session: { capture: () => session, current: value => value === session },
   });
-  const context = nodeVm.createContext({
+  const context = createPage({
     document: { getElementById: id => elements[id], querySelectorAll: () => [] },
     FormData: class { append() {} },
     alert() {}, console,
@@ -743,6 +759,19 @@ test('SPEC-178 Strava inputs unlock when reopening after successful import or mi
   context.openStravaModal();
   for (const id of inputIds) assert.equal(elements[id].disabled, false, `${id} unlocked after successful import`);
 
+  // SPEC-193: a refused import says why in the open window and can be sent again.
+  elements['strava-file'].files = [file];
+  elements['strava-start-date'].value = '2026-12-01';
+  elements['strava-end-date'].value = '2026-12-26';
+  controller.state.preview = { gear_groups: [], manual_conflicts: [], duration_backfill_count: 1 };
+  controller.state.key = context.stravaInputKey(file, '2026-12-01', '2026-12-26', false);
+  const refused = context.importStrava();
+  uploadGates[1].reject(new Error('匯入失敗：檔案已變更'));
+  await refused;
+  assert.deepEqual([elements['strava-error'].textContent, elements['strava-error'].style.display], ['匯入失敗：檔案已變更', 'block']);
+  assert.equal(elements['strava-import-btn'].disabled, false);
+  for (const id of inputIds) assert.equal(elements[id].disabled, false, `${id} unlocked after a refused import`);
+
   // 2. Closing modal mid-import and reopening must also leave all 4 controls unlocked.
   elements['strava-file'].files = [file];
   elements['strava-start-date'].value = '2026-12-01';
@@ -754,6 +783,6 @@ test('SPEC-178 Strava inputs unlock when reopening after successful import or mi
   context.closeStravaModal();
   context.openStravaModal();
   for (const id of inputIds) assert.equal(elements[id].disabled, false, `${id} unlocked after mid-import close`);
-  uploadGates[1].reject(Object.assign(new Error('aborted'), { name: 'AbortError' }));
+  uploadGates[2].reject(Object.assign(new Error('aborted'), { name: 'AbortError' }));
   await secondImport;
 });

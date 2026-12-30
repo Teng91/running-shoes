@@ -2,7 +2,7 @@
 async function readJsonEventStream(response, { signal, isCurrent = () => true, onEvent }) {
   const session = appApi.responseSession(response);
   const guard = () => {
-    requireAuthSession(session);
+    appSession.requireAuthSession(session);
     if (signal?.aborted || !isCurrent()) throw new DOMException('串流已取消', 'AbortError');
   };
   guard();

@@ -82,7 +82,7 @@ function initializeAppUpdates() {
 
 // SPEC-059: never reload over work that the reload would interrupt or lose. Form drafts and
 // completed AI turns survive a reload; a streaming answer, an open dialog or typed text do not.
-// SPEC-135: each feature registers its own check (registerBusyCheck); this script names none.
+// SPEC-135: each feature registers its own check (appFeatures.registerBusyCheck); this script names none.
 function appUpdateBusy() {
   return Boolean(document.querySelector('.modal-overlay.active')) || appFeatures.featureBusy();
 }
@@ -115,9 +115,11 @@ function dismissAppUpdate() {
 }
 
 // SPEC-113: this feature's delegated UI actions; markup names them with data-click and the like.
-registerUiActions({
+appFeatures.registerUiActions({
   click: {
     'apply-app-update': () => applyAppUpdate(),
     'dismiss-app-update': () => dismissAppUpdate(),
   },
 });
+
+appBoot.registerBootTask('app-updates', initializeAppUpdates, 80);

@@ -4,19 +4,26 @@ function monthRuns() {
   const month = runLog.selectedRunMonth();
   return runLog.runPage().rows.filter(run => run.date.slice(0, 7) === month);
 }
-let shoeAnalyticsRequestId = 0;
+const shoeAnalyticsRequests = appRequests.create();
 // SPEC-156: only this script loads dashboard analytics, so only it counts their requests; a
 // data change elsewhere invalidates the 'dashboard-analytics' resource instead.
-let dashboardAnalyticsRequest = 0;
+const dashboardAnalyticsRequests = appRequests.create();
 // SPEC-190: the month whose insight cards are on screen. They stay while they are read again: a loading
 // line in their place moved the calendar and the run list up and down, away from a press on its way.
 let insightsMonth = null;
-registerFeatureReset('run-insights', () => {
-  resourceStore?.invalidate(['dashboard-analytics', 'home-summary']);
-  dashboardAnalyticsRequest += 1;
+appFeatures.registerFeatureReset('run-insights', () => {
+  appResources.store?.invalidate(['dashboard-analytics', 'home-summary']);
+  dashboardAnalyticsRequests.invalidate();
   insightsMonth = null;
-  homeSummaryRequestId += 1;
+  homeSummaryRequests.invalidate();
   document.getElementById('dashboard-insights').replaceChildren();
+  for (const id of ['run-stats', 'run-calendar', 'run-table', 'run-shoe-legend']) {
+    document.getElementById(id).replaceChildren();
+  }
+  document.getElementById('run-table-title').textContent = '跑步紀錄'; // as in the empty shell
+  document.getElementById('run-page-label').textContent = '';
+  document.getElementById('run-paging').hidden = true;
+  document.getElementById('run-clear-day').hidden = true;
   document.getElementById('shoe-suggestion')?.replaceChildren();
   const suggestion = document.getElementById('shoe-suggestion');
   if (suggestion) suggestion.hidden = true;
@@ -79,28 +86,28 @@ function renderRunLog() {
 
 async function loadDashboardAnalytics(month) {
   const target = document.getElementById('dashboard-insights');
-  if (!target || !captureAuthSession().token) return;
-  const session = captureAuthSession();
+  if (!target || !appSession.captureAuthSession().token) return;
+  const session = appSession.captureAuthSession();
   const cachePrefix = `${session.generation}|${appCalendar.localDateISO()}|`;
   const cacheKey = `${cachePrefix}${month}`;
-  const requestId = ++dashboardAnalyticsRequest;
+  const requestId = dashboardAnalyticsRequests.begin();
   if (insightsMonth !== month) {
     insightsMonth = null;
     target.innerHTML = '<div class="insight-card"><div class="insight-card-sub">分析載入中…</div></div>';
   }
   try {
     const [year, monthNumber] = month.split('-').map(Number);
-    const result = await resourceStore.read('dashboard-analytics', { key: cacheKey, refresh: false, ownMessage: true,
+    const result = await appResources.store.read('dashboard-analytics', { key: cacheKey, refresh: false, ownMessage: true,
       loader: () => appApi.apiGet(`/analytics/dashboard?year=${year}&month=${monthNumber}`) });
     await new Promise(appShell.afterPress);
-    if (!resourceStore.current(result)) return;
+    if (!appResources.store.current(result)) return;
     if (result.status === 'rejected') throw result.error;
     const data = result.value;
-    if (!isCurrentAuthSession(session) || requestId !== dashboardAnalyticsRequest || runLog.selectedRunMonth() !== month) return;
+    if (!appSession.isCurrentAuthSession(session) || !dashboardAnalyticsRequests.owns(requestId) || runLog.selectedRunMonth() !== month) return;
     renderDashboardInsights(data);
     insightsMonth = month;
   } catch (error) {
-    if (!isCurrentAuthSession(session) || requestId !== dashboardAnalyticsRequest) return;
+    if (!appSession.isCurrentAuthSession(session) || !dashboardAnalyticsRequests.owns(requestId)) return;
     appShell.markPanelStale('runs'); // read again the next time the run log is shown
     insightsMonth = null;
     target.innerHTML = `<div class="insight-alert warning">進階分析暫時無法載入：${esc(error.message || '未知錯誤')}</div>`;
@@ -198,7 +205,7 @@ function renderRunShoeChart(shoeStats) {
 async function openShoeAnalytics(shoeId) {
   const modal = document.getElementById('shoe-analysis-modal');
   const content = document.getElementById('shoe-analysis-content');
-  const requestId = ++shoeAnalyticsRequestId;
+  const requestId = shoeAnalyticsRequests.begin();
   document.getElementById('shoe-analysis-title').textContent = '跑鞋分析';
   document.getElementById('shoe-analysis-sub').textContent = '';
   modal.classList.add('active');
@@ -206,17 +213,17 @@ async function openShoeAnalytics(shoeId) {
   try {
     const data = await appApi.apiGet(`/shoes/${shoeId}/analytics`);
     await new Promise(appShell.afterPress); // the dialog grows and moves its close button
-    if (requestId !== shoeAnalyticsRequestId || !modal.classList.contains('active')) return;
+    if (!shoeAnalyticsRequests.owns(requestId) || !modal.classList.contains('active')) return;
     renderShoeAnalytics(data);
   } catch (error) {
     await new Promise(appShell.afterPress);
-    if (requestId !== shoeAnalyticsRequestId || !modal.classList.contains('active')) return;
+    if (!shoeAnalyticsRequests.owns(requestId) || !modal.classList.contains('active')) return;
     content.innerHTML = `<div class="insight-alert warning">分析載入失敗：${esc(error.message || '未知錯誤')}</div>`;
   }
 }
 
 function closeShoeAnalytics() {
-  shoeAnalyticsRequestId += 1;
+  shoeAnalyticsRequests.invalidate();
   document.getElementById('shoe-analysis-modal').classList.remove('active');
   const title = document.getElementById('shoe-analysis-title');
   const sub = document.getElementById('shoe-analysis-sub');
@@ -259,7 +266,7 @@ function renderShoeAnalytics(data) {
 
 // ====== Next-shoe suggestion ======
 // The ranking comes from /analytics/home; this only lays it out.
-let homeSummaryRequestId = 0;
+const homeSummaryRequests = appRequests.create();
 
 function renderShoeSuggestion(suggestion) {
   const target = document.getElementById('shoe-suggestion');
@@ -279,25 +286,25 @@ function renderShoeSuggestion(suggestion) {
 }
 
 async function renderHomeSummary() {
-  const requestId = ++homeSummaryRequestId;
+  const requestId = homeSummaryRequests.begin();
   // Keyed by the local date: rest days change at midnight.
   const summary = await appShell.loadPanelData('runs', 'home-summary', {
     path: '/analytics/home', key: appCalendar.localDateISO(), label: '選鞋建議',
     valid: value => Array.isArray(value?.suggestion),
-    isLatest: () => requestId === homeSummaryRequestId,
+    isLatest: () => homeSummaryRequests.owns(requestId),
   });
   if (!summary) return;
   renderShoeSuggestion(summary.suggestion);
 }
 
 // SPEC-101: the runs tab shows this month's log and the home summary.
-registerPanel('runs', { render: () => { renderRunLog(); renderHomeSummary(); } });
+appFeatures.registerPanel('runs', { render: () => { renderRunLog(); renderHomeSummary(); } });
 
 // SPEC-135: Escape closes this dialog through the shared registry (app-lifecycle.js).
-registerDialog('shoe-analysis-modal', { close: closeShoeAnalytics, backdrop: true });
+appFeatures.registerDialog('shoe-analysis-modal', { close: closeShoeAnalytics, backdrop: true });
 
 // SPEC-113: this feature's delegated UI actions; markup names them with data-click and the like.
-registerUiActions({
+appFeatures.registerUiActions({
   click: {
     'select-calendar-date': (element, event) => selectRunCalendarDate(element.dataset.date, event),
     'open-shoe-analytics': element => openShoeAnalytics(Number(element.dataset.shoeId)),
@@ -306,4 +313,4 @@ registerUiActions({
 });
 
 // SPEC-145: new Strava import history (app-strava.js) reaches the run log through appShell.refreshPanels.
-registerDataHooks({ refreshed: resource => { if (resource === 'strava-history') renderStravaStatus(); } });
+appFeatures.registerDataHooks({ refreshed: resource => { if (resource === 'strava-history') renderStravaStatus(); } });

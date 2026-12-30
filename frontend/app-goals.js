@@ -1,10 +1,10 @@
 // Goal presentation consumes the same backend policy as dashboard and reports.
-let goalProgressRequestId = 0;
+const goalProgressRequests = appRequests.create();
 let goalYearShown = null; // SPEC-190: its progress stays while it is read again, so the charts below stay put
 
-registerFeatureReset('goal-progress', () => {
-  resourceStore?.invalidate(['goal-progress']);
-  goalProgressRequestId += 1;
+appFeatures.registerFeatureReset('goal-progress', () => {
+  appResources.store?.invalidate(['goal-progress']);
+  goalProgressRequests.invalidate();
   goalYearShown = null;
   document.getElementById('save-goal-btn').disabled = false;
   document.getElementById('goal-settings-status').textContent = '';
@@ -74,7 +74,7 @@ function toggleGoalSettings(open) {
   // Cancel discards the unsaved draft and returns to the saved goal.
   appForms.getFormDraft('goal').reset();
   prepareGoalForm();
-  persistWorkspaceDrafts();
+  appWorkspace.persistWorkspaceDrafts();
   setGoalSettingsOpen(false);
   document.getElementById('goal-edit-toggle').focus();
 }
@@ -87,8 +87,8 @@ function renderGoalProgress() {
 }
 
 async function loadGoalProgress(year) {
-  const session = captureAuthSession();
-  const requestId = ++goalProgressRequestId;
+  const session = appSession.captureAuthSession();
+  const requestId = goalProgressRequests.begin();
   const key = `${session.generation}|${coreData.runningGoal.version}|${appCalendar.localDateISO()}|${year}`;
   const target = document.getElementById('goal-overview');
   if (goalYearShown !== year) {
@@ -96,20 +96,20 @@ async function loadGoalProgress(year) {
     target.innerHTML = '<div class="goal-card"><div class="card-sub">目標進度載入中…</div></div>';
   }
   try {
-    const result = await resourceStore.read('goal-progress', { key, refresh: false, ownMessage: true,
+    const result = await appResources.store.read('goal-progress', { key, refresh: false, ownMessage: true,
       loader: async () => {
         const value = await appApi.apiGet(`/running-goal/year?year=${year}`);
         if (value?.year !== year || !Array.isArray(value.months)) throw new Error('年度目標資料格式錯誤');
         return value;
       } });
     await new Promise(appShell.afterPress);
-    if (!resourceStore.current(result)) return;
+    if (!appResources.store.current(result)) return;
     if (result.status === 'rejected') throw result.error;
-    if (!isCurrentAuthSession(session) || requestId !== goalProgressRequestId || analysisYear() !== year) return;
+    if (!appSession.isCurrentAuthSession(session) || !goalProgressRequests.owns(requestId) || analysisYear() !== year) return;
     renderGoalOverview(result.value);
     goalYearShown = year;
   } catch (error) {
-    if (error.name === 'AbortError' || !isCurrentAuthSession(session) || requestId !== goalProgressRequestId) return;
+    if (error.name === 'AbortError' || !appSession.isCurrentAuthSession(session) || !goalProgressRequests.owns(requestId)) return;
     appShell.markPanelStale('monthly');
     goalYearShown = null;
     target.innerHTML = `<div class="goal-card"><div class="card-sub">目標載入失敗：${esc(error.message)}</div><button class="btn btn-sm btn-edit" data-click="render-goal-progress">重試</button></div>`;
@@ -201,12 +201,12 @@ async function saveRunningGoal() {
   try {
     const goal = await appApi.apiPut('/running-goal', payload);
     if (!operations.owns('save', operation)) return;
-    invalidateDataResources(['goal', 'goal-progress', 'dashboard-analytics', 'training-trends', 'year-review']);
+    appResources.invalidateDataResources(['goal', 'goal-progress', 'dashboard-analytics', 'training-trends', 'year-review']);
     const serverValues = goalFormValues(goal);
-    applyCoreResource('goal', goal);
+    appResources.applyCoreResource('goal', goal);
     const values = appForms.getFormDraft('goal').acknowledge(serverValues, operation.form, appForms.readForm(Object.keys(serverValues)));
     for (const [id, value] of Object.entries(values)) setGoalField(id, value);
-    persistWorkspaceDrafts();
+    appWorkspace.persistWorkspaceDrafts();
     const newerInput = Object.keys(values).some(id => values[id] !== serverValues[id]);
     status.textContent = newerInput ? '目標已儲存；新的變更尚未儲存。' : '目標已儲存。';
     if (!newerInput) {
@@ -226,22 +226,22 @@ async function saveRunningGoal() {
 // SPEC-101: the goal form takes its baseline before the monthly tab becomes interactive.
 // SPEC-145: goal progress is drawn by this monthly panel hook; it loads after the monthly
 // charts, which fill the year selector it reads.
-registerPanel('monthly', { enter: () => prepareGoalForm(), render: () => renderGoalProgress() });
+appFeatures.registerPanel('monthly', { enter: () => prepareGoalForm(), render: () => renderGoalProgress() });
 
 // SPEC-106: invalidating the goal drops goal progress and the trends that draw its pace line.
-registerResourceCache('goal', () => {
-  goalProgressRequestId++; resourceStore.invalidate(['goal-progress', 'training-trends']);
+appResources.registerResourceCache('goal', () => {
+  goalProgressRequests.invalidate(); appResources.store.invalidate(['goal-progress', 'training-trends']);
 });
 
 // SPEC-107: the goal form is a workspace draft while it differs from the saved goal.
-registerWorkspaceForm('goal', ['goal-start-year', 'goal-monthly-km'], {
+appWorkspace.registerWorkspaceForm('goal', ['goal-start-year', 'goal-monthly-km'], {
   isDraft: values => Boolean(values['goal-monthly-km']) && !appForms.formSnapshotMatches(values, goalFormValues(coreData.runningGoal)),
   restore: (id, value) => { prepareGoalForm(); setGoalField(id, value); },
   reset: () => { appForms.getFormDraft('goal').reset(); prepareGoalForm(); },
 });
 
 // SPEC-113: this feature's delegated UI actions; markup names them with data-click and the like.
-registerUiActions({
+appFeatures.registerUiActions({
   click: {
     'goal-settings': element => toggleGoalSettings(element.dataset.open === 'true'),
     // SPEC-154: the getting-started card's 設定目標 opens the settings on the analysis tab.

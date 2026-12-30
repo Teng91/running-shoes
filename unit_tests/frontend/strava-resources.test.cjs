@@ -92,7 +92,7 @@ test('SPEC-025 dashboard renders fast resources while a peer remains pending', a
     goalProgressCache: new Map(), refreshPanels: () => renders++, hideAppBoot: () => boots++, loadStravaHistory() {},
     apiGet: async url => url === '/running-goal' ? slow.promise : [], fetchRunPage: async () => ({ rows: [{ id: 42 }], hasMore: false }) });
   vm.runInContext(`let selectedYear;
-    let spendingLoadRequestId=0, spendingLoadPending=false, goalProgressRequestId=0;
+    let spendingLoadRequests = appRequests.create(), spendingLoadPending=false, goalProgressRequests = appRequests.create();
     ${panelWiring()}
     ${extract('loadData')}`, context);
   const loading = context.loadData(); await flush();

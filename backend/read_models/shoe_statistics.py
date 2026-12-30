@@ -124,6 +124,14 @@ def shoe_run_statistics(
     if not include_details:
         return result
 
+    _add_shoe_details(db, user_id, shoe_ids, as_of, result)
+    return result
+
+
+def _add_shoe_details(db: Session, user_id: int, shoe_ids: list[int], as_of: date, result: dict[int, dict]) -> None:
+    """Add the bounded calendar history and latest twelve runs for each shoe."""
+    scope = (Run.user_id == user_id, Run.shoe_id.in_(shoe_ids))
+
     month_index = as_of.year * 12 + as_of.month - 1
     start_year, start_month = divmod(month_index - 11, 12)
     next_year, next_month = divmod(month_index + 1, 12)
@@ -170,7 +178,6 @@ def shoe_run_statistics(
              # The shoe's own history lists every activity, labelled (SPEC-098).
              "activity_type": row.activity_type}
         )
-    return result
 
 
 def forecasts_for_shoes(

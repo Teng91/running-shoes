@@ -4,12 +4,13 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
 const vm = require('node:vm');
-let createRunController, createFormOperations, matchesSnapshot, createFormDraft, createResourceStore, createCoreDataStore;
+let createRunController, createFormOperations, matchesSnapshot, createFormDraft, createResourceStore, createCoreDataStore, createShoeSaveController;
 require('node:test').before(async () => {
   ({ createRunController } = await import('../../frontend/runtime/run-controller.mjs'));
   ({ createFormOperations, matchesSnapshot, createFormDraft } = await import('../../frontend/runtime/form-operations.mjs'));
   ({ createResourceStore } = await import('../../frontend/runtime/resource-store.mjs'));
   ({ createCoreDataStore } = await import('../../frontend/runtime/core-data.mjs'));
+  ({ createShoeSaveController } = await import('../../frontend/runtime/shoe-save-controller.mjs'));
 });
 
 const CORE_FIELDS = ['shoes', 'retiredShoes', 'monthlyMileages', 'runningGoal', 'stravaImports', 'spendingSummary', 'monthlySpending'];
@@ -33,7 +34,7 @@ function seedCoreData(context, fields) {
 function featureContext(globals = {}) {
   const { core, rest } = splitCoreFixtures(globals);
   const context = vm.createContext({ structuredClone, formSnapshotMatches: matchesSnapshot,
-    dashboardAnalyticsCache: new Map(), dashboardAnalyticsRequest: 0, inlineEditors: new Map(), inlineTableRows: new Map(),
+    dashboardAnalyticsCache: new Map(), dashboardAnalyticsRequests: requestTracker(), inlineEditors: new Map(), inlineTableRows: new Map(),
     captureAuthSession: () => ({}), isCurrentAuthSession: () => true,
     // SPEC-101: a whole feature script registers its panel hooks on load; panelWiring() replaces these.
     registerPanel() {}, registerResourceReader() {}, registerDataHooks() {}, workspaceDataArrived() {},
@@ -45,6 +46,8 @@ function featureContext(globals = {}) {
     registerUiActions() {},
     // SPEC-135: whole scripts register their dialogs and update busy checks on load.
     registerDialog() {}, registerBusyCheck() {},
+    // SPEC-193: whole scripts register their start-up task on load.
+    registerBootTask() {},
     // SPEC-186: nobody presses a button while a test runs, unless it installs the real afterPress.
     afterPress: draw => draw(),
     // Workspace draft hooks and boot overlay load before feature scripts in assets.json.
@@ -53,6 +56,8 @@ function featureContext(globals = {}) {
     analysisYear: () => contextBinding(context, 'selectedYear') ?? null,
     getSelectedCategories: () => [], ...rest });
   seedCoreData(context, core);
+  // First, so the code extracted below finds the namespaces; a member resolves only when it is read.
+  installApiNamespace(context);
   context.seedCoreData = fields => seedCoreData(context, fields);
   const drafts = new Map();
   context.getFormDraft = name => {
@@ -78,14 +83,15 @@ function featureContext(globals = {}) {
   vm.runInContext(source.match(/const RUN_ACTIVITY_TYPES = [^\n]+\n(?:const RUN_[A-Z_]+ = [^\n]+\n){3}/)[0]
     + ['allRunShoes', 'runShoe', 'prePurchaseWarning', 'updateRunDateWarning', 'lastActivityTypeForShoe', 'runActivityLabel', 'updateRunActivityHint', 'updateRunFormHints'].map(extract).join('\n'), context);
   // SPEC-187, SPEC-188: every shoe edit asks which version it continues from; a test starts without saves.
-  vm.runInContext('const shoeSaves = new Map();\n' + ['saveShoe', 'ownLaterSave', 'reloadedShoe', 'versionToContinue'].map(extract).join('\n'), context);
+  context.shoeSaveController = createShoeSaveController({ save: (shoe, changes, expected_version) =>
+    context.appApi.apiPut('/shoes/' + shoe.id, { ...changes, expected_version }) });
+  vm.runInContext(['saveShoe', 'ownLaterSave', 'reloadedShoe', 'versionToContinue'].map(extract).join('\n'), context);
   // SPEC-093, SPEC-147: calendar days come from the account's zone, shared by every feature.
   installAccountCalendar(context);
   // SPEC-106: features register their cache hooks when they load; install them like initializeDataResources().
-  vm.runInContext(`const resourceCacheHooks = [];\n${extract('registerResourceCache')}\n${featureRegistrations(/^registerResourceCache\(/gm)}`, context);
+  vm.runInContext(`const resourceCacheHooks = [];\n${extract('registerResourceCache')}\n${featureRegistrations(/^appResources\.registerResourceCache\(/gm)}`, context);
   context.registerResourceCaches();
   installFormatNamespaces(context);
-  installApiNamespace(context);
   // SPEC-112: what a test passes in wins over the shared helpers installed above (for example a
   // prepareGoalForm or updateRunActivityHint spy), so a test never has to re-assign it afterwards.
   for (const [name, value] of Object.entries(rest)) {
@@ -143,7 +149,11 @@ function installFormatNamespaces(context) {
 // reads it, so a test keeps passing doubles as apiGet, localDateISO, runShoe or refreshPanels,
 // even when it replaces one after creating the context.
 const NAMESPACES = ['appApi', 'appStorage', 'runRules', 'appCalendar', 'runLog', 'appShell', 'appForms',
-  'appInlineEdits', 'appCharts', 'appFeatures'];
+  'appInlineEdits', 'appCharts', 'appFeatures', 'appSession', 'appAuth', 'appWorkspace', 'appBoot', 'appResources',
+  'appDates', 'appAccount'];
+// The members whose binding has another name in its own script.
+const MEMBER_BINDINGS = { appResources: { store: 'resourceStore' },
+  appAccount: { operations: 'accountOperations', timeZone: 'accountTimeZone' } };
 
 // A name the test gave the context: a property, or a `const`/`let` it ran there (RUN_ACTIVITY_TYPES).
 function contextBinding(context, key) {
@@ -205,6 +215,11 @@ function sharedRequestHelpers(context) {
   };
 }
 
+// What a whole script registers while it loads, for a test that does not look at it.
+const REGISTRATIONS = Object.fromEntries(['registerFeatureReset', 'registerPanel', 'registerResourceReader', 'registerDataHooks',
+  'registerDialog', 'registerBusyCheck', 'registerUiActions', 'registerResourceCache', 'registerBootTask', 'registerWorkspaceForm',
+  'registerWorkspaceRuns', 'registerWorkspaceEditor', 'onWorkspaceModalOpen', 'onAuthView'].map(name => [name, () => {}]));
+
 function chartDoubles(context) {
   const charts = () => (Object.prototype.hasOwnProperty.call(context, 'chartInstances') ? context.chartInstances : (context.chartInstances = {}));
   const dropCharts = (...keys) => keys.forEach(key => { charts()[key]?.destroy?.(); delete charts()[key]; });
@@ -220,21 +235,37 @@ function chartDoubles(context) {
     markPanelStale: name => contextBinding(context, 'renderedPanels')?.delete(name),
     withRequestDeadline: (job, _ms, signal) => job(signal),
     afterPress: draw => draw(),
+    ...REGISTRATIONS,
     ...sharedRequestHelpers(context),
   };
 }
 
 // runLog.runPage() is the run controller's page, read-only; a test gives the controller itself.
-function namespaceMember(context, key, doubles) {
+function namespaceMember(context, namespace, member, doubles) {
+  const key = MEMBER_BINDINGS[namespace]?.[member] || member;
   const value = contextBinding(context, key);
   if (value === undefined && key === 'runPage') return () => contextBinding(context, 'runController')?.state;
   if (value === undefined && key in doubles) return doubles[key];
   return value;
 }
 
+// For a plain context that loads whole scripts: every namespace the test did not give itself, and every
+// member missing from the ones it did, is the context's own binding of that name (SPEC-193).
+function installNamespaces(context) {
+  const doubles = chartDoubles(context);
+  for (const name of NAMESPACES) {
+    context[name] = new Proxy(context[name] || {}, {
+      get: (given, key) => (key in given ? given[key] : namespaceMember(context, name, key, doubles)),
+    });
+  }
+  context.appRequests ||= { create: requestTracker };
+  return context;
+}
+
 function installApiNamespace(context) {
   const doubles = chartDoubles(context);
-  for (const name of NAMESPACES) context[name] = new Proxy({}, { get: (_target, key) => namespaceMember(context, key, doubles) });
+  for (const name of NAMESPACES) context[name] = new Proxy({}, { get: (_target, key) => namespaceMember(context, name, key, doubles) });
+  context.appRequests ||= { create: requestTracker }; // SPEC-193: the real ticket contract
   installSessionFields(context);
   return context;
 }
@@ -310,6 +341,13 @@ function extract(name) {
   return source.slice(start, source.indexOf('\n}', start) + 2);
 }
 
+// SPEC-193: the real request tickets of app-lifecycle.js, for a context that needs one of its own.
+let trackerFactory = null;
+function requestTracker() {
+  trackerFactory ||= vm.runInNewContext(`(${extract('createRequestTracker')})`);
+  return trackerFactory();
+}
+
 // SPEC-114: report generation is split into named steps; source checks read all of them.
 function reportGenerationSource() {
   return ['generateReport', 'startReportGeneration', 'isCurrentReport', 'scheduleReportMarkdown', 'handleReportEvent',
@@ -317,7 +355,7 @@ function reportGenerationSource() {
 }
 
 // SPEC-101: the top-level register*() statements of every script, in assets.json order.
-function featureRegistrations(pattern = /^register(?:Panel|ResourceReader|DataHooks)\(/gm) {
+function featureRegistrations(pattern = /^appFeatures\.register(?:Panel|ResourceReader|DataHooks)\(/gm) {
   const statements = [];
   for (const file of scriptPaths) {
     const text = readText(file);
@@ -351,7 +389,8 @@ function transportContext(globals = {}) {
     DOMException, FormData, Blob, AbortController, setTimeout, clearTimeout, registerFeatureReset() {}, registerBusyCheck() {},
     clearCalls: 0, loginCalls: 0, ...globals,
   });
-  vm.runInContext(`let authToken = 'A', currentUser = null, authGeneration = 1;
+  installNamespaces(context);
+  vm.runInContext(`let authToken = 'A', currentUser = null, authGeneration = 1, authPersisted = true;
     ${extract('authTokenClaims')}
     ${extract('captureAuthSession')}
     ${extract('isCurrentAuthSession')}
@@ -365,4 +404,4 @@ function transportContext(globals = {}) {
   return context;
 }
 
-module.exports = { installFormatNamespaces, installApiNamespace, sharedRequestHelpers, runContext, test, assert, fs, path, readText, vm: { ...vm, createContext: featureContext }, htmlSource, scriptPaths, scriptSource, styleSource, source, authOperationContext, streamContext, editContext, tableHeaders, extract, panelWiring, featureRegistrations, reportGenerationSource, transportContext };
+module.exports = { requestTracker, installNamespaces, installFormatNamespaces, installApiNamespace, sharedRequestHelpers, runContext, test, assert, fs, path, readText, vm: { ...vm, createContext: featureContext }, htmlSource, scriptPaths, scriptSource, styleSource, source, authOperationContext, streamContext, editContext, tableHeaders, extract, panelWiring, featureRegistrations, reportGenerationSource, transportContext };

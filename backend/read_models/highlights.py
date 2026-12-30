@@ -8,6 +8,7 @@ from sqlalchemy import func
 from sqlalchemy.orm import Session
 
 from backend import models
+from backend.clock import monday_of
 from backend.read_models import goal_progress
 from backend.read_models.run_statistics import TRAINING_RUN, sum_run_distance
 from backend.read_models.shoe_statistics import shoes_by_status
@@ -126,7 +127,7 @@ def _week_totals(db: Session, user_id: int, runs: list, as_of: date) -> dict[dat
 
     SPEC-192: a week across 1 January counts whole, like the weekly trends, in both years' reviews.
     """
-    mondays = {_monday(date.fromisoformat(day)) for day, _, _ in runs}
+    mondays = {monday_of(date.fromisoformat(day)) for day, _, _ in runs}
     last_day = min(max(mondays) + timedelta(days=6), as_of)
     rows = (
         db.query(models.Run.date, models.Run.km)
@@ -136,14 +137,10 @@ def _week_totals(db: Session, user_id: int, runs: list, as_of: date) -> dict[dat
     )
     totals = dict.fromkeys(mondays, 0.0)
     for day, km in rows:
-        monday = _monday(date.fromisoformat(day))
+        monday = monday_of(date.fromisoformat(day))
         if monday in totals:
             totals[monday] += float(km)
     return totals
-
-
-def _monday(day: date) -> date:
-    return day - timedelta(days=day.weekday())
 
 
 def _records_in(runs: list, weeks: dict[date, float]) -> dict:

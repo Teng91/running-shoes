@@ -30,7 +30,7 @@ function captureAuthSession() {
     generation: authGeneration, token: authToken, name: currentUser,
     account: typeof claims.aid === 'string' ? claims.aid : null,
     expiresAt: Number.isFinite(claims.exp) ? claims.exp * 1000 : null,
-    persisted: typeof authPersisted === 'undefined' ? true : authPersisted,
+    persisted: authPersisted,
   };
 }
 
@@ -77,6 +77,10 @@ function endAuthSession(beforeForget, { persist = true } = {}) {
     appStorage.removeStoredValue('username');
   }
 }
+
+const appSession = Object.freeze({
+  captureAuthSession, isCurrentAuthSession, requireAuthSession, startAuthSession, endAuthSession,
+});
 
 // When the server rejects the token, app-api.js dispatches the window event 'auth-session-expired'
 // and app-auth.js, which owns sign-in, signs out; neither names the other's functions.

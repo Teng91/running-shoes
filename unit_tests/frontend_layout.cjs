@@ -587,7 +587,7 @@ async function run(engine, name) {
             assert.equal(await page.locator(`#${id}.active`).count(), 0, `${name} ${theme} ${width} ${id} closes on Escape`);
           }
           await selectTab(page, 'shoes');
-          await page.evaluate(() => inlineEditRow(inlineTableRows.get('shoe-table'), 0, 'mileage', document.querySelector('#shoe-table .editable')));
+          await page.evaluate(() => inlineEditRow(inlineTableRows.get('shoe-table')[0], 'mileage', document.querySelector('#shoe-table .editable')));
           await assertLayout(page, `${name} ${theme} ${width} shoes inline edit`);
           await page.locator('.inline-input').press('Escape');
           await page.evaluate(() => { document.getElementById('app-view').hidden = true; document.getElementById('auth-view').hidden = false; });

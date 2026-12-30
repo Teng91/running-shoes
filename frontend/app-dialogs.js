@@ -64,10 +64,11 @@ function initializeDialogs() {
     const overlay = active();
     if (overlay && !overlay.contains(event.target)) focusDialog(overlay);
   });
-  registerFeatureReset('dialogs', () => {
+  appFeatures.registerFeatureReset('dialogs', () => {
     overlays.forEach(overlay => overlay.classList.remove('active'));
     returnFocus.clear();
     document.body.classList.remove('dialog-open');
     for (const id of ['app-view', 'auth-view']) document.getElementById(id).inert = false;
   });
 }
+appBoot.registerBootTask('dialogs', initializeDialogs, 60);

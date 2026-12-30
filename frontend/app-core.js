@@ -17,7 +17,10 @@ function holdDraws(delay) {
     pressTimer = null;
     const draws = heldDraws;
     heldDraws = [];
-    draws.forEach(draw => draw());
+    draws.forEach(draw => {
+      try { draw(); }
+      catch (error) { console.error('延後更新畫面失敗：', error); }
+    });
   }, delay);
 }
 
@@ -63,7 +66,7 @@ function refreshPanels(resource = null) {
 function showDataLoadErrors(failed) {
   afterPress(() => { document.getElementById('data-load-error').hidden = !failed; });
 }
-registerDataHooks({ failures: showDataLoadErrors });
+appFeatures.registerDataHooks({ failures: showDataLoadErrors });
 
 // SPEC-156: a feature whose data arrived after its panel was drawn asks for a redraw the next
 // time the panel is shown, instead of editing the shell's cache of drawn panels.
@@ -76,7 +79,7 @@ function markPanelStale(name) {
 // belongs to an ended session, or it failed: the page's load-error banner offers a reload (SPEC-184),
 // and the panel reads it again when it is shown.
 async function loadPanelData(panel, resource, { path, key = '', label, valid, isLatest }) {
-  const result = await resourceStore.read(resource, {
+  const result = await appResources.store.read(resource, {
     key, refresh: false,
     loader: async () => {
       const value = await appApi.apiGet(path);
@@ -85,7 +88,7 @@ async function loadPanelData(panel, resource, { path, key = '', label, valid, is
     },
   });
   await new Promise(afterPress);
-  if (!resourceStore.current(result) || !isLatest()) return null;
+  if (!appResources.store.current(result) || !isLatest()) return null;
   if (result.status === 'fulfilled') return result.value;
   console.error(`載入${label}失敗:`, result.error);
   markPanelStale(panel);
@@ -170,7 +173,7 @@ function applyTheme(theme) {
 function setThemePreference(preference) {
   const previous = currentTheme;
   applyTheme(preference);
-  if (currentTheme === previous || !captureAuthSession().token) return;
+  if (currentTheme === previous || !appSession.captureAuthSession().token) return;
   invalidatePanels();
   renderActivePanel();
 }
@@ -182,10 +185,10 @@ systemLightQuery?.addEventListener?.('change', () => {
 
 applyTheme(themePreference);
 
-registerFeatureReset('panel-rendering', resetPanelRendering);
+appFeatures.registerFeatureReset('panel-rendering', resetPanelRendering);
 
 async function loadData({ mutation = null } = {}) {
-  const session = captureAuthSession();
+  const session = appSession.captureAuthSession();
   // Scopes are taken now: a value loaded for another scope (e.g. a run month the user has
   // since left) is not applied.
   const scopes = {};
@@ -200,40 +203,40 @@ async function loadData({ mutation = null } = {}) {
   }
   readers.goal = () => appApi.apiGet('/running-goal');
   const applyResource = result => {
-    const [accepted] = resourceStore.accept([result], mutation);
-    if (!accepted || !isCurrentAuthSession(session)) return;
+    const [accepted] = appResources.store.accept([result], mutation);
+    if (!accepted || !appSession.isCurrentAuthSession(session)) return;
     const { resource, value } = accepted;
     if (accepted.status === 'rejected') {
       if (accepted.error.name !== 'AbortError') console.error('載入資料失敗:', accepted.error);
       return;
     }
-    if (resource === 'shoes' || resource === 'monthly' || resource === 'goal') applyCoreResource(resource, value);
+    if (resource === 'shoes' || resource === 'monthly' || resource === 'goal') appResources.applyCoreResource(resource, value);
     const reader = appFeatures.resourceReaderFor(resource);
     const current = !reader?.current || reader.current(scopes[resource]);
     if (reader && current) reader.apply(value);
     appFeatures.notifyDataHooks('arrived', resource, value, current);
     refreshPanels(resource);
     // A slow optional source must not hold an otherwise usable screen behind boot.
-    hideAppBoot();
+    appBoot.hideAppBoot();
   };
-  const completion = resourceStore.refresh(mutation, readers, scopes, applyResource);
-  if (resourceStore.policy(mutation).history) appFeatures.notifyDataHooks('history');
+  const completion = appResources.store.refresh(mutation, readers, scopes, applyResource);
+  if (appResources.store.policy(mutation).history) appFeatures.notifyDataHooks('history');
   await completion;
 }
 
 // loadData delivers resources progressively and records errors instead of rejecting.
 // Mutations need an explicit core-data check before reporting refreshed UI.
 async function refreshCoreData(options) {
-  const session = captureAuthSession();
+  const session = appSession.captureAuthSession();
   await loadData(options);
-  if (!isCurrentAuthSession(session)) throw Object.assign(Error('登入狀態已變更'), { name: 'AbortError' });
-  if (resourceStore.policy(options?.mutation).resources.some(resource => resourceStore.getError(resource))) {
+  if (!appSession.isCurrentAuthSession(session)) throw Object.assign(Error('登入狀態已變更'), { name: 'AbortError' });
+  if (appResources.store.policy(options?.mutation).resources.some(resource => appResources.store.getError(resource))) {
     throw new Error('資料讀取尚未完成');
   }
 }
 
 // SPEC-113: this feature's delegated UI actions; markup names them with data-click and the like.
-registerUiActions({
+appFeatures.registerUiActions({
   click: {
     // Navigation tabs already carry data-tab, which also drives their active state.
     'switch-tab': element => switchTab(element.dataset.tab),

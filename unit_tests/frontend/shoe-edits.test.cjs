@@ -36,7 +36,7 @@ function shoeEdits() {
   };
   state.respond = async () => { state.waiting.shift()(); await flush(); };
   state.edit = async (field, value, row = { ...server }) => {
-    await context.inlineEditRow([row], 0, field, { querySelector: () => null, appendChild() {}, closest: () => ({ id: 'shoe-table' }) });
+    await context.inlineEditRow(row, field, { querySelector: () => null, appendChild() {}, closest: () => ({ id: 'shoe-table' }) });
     state.input.value = String(value);
     const saving = state.input.handlers.blur();
     await flush();
@@ -87,6 +87,20 @@ test('SPEC-187 saving, moving or deleting before the inline save arrives continu
   }
 });
 
+test('SPEC-193 pressing twice while the form waits for an earlier save asks and sends once', async () => {
+  for (const action of ['submit', 'move', 'delete']) {
+    const { context, state } = shoeEdits(), row = { ...state.server };
+    let asked = 0;
+    context.confirm = () => { asked++; return true; };
+    void state.edit('mileage', 60, row); await flush();
+    const modal = new context.Modal(); modal.openForEdit(row, false);
+    state.nodes['f-size'].value = 'US 9';
+    const first = modal[action](), second = modal[action](); await flush();
+    await state.respond(); await state.respond(); await Promise.all([first, second]);
+    assert.deepEqual([state.writes.length, asked, state.alerts], [2, action === 'submit' ? 0 : 1, []], action);
+  }
+});
+
 test('SPEC-187 a refused inline save and a change from elsewhere still protect the data', async () => {
   const refused = shoeEdits(), row = { ...refused.state.server };
   refused.state.server.version = 9; // changed on another device
@@ -123,7 +137,7 @@ test('SPEC-187 an edit that waited is not sent after the account changed', async
   state.generation = 2;
   await state.respond(); await saving;
   assert.deepEqual([state.writes.length, state.alerts], [1, []]);
-  assert.match(readText('frontend/app-shoes.js'), /registerFeatureReset\('shoe-editor', \(\) => \{ shoeModal\.close\(\); shoeSaves\.clear\(\); \}\);/);
+  assert.match(readText('frontend/app-shoes.js'), /registerFeatureReset\('shoe-editor', \(\) => \{ shoeModal\.close\(\); shoeSaveController\?\.clear\(\); \}\);/);
 });
 
 test('SPEC-188 a form or a cell opened again before the reload continues from the saved form', async () => {

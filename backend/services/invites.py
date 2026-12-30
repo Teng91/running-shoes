@@ -5,12 +5,13 @@ Only a SHA-256 of each invite code is stored; the plain code is returned once, w
 
 import hashlib
 import secrets
-from datetime import UTC, datetime, timedelta
+from datetime import datetime, timedelta
 
 from sqlalchemy import and_, not_
 from sqlalchemy.orm import Session
 
 from backend import models
+from backend.clock import naive_utc
 from backend.services.errors import Conflict, Invalid, NotFound
 from backend.services.identifiers import allocate_id
 from backend.services.transactions import write_transaction
@@ -33,11 +34,6 @@ def normalize_code(code: str) -> str:
 
 def code_hash(code: str) -> str:
     return hashlib.sha256(normalize_code(code).encode("utf-8")).hexdigest()
-
-
-def _now() -> datetime:
-    # Stored naive in UTC, like the other DateTime columns.
-    return datetime.now(UTC).replace(tzinfo=None)
 
 
 def _iso(value: datetime | None) -> str | None:
@@ -93,7 +89,7 @@ def create_invite(db: Session, *, note: str, max_uses: int, days: int, code: str
         raise Invalid(f"max_uses must be between 1 and {MAX_USES}")
     if not 1 <= days <= MAX_DAYS:
         raise Invalid(f"days must be between 1 and {MAX_DAYS}")
-    now = _now()
+    now = naive_utc()
     with write_transaction(db):
         code = custom or _unused_generated_code(db)
         if db.query(models.Invite).filter(models.Invite.code_hash == code_hash(code)).first():
@@ -108,7 +104,7 @@ def create_invite(db: Session, *, note: str, max_uses: int, days: int, code: str
 
 
 def list_invites(db: Session) -> list[dict]:
-    now = _now()
+    now = naive_utc()
     rows = db.query(models.Invite).order_by(models.Invite.id.desc()).limit(100).all()
     return [_out(invite, now) for invite in rows]
 
@@ -120,7 +116,7 @@ def revoke_invite(db: Session, invite_id: int) -> dict:
             raise NotFound("Invite not found")
         invite.revoked = True
         db.flush()
-        result = _out(invite, _now())
+        result = _out(invite, naive_utc())
     return result
 
 
@@ -140,7 +136,7 @@ def delete_inactive_invites(db: Session) -> dict:
     with write_transaction(db):
         deleted = (
             db.query(models.Invite)
-            .filter(not_(_active_expression(_now())))
+            .filter(not_(_active_expression(naive_utc())))
             .delete(synchronize_session=False)
         )
     return {"deleted": int(deleted)}
@@ -152,7 +148,7 @@ def redeem_invite(db: Session, code: str) -> None:
         raise Invalid(INVALID_INVITE)
     changed = db.query(models.Invite).filter(
         models.Invite.code_hash == code_hash(code),
-        _active_expression(_now()),
+        _active_expression(naive_utc()),
     ).update({models.Invite.used_count: models.Invite.used_count + 1}, synchronize_session=False)
     if not changed:
         raise Invalid(INVALID_INVITE)

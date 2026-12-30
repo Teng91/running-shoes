@@ -50,7 +50,7 @@ def update_monthly_mileage(
     operation_key: OperationKey = None,
 ):
     with service_errors():
-        if operation_key and payload.expected_version is not None:
+        if operation_key:
             return legacy_operation(db, current_user.id, "monthly.update", config, operation_key,
                                     payload.model_dump(exclude_unset=True), entity_id=entry_id)
         return monthly_service.update_monthly_mileage(db, current_user.id, entry_id, payload)
@@ -66,7 +66,7 @@ def delete_monthly_mileage(
     operation_key: OperationKey = None,
 ):
     with service_errors():
-        if operation_key and expected_version is not None:
+        if operation_key:
             return legacy_operation(db, current_user.id, "monthly.delete", config, operation_key,
                                     {}, entity_id=entry_id, expected_version=expected_version)
         return monthly_service.delete_monthly_mileage(

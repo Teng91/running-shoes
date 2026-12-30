@@ -1,19 +1,19 @@
 // Shared provider/model menus; no conversation state or Markdown.
 // SPEC-174: a response that is no longer wanted (signed out, or a newer load) changes nothing.
-let agentModelsRequestId = 0;
+const agentModelsRequests = appRequests.create();
 
-registerFeatureReset('agent-models', () => {
-  agentModelsRequestId += 1;
+appFeatures.registerFeatureReset('agent-models', () => {
+  agentModelsRequests.invalidate();
   const btn = document.getElementById('agent-refresh-btn');
   if (btn) { btn.disabled = false; btn.textContent = '↻ 刷新模型列表'; }
 });
 
 async function loadAgentModels() {
-  const session = captureAuthSession();
-  const requestId = ++agentModelsRequestId;
+  const session = appSession.captureAuthSession();
+  const requestId = agentModelsRequests.begin();
   try {
     const providers = await appApi.apiGet('/agent/providers');
-    if (!isCurrentAuthSession(session) || requestId !== agentModelsRequestId) return;
+    if (!appSession.isCurrentAuthSession(session) || !agentModelsRequests.owns(requestId)) return;
     const orProv = providers.find(p => p.id === 'openrouter');
     if (!orProv) return;
     for (const selectId of ['agent-model', 'report-model']) {
@@ -40,7 +40,7 @@ async function loadAgentModels() {
       modelSel.disabled = !orProv.models.length || modelSel.dataset.locked === 'true';
     }
   } catch (e) {
-    if (e.name === 'AbortError' || !isCurrentAuthSession(session)) return;
+    if (e.name === 'AbortError' || !appSession.isCurrentAuthSession(session)) return;
     console.error('載入模型清單失敗:', e);
   }
 }
@@ -68,7 +68,7 @@ async function refreshAgentModels() {
 }
 
 // SPEC-113: this feature's delegated UI actions; markup names them with data-click and the like.
-registerUiActions({
+appFeatures.registerUiActions({
   click: {
     'refresh-models': () => refreshAgentModels(),
   },

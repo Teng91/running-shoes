@@ -1,6 +1,7 @@
 // SPEC-086: the model's reasoning streams into a block above the answer.
 const nodeVm = require('node:vm');
-const { test, assert, readText, extract, installApiNamespace } = require('./helpers.cjs');
+const { installNamespaces, test, assert, readText, extract, installApiNamespace } = require('./helpers.cjs');
+const createPage = globals => installNamespaces(nodeVm.createContext(globals));
 
 class FakeText {
   constructor(data) { this.data = data; this.parentNode = null; }
@@ -83,7 +84,7 @@ function agentContext() {
   const encoder = new TextEncoder();
   let streamController;
   const requests = [];
-  const context = nodeVm.createContext({
+  const context = createPage({
     DOMException, TextDecoder, AbortController, URL, console,
     Date: { now: () => clock.now },
     setInterval: callback => { const id = timers.size + 1; timers.set(id, callback); return id; },
@@ -231,7 +232,7 @@ test('SPEC-086 a model that never thinks out loud still shows the waiting second
 test('SPEC-172 the Enter that picks an input-method candidate never sends the question', () => {
   let actions;
   const sent = [];
-  const context = nodeVm.createContext({ console, registerFeatureReset() {}, registerBusyCheck() {}, onAuthView() {},
+  const context = createPage({ console, registerFeatureReset() {}, registerBusyCheck() {}, onAuthView() {},
     registerUiActions: value => { actions = value; }, document: { getElementById: () => null } });
   nodeVm.runInContext(readText('frontend/app-agent.js'), context);
   context.sendAgentMessage = () => sent.push('sent');

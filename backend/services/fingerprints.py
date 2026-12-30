@@ -1,9 +1,5 @@
-"""Canonical payload fingerprints shared by receipts, backups and import plans."""
+"""Compatibility import for the shared pure payload fingerprint helper."""
 
-import hashlib
-import json
+from backend.fingerprints import payload_hash
 
-
-def payload_hash(payload: dict) -> str:
-    canonical = json.dumps(payload, sort_keys=True, separators=(",", ":"), allow_nan=False)
-    return hashlib.sha256(canonical.encode("utf-8")).hexdigest()
+__all__ = ["payload_hash"]

@@ -1,25 +1,25 @@
 // ── 月報 ──────────────────────────────────────────────────────
 // Report request identities (SPEC-109: owned here, the only script that uses them).
-let reportLoadRequestId = 0;
+const reportLoadRequests = appRequests.create();
 let reportLoadController = null;
-let reportGenerationRequestId = 0;
+const reportGenerationRequests = appRequests.create();
 let reportGenerationController = null;
 // SPEC-133: an older history response that arrives last never replaces a newer one.
-let reportHistoryRequestId = 0;
+const reportHistoryRequests = appRequests.create();
 // SPEC-174: until someone picks a month, the field follows the account's last complete month.
 let reportMonthPicked = false;
 // SPEC-186: the month asked for last, shown again when the field is left with an unfinished year.
 let reportMonthLoaded = null;
 // SPEC-135: a report still generating postpones an automatic update (SPEC-059).
-registerBusyCheck(() => Boolean(reportGenerationController));
-registerFeatureReset('monthly-reports', () => {
-  reportLoadRequestId += 1;
+appFeatures.registerBusyCheck(() => Boolean(reportGenerationController));
+appFeatures.registerFeatureReset('monthly-reports', () => {
+  reportLoadRequests.invalidate();
   reportLoadController?.abort();
   reportLoadController = null;
-  reportGenerationRequestId += 1;
+  reportGenerationRequests.invalidate();
   reportGenerationController?.abort();
   reportGenerationController = null;
-  reportHistoryRequestId += 1;
+  reportHistoryRequests.invalidate();
   reportMonthPicked = false;
   reportMonthLoaded = null;
   followReportMonth();
@@ -34,18 +34,9 @@ registerFeatureReset('monthly-reports', () => {
   button.textContent = '產生報告';
 });
 
-function previousMonthValue(now = new Date()) {
-  // 依帳號時區的日曆（SPEC-147）；當月尚未結束，預設回上個完整月
-  const { year, month: currentMonth } = appCalendar.appCalendarDate(now);
-  const month = currentMonth - 1; // 0-based
-  const prevMonth = month === 0 ? 12 : month;
-  const prevYear = month === 0 ? year - 1 : year;
-  return prevYear + '-' + String(prevMonth).padStart(2, '0');
-}
-
 function followReportMonth() {
   if (reportMonthPicked || reportGenerationController) return;
-  document.getElementById('report-month').value = previousMonthValue();
+  document.getElementById('report-month').value = appDates.previousMonthValue();
 }
 
 // The account's zone can move the last complete month (SPEC-147); an open report tab reloads.
@@ -75,7 +66,7 @@ function reportMonthParts() {
 // A report that arrived while the year was unfinished was dropped, so the month loads again.
 function restoreReportMonth(input) {
   if (!input.value || appCalendar.isChosenMonth(input.value)) return;
-  input.value = reportMonthLoaded || previousMonthValue();
+  input.value = reportMonthLoaded || appDates.previousMonthValue();
   loadSavedReport();
 }
 
@@ -94,19 +85,19 @@ function renderReport(report) {
     modelSelect.value = report.model;
   }
   setReportStatus('已儲存報告 · 模型 ' + (report.model || '—') +
-    ' · 更新於 ' + formatLocalTimestamp(report.updated_at), 'success');
+    ' · 更新於 ' + appDates.formatLocalTimestamp(report.updated_at), 'success');
 }
 
 async function loadReportHistory() {
-  const session = captureAuthSession();
-  const requestId = ++reportHistoryRequestId;
+  const session = appSession.captureAuthSession();
+  const requestId = reportHistoryRequests.begin();
   const select = document.getElementById('report-history');
   try {
     const rows = await appApi.withRequestDeadline(async signal => {
       const res = await appApi.authenticatedFetch(appApi.API_BASE + '/reports', { headers: appApi.authHeaders(), signal });
       return res.ok ? appApi.readAuthenticatedBody(res) : null;
     });
-    if (!rows || !isCurrentAuthSession(session) || requestId !== reportHistoryRequestId) return;
+    if (!rows || !appSession.isCurrentAuthSession(session) || !reportHistoryRequests.owns(requestId)) return;
     select.replaceChildren();
     const placeholder = document.createElement('option');
     placeholder.value = '';
@@ -120,7 +111,7 @@ async function loadReportHistory() {
       select.appendChild(option);
     });
   } catch (e) {
-    if (e.name === 'AbortError' || !isCurrentAuthSession(session)) return;
+    if (e.name === 'AbortError' || !appSession.isCurrentAuthSession(session)) return;
     console.error('載入報告歷史失敗:', e);
   }
 }
@@ -140,7 +131,7 @@ async function loadSavedReport() {
   if (!parts) return;
   const requestedMonth = selectedReportMonth();
   reportMonthLoaded = requestedMonth;
-  const requestId = ++reportLoadRequestId;
+  const requestId = reportLoadRequests.begin();
   reportLoadController?.abort();
   const controller = new AbortController();
   reportLoadController = controller;
@@ -156,7 +147,7 @@ async function loadSavedReport() {
       });
       return { ok: res.ok, status: res.status, report: res.ok ? await appApi.readAuthenticatedBody(res) : null };
     }, { signal: controller.signal });
-    if (requestId !== reportLoadRequestId || selectedReportMonth() !== requestedMonth) return;
+    if (!reportLoadRequests.owns(requestId) || selectedReportMonth() !== requestedMonth) return;
     if (status === 404) {
       content.textContent = '此月份尚無報告，按「產生報告」由 AI 生成。';
       return;
@@ -168,12 +159,12 @@ async function loadSavedReport() {
     }
     renderReport(report);
   } catch (e) {
-    if (e.name === 'AbortError' || requestId !== reportLoadRequestId) return;
+    if (e.name === 'AbortError' || !reportLoadRequests.owns(requestId)) return;
     console.error('讀取報告失敗:', e);
     content.textContent = '尚未選擇報告。';
     setReportStatus('連線失敗，請確認後端服務已啟動。');
   } finally {
-    if (requestId === reportLoadRequestId) reportLoadController = null;
+    if (reportLoadRequests.owns(requestId)) reportLoadController = null;
   }
 }
 
@@ -188,7 +179,7 @@ function setReportControlsDisabled(disabled) {
 
 async function generateReport() {
   if (reportGenerationController) return;
-  const session = captureAuthSession();
+  const session = appSession.captureAuthSession();
   const parts = reportMonthParts();
   if (!parts) {
     setReportStatus('請先選擇報告月份。');
@@ -219,9 +210,10 @@ async function generateReport() {
       isCurrent: () => isCurrentReport(report),
       onEvent: event => handleReportEvent(report, event),
     });
+    if (!isCurrentReport(report)) return;
     await finishReportStream(report, result);
   } catch (e) {
-    if (e.name === 'AbortError' || report.requestId !== reportGenerationRequestId) return;
+    if (e.name === 'AbortError' || !reportGenerationRequests.owns(report.requestId)) return;
     showReportFailure(report, e);
   } finally {
     endReportGeneration(report);
@@ -231,8 +223,8 @@ async function generateReport() {
 // SPEC-114: one report generation's state and steps. A newer generation, a saved-report load or
 // another account makes it stale.
 function startReportGeneration(session) {
-  const requestId = ++reportGenerationRequestId;
-  reportLoadRequestId += 1;
+  const requestId = reportGenerationRequests.begin();
+  reportLoadRequests.invalidate();
   reportLoadController?.abort();
   reportLoadController = null;
   const controller = new AbortController();
@@ -248,7 +240,7 @@ function startReportGeneration(session) {
 }
 
 function isCurrentReport(report) {
-  return report.requestId === reportGenerationRequestId && isCurrentAuthSession(report.session);
+  return reportGenerationRequests.owns(report.requestId) && appSession.isCurrentAuthSession(report.session);
 }
 
 function scheduleReportMarkdown(report) {
@@ -275,7 +267,7 @@ function handleReportEvent(report, event) {
     report.receivedDone = true;
     report.content.innerHTML = renderMarkdown(report.fullText);
     setReportStatus('報告已儲存 · 模型 ' + (event.model || '—') +
-      ' · ' + formatLocalTimestamp(event.updated_at), 'success');
+      ' · ' + appDates.formatLocalTimestamp(event.updated_at), 'success');
   }
 }
 
@@ -301,7 +293,7 @@ function showReportFailure(report, e) {
 
 function endReportGeneration(report) {
   if (report.markdownFrame !== null) cancelAnimationFrame(report.markdownFrame);
-  if (report.requestId !== reportGenerationRequestId) return;
+  if (!reportGenerationRequests.owns(report.requestId)) return;
   reportGenerationController = null;
   report.content.classList.remove('is-streaming');
   report.btn.disabled = false;
@@ -310,22 +302,22 @@ function endReportGeneration(report) {
 }
 
 // SPEC-101: opening the report tab loads the saved reports, only when signed in.
-registerPanel('report', { enter: () => {
-  if (!captureAuthSession().token) return;
+appFeatures.registerPanel('report', { enter: () => {
+  if (!appSession.captureAuthSession().token) return;
   followReportMonth();
   loadReportHistory();
   loadSavedReport();
 } });
 
 // SPEC-192: an account restore can bring reports back or replace the one on screen.
-registerDataHooks({ refreshed: resource => {
+appFeatures.registerDataHooks({ refreshed: resource => {
   if (resource !== 'account-history' || !document.getElementById('panel-report').classList.contains('active')) return;
   loadReportHistory();
   loadSavedReport();
 } });
 
 // SPEC-113: this feature's delegated UI actions; markup names them with data-click and the like.
-registerUiActions({
+appFeatures.registerUiActions({
   click: {
     'generate-report': () => generateReport(),
   },

@@ -16,7 +16,7 @@ function runAuthViewHooks(name, context = {}) {
 }
 
 // SPEC-135: text typed into a sign-in form postpones an automatic update (SPEC-059).
-registerBusyCheck(() => {
+appFeatures.registerBusyCheck(() => {
   const auth = document.getElementById('auth-view');
   return Boolean(auth && !auth.hidden && [...auth.querySelectorAll('input')].some(input => input.value));
 });
@@ -34,14 +34,14 @@ function cancelAuthOperation() {
 
 function beginAuthOperation() {
   if (authOperation) return null;
-  const operation = { controller: new AbortController(), generation: captureAuthSession().generation };
+  const operation = { controller: new AbortController(), generation: appSession.captureAuthSession().generation };
   authOperation = operation;
   setAuthControlsDisabled(true);
   return operation;
 }
 
 function isCurrentAuthOperation(operation) {
-  return authOperation === operation && operation.generation === captureAuthSession().generation && !operation.controller.signal.aborted;
+  return authOperation === operation && operation.generation === appSession.captureAuthSession().generation && !operation.controller.signal.aborted;
 }
 
 function finishAuthOperation(operation) {
@@ -67,25 +67,25 @@ function resetAuthInputs() {
 
 function setAuth(token, username) {
   clearAuth();
-  startAuthSession(token, username);
+  appSession.startAuthSession(token, username);
 }
 
 function clearAuth({ persist = true } = {}) {
   cancelAuthOperation();
   lastSessionRenewal = -Infinity;
   runAuthViewHooks('sessionEnding');
-  endAuthSession(() => appFeatures.resetFeatureLifecycles(), { persist });
+  appSession.endAuthSession(() => appFeatures.resetFeatureLifecycles(), { persist });
   resetAuthInputs();
 }
 
 // SPEC-143: another tab renewing the same account's token hands this tab the new one.
 function adoptRenewedToken(token) {
-  const session = captureAuthSession();
-  return typeof token === 'string' && token !== session.token && startAuthSession(token, session.name, { renewal: true });
+  const session = appSession.captureAuthSession();
+  return typeof token === 'string' && token !== session.token && appSession.startAuthSession(token, session.name, { renewal: true });
 }
 
 function reconcileStoredAuth() {
-  const session = captureAuthSession();
+  const session = appSession.captureAuthSession();
   if (session.persisted === false || (appStorage.canReadStorage && !appStorage.canReadStorage())) return;
   const stored = appStorage.readStoredValue('token');
   if ((stored !== session.token && !adoptRenewedToken(stored))
@@ -100,7 +100,7 @@ if (typeof window !== 'undefined' && typeof window.addEventListener === 'functio
   window.addEventListener('pageshow', event => {
     if (!event.persisted) return;
     reconcileStoredAuth();
-    if (captureAuthSession().token) void renewSessionIfDue();
+    if (appSession.captureAuthSession().token) void renewSessionIfDue();
   });
 }
 
@@ -110,9 +110,9 @@ function initializeAuthSync() {
     if (!appStorage.isLocalStorageEvent(event) || ![null, 'token', 'username'].includes(event.key)) return;
     // SPEC-192: signed out, or signed in only in this tab: another tab's session is not this tab's,
     // and what is being typed into the sign-in form stays.
-    if (captureAuthSession().persisted === false) return;
+    if (appSession.captureAuthSession().persisted === false) return;
     if (event.key === 'token' && adoptRenewedToken(event.newValue)) return;
-    if (event.key !== 'username' || event.newValue !== captureAuthSession().name) invalidate();
+    if (event.key !== 'username' || event.newValue !== appSession.captureAuthSession().name) invalidate();
   });
   window.addEventListener('visibilitychange', () => {
     if (document.visibilityState === 'visible') void renewSessionIfDue();
@@ -128,14 +128,14 @@ const SESSION_RENEW_INTERVAL_MS = 60 * 60 * 1000;
 let lastSessionRenewal = -Infinity;
 
 async function renewSessionIfDue(now = Date.now()) {
-  const session = captureAuthSession();
+  const session = appSession.captureAuthSession();
   if (!session.token || session.expiresAt === null || session.expiresAt - now > SESSION_RENEW_REMAINING_MS) return false;
   if (now - lastSessionRenewal < SESSION_RENEW_INTERVAL_MS) return false;
   lastSessionRenewal = now;
   try {
     const body = await appApi.apiPost('/auth/refresh', {});
-    return isCurrentAuthSession(session) && typeof body?.access_token === 'string'
-      && startAuthSession(body.access_token, captureAuthSession().name, { renewal: true });
+    return appSession.isCurrentAuthSession(session) && typeof body?.access_token === 'string'
+      && appSession.startAuthSession(body.access_token, appSession.captureAuthSession().name, { renewal: true });
   } catch {
     // Offline or already expired: a 401 signs out through app-api.js; anything else retries later.
     return false;
@@ -146,17 +146,17 @@ function showLoginView() {
   document.getElementById('auth-view').hidden = false;
   document.getElementById('app-view').hidden = true;
   showLoginForm();
-  hideAppBoot();
+  appBoot.hideAppBoot();
 }
 
 function showAppView({ keepBoot = false, me = null } = {}) {
   document.getElementById('auth-view').hidden = true;
   document.getElementById('app-view').hidden = false;
-  document.getElementById('user-label').textContent = captureAuthSession().name || '';
+  document.getElementById('user-label').textContent = appSession.captureAuthSession().name || '';
   runAuthViewHooks('appShown', { me });
   appShell.refreshPanels();
   void renewSessionIfDue();
-  if (!keepBoot) hideAppBoot();
+  if (!keepBoot) appBoot.hideAppBoot();
 }
 
 function resetAppLayout() {
@@ -173,7 +173,7 @@ function resetAppLayout() {
 
 function showLoginForm() {
   cancelAuthOperation();
-  hideAppBoot();
+  appBoot.hideAppBoot();
   document.getElementById('login-form').hidden = false;
   document.getElementById('register-form').hidden = true;
   const resetForm = document.getElementById('reset-form');
@@ -182,7 +182,7 @@ function showLoginForm() {
 }
 function showRegisterForm() {
   cancelAuthOperation();
-  hideAppBoot();
+  appBoot.hideAppBoot();
   document.getElementById('login-form').hidden = true;
   document.getElementById('register-form').hidden = false;
   const resetForm = document.getElementById('reset-form');
@@ -245,7 +245,7 @@ async function openSignedInApp(session) {
   resetAppLayout();
   showAppView({ keepBoot: true });
   await appShell.loadData();
-  if (isCurrentAuthSession(session)) hideAppBoot();
+  if (appSession.isCurrentAuthSession(session)) appBoot.hideAppBoot();
 }
 
 async function handleLogin() {
@@ -256,7 +256,7 @@ async function handleLogin() {
   if (!username || !password) { showAuthError('請輸入帳號和密碼'); return; }
   const operation = beginAuthOperation();
   let authenticatedSession = null;
-  showAppBoot('正在登入並載入資料…');
+  appBoot.showAppBoot('正在登入並載入資料…');
   try {
     const res = await authPost('/auth/login', { username, password }, operation);
     if (!isCurrentAuthOperation(operation)) return;
@@ -268,13 +268,13 @@ async function handleLogin() {
     const data = await res.json();
     if (!isCurrentAuthOperation(operation)) return;
     setAuth(data.access_token, username);
-    authenticatedSession = captureAuthSession();
+    authenticatedSession = appSession.captureAuthSession();
     await openSignedInApp(authenticatedSession);
   } catch (e) {
     if (e.name === 'AbortError' || (authenticatedSession
-      ? !isCurrentAuthSession(authenticatedSession) : !isCurrentAuthOperation(operation))) return;
+      ? !appSession.isCurrentAuthSession(authenticatedSession) : !isCurrentAuthOperation(operation))) return;
     document.getElementById('login-password').value = '';
-    hideAppBoot();
+    appBoot.hideAppBoot();
     showAuthError(e.message);
   } finally { finishAuthOperation(operation); }
 }
@@ -294,7 +294,7 @@ async function handleRegister() {
   if (password !== password2) { showRegError('兩次密碼不一致'); return; }
   const operation = beginAuthOperation();
   let authenticatedSession = null, registered = false;
-  showAppBoot('正在建立帳號並載入資料…');
+  appBoot.showAppBoot('正在建立帳號並載入資料…');
   try {
     const regRes = await authPost('/auth/register', { username, password, invite_code: inviteCode }, operation);
     if (!isCurrentAuthOperation(operation)) return;
@@ -312,12 +312,12 @@ async function handleRegister() {
     const data = await loginRes.json();
     if (!isCurrentAuthOperation(operation)) return;
     setAuth(data.access_token, username);
-    authenticatedSession = captureAuthSession();
+    authenticatedSession = appSession.captureAuthSession();
     await openSignedInApp(authenticatedSession);
   } catch (e) {
     if (e.name === 'AbortError' || (authenticatedSession
-      ? !isCurrentAuthSession(authenticatedSession) : !isCurrentAuthOperation(operation))) return;
-    hideAppBoot();
+      ? !appSession.isCurrentAuthSession(authenticatedSession) : !isCurrentAuthOperation(operation))) return;
+    appBoot.hideAppBoot();
     // The account exists by now, so sending the sign-up again would only be refused.
     if (registered && !authenticatedSession) showLoginNotice('註冊成功！請登入');
     else showRegError(e.message);
@@ -330,7 +330,7 @@ function handleLogout() { clearAuth(); showLoginView(); }
 window.addEventListener('auth-session-expired', () => { clearAuth(); showLoginView(); });
 
 // SPEC-113: this feature's delegated UI actions; markup names them with data-click and the like.
-registerUiActions({
+appFeatures.registerUiActions({
   click: {
     'show-login-form': () => showLoginForm(),
     'show-register-form': () => showRegisterForm(),
@@ -340,4 +340,11 @@ registerUiActions({
     login: () => handleLogin(),
     register: () => handleRegister(),
   },
+});
+
+appBoot.registerBootTask('auth-sync', initializeAuthSync, 70);
+
+const appAuth = Object.freeze({
+  cancelAuthOperation, onAuthView, showLoginNotice, signOutWithNotice, translateError,
+  initializeAuthSync, resetAppLayout, showAppView, showLoginView,
 });

@@ -1,4 +1,4 @@
-const { runContext, test, assert, fs, path, vm, htmlSource, scriptPaths, scriptSource, styleSource, source, authOperationContext, streamContext, editContext, tableHeaders, extract, panelWiring, readText, transportContext } = require('./helpers.cjs');
+const { requestTracker, runContext, test, assert, fs, path, vm, htmlSource, scriptPaths, scriptSource, styleSource, source, authOperationContext, streamContext, editContext, tableHeaders, extract, panelWiring, readText, transportContext } = require('./helpers.cjs');
 
 test('panel rendering is lazy, reused, and invalidated by data or theme changes', () => {
   const counts = {};
@@ -10,7 +10,7 @@ test('panel rendering is lazy, reused, and invalidated by data or theme changes'
     Chart() {}, localDateISO: () => '2026-10-19', selectedRunMonth: () => '2026-10',
     ...Object.fromEntries(hooks.map(name => [name, () => { counts[name] = (counts[name] || 0) + 1; }])),
   });
-  vm.runInContext(`let panelRevision = 0, shoeStackedRequestId = 0, currentTheme = 'light';
+  vm.runInContext(`let panelRevision = 0, shoeStackedRequests = appRequests.create(), currentTheme = 'light';
     const renderedPanels = new Map();\n${panelWiring()}\n${extract('invalidatePanels')}\n${extract('renderActivePanel')}`, context);
   context.renderActivePanel(); context.renderActivePanel();
   assert.equal(counts.renderRunLog, 1);
@@ -46,7 +46,7 @@ test('SPEC-101 features register their panels and data in script order; the shel
     Chart() {}, localDateISO: () => '2026-10-19', selectedRunMonth: () => '2026-10',
     ...Object.fromEntries(hooks.map(name => [name, (...args) => order.push(args.length ? `${name}(${args})` : name)])),
   });
-  vm.runInContext(`let panelRevision = 0, shoeStackedRequestId = 0, currentTheme = 'light';
+  vm.runInContext(`let panelRevision = 0, shoeStackedRequests = appRequests.create(), currentTheme = 'light';
     const renderedPanels = new Map();\n${panelWiring()}\n${extract('invalidatePanels')}\n${extract('renderActivePanel')}`, context);
   context.renderActivePanel();
   assert.deepEqual(order.splice(0), ['renderCards', 'renderAlerts', 'renderCategorySummary', 'renderTable',
@@ -65,8 +65,8 @@ test('SPEC-101 features register their panels and data in script order; the shel
   vm.runInContext('dataHooks', context).forEach(hook => { hook.arrived?.('goal'); hook.history?.(); hook.refreshed?.('goal'); });
   assert.deepEqual(order.splice(0), ['prepareGoalForm', 'loadStravaHistory', 'noteOnboardingData(goal)']);
   // A full redraw drops an in-flight annual run read (SPEC-145: the chart's own counter).
-  const before = vm.runInContext('shoeStackedRequestId', context);
-  context.invalidatePanels(); assert.equal(vm.runInContext('shoeStackedRequestId', context), before + 1);
+  const before = vm.runInContext('shoeStackedRequests.current()', context);
+  context.invalidatePanels(); assert.equal(vm.runInContext('shoeStackedRequests.current()', context), before + 1);
   // The shell calls no feature function by name: only registered hooks.
   const shell = readText('frontend/app-core.js').replace(/\/\/.*$/gm, '');
   for (const name of hooks) assert.doesNotMatch(shell, new RegExp(`(?<![.\\w])${name}\\(`), name);
@@ -74,7 +74,7 @@ test('SPEC-101 features register their panels and data in script order; the shel
 
 test('SPEC-106 features own their cache resets and the workspace hears only current data', async () => {
   const arrived = [];
-  const context = runContext({ goalProgressRequestId: 0, spendingLoadRequestId: 4, spendingLoadPending: true,
+  const context = runContext({ goalProgressRequests: requestTracker(), spendingLoadRequests: requestTracker(), spendingLoadPending: true,
     spendingSummary: { total_paid: 10 }, refreshPanels() {}, workspaceDataArrived: (...args) => arrived.push(args) });
   assert.deepEqual([...vm.runInContext('resourceCacheHooks.map(([name]) => name)', context)], ['goal', 'spending']);
   // Accepting shoes resets spending; accepting the goal resets goal progress (resource-store policy).
@@ -82,9 +82,9 @@ test('SPEC-106 features own their cache resets and the workspace hears only curr
     [await context.resourceStore.read(resource, { loader: async () => value })]);
   await accept('shoes', [[], []]);
   assert.equal(context.coreData.spendingSummary, null);
-  assert.equal(context.spendingLoadRequestId, 5); assert.equal(context.spendingLoadPending, false);
+  assert.equal(context.spendingLoadRequests.current(), 1); assert.equal(context.spendingLoadPending, false);
   await accept('goal', {});
-  assert.equal(context.goalProgressRequestId, 1);
+  assert.equal(context.goalProgressRequests.current(), 1);
   vm.runInContext(panelWiring(), context);
   vm.runInContext('dataHooks', context).forEach(hook => {
     hook.arrived?.('runs', { page: 1 }, false); hook.arrived?.('goal', { version: 2 }, true);
@@ -93,7 +93,7 @@ test('SPEC-106 features own their cache resets and the workspace hears only curr
   const shell = readText('frontend/app-core.js').replace(/\/\/.*$/gm, '');
   assert.match(shell, /async function refreshCoreData\(/);
   assert.doesNotMatch(shell, /workspaceDataArrived/);
-  assert.doesNotMatch(readText('frontend/app-resources.js'), /spendingLoad|goalProgressRequestId|loadData\(/);
+  assert.doesNotMatch(readText('frontend/app-resources.js'), /spendingLoad|goalProgressRequests|loadData\(/);
 });
 
 test('shoe retirement presentation uses only the backend date, including no forecast', () => {

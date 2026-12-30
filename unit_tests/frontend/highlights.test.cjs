@@ -37,7 +37,7 @@ const summary = {
 test('SPEC-040 run log suggests the next shoe without summary tiles', async () => {
   const nodes = elements(); const urls = [];
   const ctx = context(nodes, { apiGet: async url => { urls.push(url); return summary; } });
-  vm.runInContext(`let homeSummaryRequestId = 0;\n${['brandColor', 'shoeColor', 'shoeName',
+  vm.runInContext(`let homeSummaryRequests = appRequests.create();\n${['brandColor', 'shoeColor', 'shoeName',
     'renderShoeSuggestion', 'renderHomeSummary'].map(extract).join('\n')}`, ctx);
   await ctx.renderHomeSummary(); await ctx.renderHomeSummary();
   assert.deepEqual(urls, ['/analytics/home'], 'the suggestion is cached for the day');
@@ -86,7 +86,7 @@ const review = {
 test('SPEC-040 year review lays out the backend summary for the shared year', async () => {
   const nodes = elements(); nodes['year-select'].value = '2025'; const urls = [];
   const ctx = context(nodes, { panel: 'monthly', apiGet: async url => { urls.push(url); return review; } });
-  vm.runInContext(`let yearReviewRequestId = 0;\n${['brandColor', 'shoeColor', 'shoeName', 'reviewCard', 'renderYearReview'].map(extract).join('\n')}`, ctx);
+  vm.runInContext(`let yearReviewRequests = appRequests.create();\n${['brandColor', 'shoeColor', 'shoeName', 'reviewCard', 'renderYearReview'].map(extract).join('\n')}`, ctx);
   await ctx.renderYearReview();
   assert.deepEqual(urls, ['/analytics/year-review?year=2025']);
   assert.equal(nodes['year-review-title'].textContent, '2025 年度回顧');
@@ -104,7 +104,7 @@ test('SPEC-040 year review explains ongoing, empty and future years and rejects 
     { year: 2027, end_date: null, complete: false, has_runs: false }];
   let calls = 0;
   const ctx = context(nodes, { panel: 'monthly', console: { error() {} }, apiGet: async () => answers[calls++] });
-  vm.runInContext(`let yearReviewRequestId = 0;\n${['brandColor', 'shoeColor', 'shoeName', 'reviewCard', 'renderYearReview'].map(extract).join('\n')}`, ctx);
+  vm.runInContext(`let yearReviewRequests = appRequests.create();\n${['brandColor', 'shoeColor', 'shoeName', 'reviewCard', 'renderYearReview'].map(extract).join('\n')}`, ctx);
   await ctx.renderYearReview();
   assert.equal(nodes['year-review'].innerHTML, '', 'malformed data renders nothing');
   await ctx.renderYearReview();
@@ -159,7 +159,7 @@ test('SPEC-040 distance mix stacks bucket counts per active shoe and names the l
   const colors = scriptSource.match(/const DISTANCE_COLORS = (\[[^\]]+\]);/)[1];
   // SPEC-042: one clearly different hue per bucket: red, yellow, green, blue, purple.
   assert.equal(colors, "['#ef4444', '#eab308', '#22c55e', '#3b82f6', '#a855f7']");
-  vm.runInContext(`let distanceMixRequestId = 0;\nconst DISTANCE_COLORS = ${colors};\n${['brandColor', 'shoeColor', 'shoeName', 'renderDistanceMix'].map(extract).join('\n')}`, ctx);
+  vm.runInContext(`let distanceMixRequests = appRequests.create();\nconst DISTANCE_COLORS = ${colors};\n${['brandColor', 'shoeColor', 'shoeName', 'renderDistanceMix'].map(extract).join('\n')}`, ctx);
   await ctx.renderDistanceMix();
   const { config } = ctx.chartInstances.distanceMix;
   assert.deepEqual(config.data.labels, ['Mizuno Rider', 'PUMA Nitro <b>x</b>']);
@@ -193,7 +193,7 @@ test('SPEC-055 an unfinished year is compared with the same span of the previous
   const ongoing = { ...review, year: 2026, end_date: '2026-11-15', complete: false, total_km: 1100,
     previous_year_km: 1000, previous_year_end: '2025-11-15' };
   const ctx = context(nodes, { panel: 'monthly', apiGet: async () => ongoing });
-  vm.runInContext(`let yearReviewRequestId = 0;\n${['brandColor', 'shoeColor', 'shoeName', 'reviewCard', 'renderYearReview'].map(extract).join('\n')}`, ctx);
+  vm.runInContext(`let yearReviewRequests = appRequests.create();\n${['brandColor', 'shoeColor', 'shoeName', 'reviewCard', 'renderYearReview'].map(extract).join('\n')}`, ctx);
   await ctx.renderYearReview();
   assert.match(nodes['year-review'].innerHTML, /比 2025 年同期 \+10%（1000\.0 km）/);
 });

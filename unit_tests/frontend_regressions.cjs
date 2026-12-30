@@ -35,3 +35,4 @@ require('./frontend/review-cleanup.test.cjs');
 require('./frontend/race-results.test.cjs');
 require('./frontend/steady-clicks.test.cjs');
 require('./frontend/shoe-edits.test.cjs');
+require('./frontend/page-boot.test.cjs');

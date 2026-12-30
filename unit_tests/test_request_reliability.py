@@ -55,7 +55,9 @@ def test_replayed_run_returns_original_snapshot_and_updates_mileage_once(db, req
 def test_deleted_run_is_not_recreated_by_replayed_request(db, request_client):
     client, headers, payload = request_client
     original = client.post("/api/runs", json=payload, headers=headers).json()
-    assert client.delete(f"/api/runs/{original['id']}", headers=headers).status_code == 200
+    assert client.delete(f"/api/runs/{original['id']}", headers=headers).status_code == 409, "the key belongs to the new run"
+    delete_headers = {**headers, "Idempotency-Key": "test-operation-key-0002"}
+    assert client.delete(f"/api/runs/{original['id']}", headers=delete_headers).status_code == 200
     assert client.post("/api/runs", json=payload, headers=headers).json() == original
     assert db.query(models.Run).count() == 0
     assert db.get(models.Shoe, payload["shoe_id"]).mileage == 0

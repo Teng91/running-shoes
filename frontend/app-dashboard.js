@@ -8,7 +8,7 @@ function fmtCostPerKm(v) { return v !== null ? '$' + v.toFixed(2) : '-'; }
 
 
 // ====== Render ======
-// Shoes arrive sorted by purchase date from applyCoreResource (SPEC-094); the shell redraws
+// Shoes arrive sorted by purchase date from appResources.applyCoreResource (SPEC-094); the shell redraws
 // this panel through appShell.refreshPanels (SPEC-135).
 function renderCards() {
   const allShoes = [...coreData.shoes, ...coreData.retiredShoes];
@@ -42,12 +42,12 @@ function formatKmTotal(km) {
   return shoeFormat.floorShoeKm(km).toLocaleString(undefined, { minimumFractionDigits: 1, maximumFractionDigits: 1 });
 }
 
-let runTotalsRequestId = 0;
+const runTotalsRequests = appRequests.create();
 async function renderRunTotalCard() {
-  const requestId = ++runTotalsRequestId;
-  const result = await resourceStore.read('run-totals', { refresh: false, ownMessage: true, loader: () => appApi.apiGet('/runs/totals') });
+  const requestId = runTotalsRequests.begin();
+  const result = await appResources.store.read('run-totals', { refresh: false, ownMessage: true, loader: () => appApi.apiGet('/runs/totals') });
   await new Promise(appShell.afterPress);
-  if (!resourceStore.current(result) || requestId !== runTotalsRequestId) return;
+  if (!appResources.store.current(result) || !runTotalsRequests.owns(requestId)) return;
   if (result.status === 'rejected') appShell.markPanelStale('shoes'); // read again the next time it is shown
   const card = document.getElementById('run-total');
   if (!card) return;
@@ -151,14 +151,14 @@ function renderRetiredTable() {
 }
 
 // SPEC-178: signing out clears rendered shoe cards, alerts, categories and tables.
-registerFeatureReset('dashboard', () => {
-  runTotalsRequestId++;
+appFeatures.registerFeatureReset('dashboard', () => {
+  runTotalsRequests.invalidate();
   for (const id of ['summary-cards', 'shoe-alerts', 'category-summary', 'shoe-table', 'retired-table']) {
     document.getElementById(id).replaceChildren();
   }
 });
 
 // SPEC-101: the shoes tab opens with the cards, alerts and tables; every applied resource redraws.
-registerPanel('shoes', { render: () => {
+appFeatures.registerPanel('shoes', { render: () => {
   renderCards(); renderAlerts(); renderCategorySummary(); renderTable(); renderRetiredTable();
 } });

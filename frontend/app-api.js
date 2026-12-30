@@ -6,17 +6,17 @@ const JSON_TIMEOUT_MS = 20_000;
 const TRANSFER_TIMEOUT_MS = 90_000;
 const activeHttpRequests = new Set();
 // SPEC-135: a request in flight postpones an automatic update (SPEC-059).
-registerBusyCheck(() => activeHttpRequests.size > 0);
+appFeatures.registerBusyCheck(() => activeHttpRequests.size > 0);
 const mutationKeys = new Map();
 function newOperationKey() {
   return globalThis.crypto?.randomUUID?.() || `${Date.now()}-${Math.random()}-${Math.random()}`;
 }
 function mutationRequest(url, method, body, suppliedKey) {
-  const fingerprint = JSON.stringify([captureAuthSession().generation, url, method, body, suppliedKey || null]);
+  const fingerprint = JSON.stringify([appSession.captureAuthSession().generation, url, method, body, suppliedKey || null]);
   if (!mutationKeys.has(fingerprint)) mutationKeys.set(fingerprint, suppliedKey || newOperationKey());
   return { fingerprint, key: mutationKeys.get(fingerprint) };
 }
-registerFeatureReset('http-requests', () => {
+appFeatures.registerFeatureReset('http-requests', () => {
   for (const controller of activeHttpRequests) controller.abort();
   mutationKeys.clear();
 });
@@ -73,15 +73,15 @@ async function authRequest(url, options) {
 }
 
 async function authenticatedFetch(url, options = {}) {
-  const session = captureAuthSession();
+  const session = appSession.captureAuthSession();
   let response;
   try {
     response = await fetchResponse(url, options);
   } catch (error) {
-    requireAuthSession(session);
+    appSession.requireAuthSession(session);
     throw error;
   }
-  requireAuthSession(session);
+  appSession.requireAuthSession(session);
   if (response.status === 401) {
     // This response is already complete; let its explicit 401 error win over
     // session teardown, which cancels all other pending requests.
@@ -100,15 +100,15 @@ async function authenticatedFetch(url, options = {}) {
 
 async function readAuthenticatedBody(response, method = 'json') {
   const session = authenticatedResponses.get(response);
-  requireAuthSession(session);
+  appSession.requireAuthSession(session);
   let body;
   try {
     body = await response[method]();
   } catch (error) {
-    requireAuthSession(session);
+    appSession.requireAuthSession(session);
     throw error;
   }
-  requireAuthSession(session);
+  appSession.requireAuthSession(session);
   return body;
 }
 
@@ -128,7 +128,7 @@ async function readAuthenticatedError(response) {
 
 function authHeaders() {
   const headers = { 'Content-Type': 'application/json' };
-  const { token } = captureAuthSession();
+  const { token } = appSession.captureAuthSession();
   if (token) headers['Authorization'] = 'Bearer ' + token;
   return headers;
 }
@@ -176,7 +176,7 @@ function refusedFieldsText(fields) {
 }
 
 async function jsonRequest(url, options = {}, deadline = {}) {
-  const session = captureAuthSession();
+  const session = appSession.captureAuthSession();
   const method = options.method || 'GET';
   for (let attempt = 0; ; attempt++) {
     try {
@@ -194,7 +194,7 @@ async function jsonRequest(url, options = {}, deadline = {}) {
       }, { ...deadline, signal: options.signal });
     } catch (error) {
       if (error.status === 401) throw error;
-      requireAuthSession(session);
+      appSession.requireAuthSession(session);
       if (method === 'GET' && attempt === 0 && !options.signal?.aborted &&
           (error.name === 'TimeoutError' || error.name === 'TypeError' || [502, 503, 504].includes(error.status))) continue;
       throw error;
@@ -233,7 +233,7 @@ async function apiUpload(url, file, fields = {}, signal = undefined) {
   form.append('file', file);
   Object.entries(fields).forEach(([key, value]) => form.append(key, value));
   const headers = {};
-  const { token } = captureAuthSession();
+  const { token } = appSession.captureAuthSession();
   if (token) headers['Authorization'] = 'Bearer ' + token;
   return jsonRequest(url, { method: 'POST', headers, body: form, signal }, { timeoutMs: TRANSFER_TIMEOUT_MS });
 }

@@ -1,4 +1,4 @@
-const { test, assert, vm, fs, extract, runContext } = require('./helpers.cjs');
+const { requestTracker, test, assert, vm, fs, extract, runContext } = require('./helpers.cjs');
 const deferred = () => { let resolve; const promise = new Promise(r => { resolve = r; }); return { promise, resolve }; };
 const flush = () => new Promise(resolve => setImmediate(resolve));
 
@@ -27,7 +27,7 @@ test('SPEC-026 inline editors defer table replacement and retain the original ve
     apiPut: async (url, payload) => writes.push({ url, ...payload }),
   });
   vm.runInContext([extract('inlineEditRow'), extract('renderTable'), extract('renderRetiredTable')].join('\n'), context);
-  await context.inlineEditRow([{ id: 7, mileage: 100, version: 3 }], 0, 'mileage', el);
+  await context.inlineEditRow({ id: 7, mileage: 100, version: 3 }, 'mileage', el);
   input.value = '1';
   assert.equal(context.preserveInlineTable(table), true);
   context.renderTable();
@@ -55,13 +55,13 @@ test('SPEC-171 blurring an unchanged inline edit sends no PUT and refreshes the 
     return { context, input, el, handlers };
   };
   const same = makeCell();
-  await same.context.inlineEditRow([{ id: 7, mileage: 100, version: 3 }], 0, 'mileage', same.el);
+  await same.context.inlineEditRow({ id: 7, mileage: 100, version: 3 }, 'mileage', same.el);
   await same.handlers.blur();
   assert.deepEqual(writes, [], 'leaving the value untouched sends no PUT');
   assert.deepEqual(refreshed, ['shoes']);
 
   const numericEqual = makeCell();
-  await numericEqual.context.inlineEditRow([{ id: 7, mileage: 100, version: 3 }], 0, 'mileage', numericEqual.el);
+  await numericEqual.context.inlineEditRow({ id: 7, mileage: 100, version: 3 }, 'mileage', numericEqual.el);
   numericEqual.input.value = '100.0';
   await numericEqual.handlers.blur();
   assert.deepEqual(writes, [], 'numerically equal text sends no PUT');
@@ -74,7 +74,7 @@ test('SPEC-026 inline lifecycle cancels blur writes before removing account DOM'
     apiPut: (...args) => writes.push(args), refreshPanels() {}, loadData() {},
   });
   vm.runInContext(fs.readFileSync('frontend/app-inline-editors.js', 'utf8') + '\n' + extract('inlineEditRow'), context);
-  await context.inlineEditRow([{ id: 1, mileage: 100, version: 1 }], 0, 'mileage', { querySelector: () => null, appendChild() {}, closest: () => ({ id: 'shoe-table' }) });
+  await context.inlineEditRow({ id: 1, mileage: 100, version: 1 }, 'mileage', { querySelector: () => null, appendChild() {}, closest: () => ({ id: 'shoe-table' }) });
   reset(); await handler(); assert.deepEqual(writes, []);
 });
 
@@ -97,12 +97,12 @@ test('SPEC-026 derived reads coalesce and reject invalidated responses', async (
   const context = runContext({ document: { getElementById: id => elements[id], querySelector: () => ({ dataset: { panel: 'monthly' } }) },
     authToken: 'synthetic', localDateISO: () => '2026-10-23', selectedYear: 2026,
     runningGoal: { version: 1 }, goalProgressCache: new Map(), selectedRunMonth: () => '2026-10', chartInstances: {}, shoes: [], retiredShoes: [],
-    renderedPanels: new Map(), shoeStackedRequestId: 0, getThemeColor: () => '#000', brandColor: () => '#000', shoeColor: () => '#000',
+    renderedPanels: new Map(), shoeStackedRequests: requestTracker(), getThemeColor: () => '#000', brandColor: () => '#000', shoeColor: () => '#000',
     Chart: function(_, config) { this.config = config; this.destroy = () => {}; },
     apiGet: url => { calls.push(url); return pending.promise; },
     renderGoalOverview: value => rendered.push(value), renderDashboardInsights: value => rendered.push(value), esc: String,
   });
-  vm.runInContext('let goalProgressRequestId = 0, goalYearShown = null, insightsMonth = null;\n' + ['loadGoalProgress', 'loadDashboardAnalytics', 'renderShoeStackedChart'].map(extract).join('\n'), context);
+  vm.runInContext('let goalProgressRequests = appRequests.create(), goalYearShown = null, insightsMonth = null;\n' + ['loadGoalProgress', 'loadDashboardAnalytics', 'renderShoeStackedChart'].map(extract).join('\n'), context);
   const requests = [];
   for (let index = 0; index < 5; index++) requests.push(context.loadGoalProgress(2026), context.loadDashboardAnalytics('2026-10'), context.renderShoeStackedChart());
   await flush(); assert.equal(calls.length, 3);

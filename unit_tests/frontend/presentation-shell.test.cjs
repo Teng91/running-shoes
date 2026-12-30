@@ -192,10 +192,10 @@ test('run shoe distribution shows monthly percentage, mileage, and wear count', 
 test('shoe analytics ignores stale responses after a second open or close', () => {
   const openAnalytics = extract('openShoeAnalytics');
   const closeAnalytics = extract('closeShoeAnalytics');
-  assert.match(source, /let shoeAnalyticsRequestId = 0/);
-  assert.match(openAnalytics, /const requestId = \+\+shoeAnalyticsRequestId/);
-  assert.match(openAnalytics, /requestId !== shoeAnalyticsRequestId/);
-  assert.match(closeAnalytics, /shoeAnalyticsRequestId \+= 1/);
+  assert.match(source, /const shoeAnalyticsRequests = appRequests\.create\(\)/);
+  assert.match(openAnalytics, /const requestId = shoeAnalyticsRequests\.begin\(\)/);
+  assert.match(openAnalytics, /!shoeAnalyticsRequests\.owns\(requestId\)/);
+  assert.match(closeAnalytics, /shoeAnalyticsRequests\.invalidate\(\)/);
 });
 
 test('shoe analytics uses the requested six-card order without cost or reconciliation copy', () => {
@@ -221,7 +221,7 @@ function loadUiActions(globals = {}) {
     document: { addEventListener: (type, listener) => { listeners[type] = listener; } } });
   // SPEC-113: the real registry, every feature's registerUiActions() statement, then the dispatcher.
   const lifecycle = fs.readFileSync('frontend/app-lifecycle.js', 'utf8').replace(/\r\n/g, '\n');
-  plainVm.runInContext(`${lifecycle}\n${featureRegistrations(/^registerUiActions\(/gm)}\n`
+  plainVm.runInContext(`${lifecycle}\n${featureRegistrations(/^appFeatures\.registerUiActions\(/gm)}\n`
     + fs.readFileSync('frontend/app-actions.js', 'utf8') + '\nthis.UI_ACTIONS = UI_ACTIONS;', context);
   const element = (attributes, parent = null, tagName = 'BUTTON') => Object.assign(new Element(), {
     tagName, parent, dataset: attributes.dataset || {},

@@ -144,7 +144,7 @@ test('dashboard analytics cache expires by local date and goals invalidate it', 
   const saveGoal = extract('saveRunningGoal');
   assert.match(loader, /const cachePrefix = `\$\{session\.generation\}\|\$\{appCalendar\.localDateISO\(\)\}\|`/);
   assert.match(loader, /const cacheKey = `\$\{cachePrefix\}\$\{month\}`/);
-  assert.match(loader, /resourceStore\.read\('dashboard-analytics'/);
+  assert.match(loader, /appResources\.store\.read\('dashboard-analytics'/);
   assert.match(saveGoal, /expected_version: Number\(coreData\.runningGoal\.version \|\| 0\)/);
   assert.match(saveGoal, /invalidateDataResources\(\['goal', 'goal-progress', 'dashboard-analytics', 'training-trends', 'year-review'\]\)/);
 });
@@ -162,7 +162,7 @@ test('saving a running goal invalidates goal-dependent caches including training
     monthlyMileages: [{ year: 2026, month: 5, km: 80 }],
     refreshPanels: () => { refreshCalls += 1; },
   });
-  vm.runInContext(`let goalProgressRequestId = 0;\n${extract('saveRunningGoal')}`, context);
+  vm.runInContext(`let goalProgressRequests = appRequests.create();\n${extract('saveRunningGoal')}`, context);
   context.prepareGoalForm();
   nodes['goal-monthly-km'].value = '180';
 

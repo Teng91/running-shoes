@@ -12,6 +12,7 @@ from datetime import date, timedelta
 from sqlalchemy.orm import Session
 
 from backend import models
+from backend.clock import monday_of
 from backend.read_models.run_statistics import PACE_RUN
 from backend.rounding import round_metric
 from backend.run_metrics import pace_seconds_per_km
@@ -120,7 +121,7 @@ def _long_runs(runs: list[tuple[date, float, int | None]], goal: dict, as_of: da
     qualifying = [run for run in recent if run[1] >= threshold]
     longest_recent = max(recent, key=lambda run: (run[1], run[0]), default=None)
     longest_ever = max(runs, key=lambda run: (run[1], run[0]), default=None)
-    monday = as_of - timedelta(days=as_of.weekday())
+    monday = monday_of(as_of)
     weekly = []
     for offset in range(LONG_RUN_CHART_WEEKS - 1, -1, -1):
         week = monday - timedelta(weeks=offset)

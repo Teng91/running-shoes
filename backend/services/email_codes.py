@@ -10,7 +10,7 @@ import hmac
 import re
 import secrets
 from collections.abc import Callable
-from datetime import UTC, datetime, timedelta
+from datetime import datetime, timedelta
 from email.message import EmailMessage
 from email.utils import getaddresses
 
@@ -18,7 +18,7 @@ from sqlalchemy import delete, func
 from sqlalchemy.orm import Session
 
 from backend import models
-from backend.clock import zone_for, zone_label
+from backend.clock import naive_utc, zone_for, zone_label
 from backend.credentials import get_password_hash
 from backend.services.accounts import (
     CREDENTIALS_CHANGED,
@@ -52,10 +52,6 @@ NOTICE_HOW = {
 }
 
 Send = Callable[[str, str, str], None]
-
-
-def _now() -> datetime:
-    return datetime.now(UTC).replace(tzinfo=None)
 
 
 def _recipients(address: str) -> list[str]:
@@ -105,7 +101,7 @@ def _issue(db: Session, user_id: int, purpose: str, email: str, secret_key: str)
             models.EmailCode.user_id == user_id, models.EmailCode.purpose == purpose))
         db.add(models.EmailCode(user_id=user_id, purpose=purpose, email=email,
                                 code_hash=_digest(secret_key, user_id, purpose, code),
-                                expires_at=_now() + timedelta(minutes=CODE_MINUTES), attempts=0))
+                                expires_at=naive_utc() + timedelta(minutes=CODE_MINUTES), attempts=0))
     return code
 
 
@@ -139,7 +135,7 @@ def _redeem(db: Session, account: tuple, user_id: int, purpose: str, code: str, 
         if db.query(models.User.id).filter(*account).first() is None:
             raise mismatch
         spent = db.query(models.EmailCode).filter(
-            *current, models.EmailCode.expires_at > _now(), models.EmailCode.attempts < MAX_ATTEMPTS,
+            *current, models.EmailCode.expires_at > naive_utc(), models.EmailCode.attempts < MAX_ATTEMPTS,
         ).update({models.EmailCode.attempts: models.EmailCode.attempts + 1}, synchronize_session=False)
         row = db.query(models.EmailCode.code_hash, models.EmailCode.email).filter(*current).first() if spent else None
         if row is not None and hmac.compare_digest(row.code_hash, expected):

@@ -69,7 +69,7 @@ function refreshContext() {
   });
   context.seedCoreData({ runningGoal: {}, spendingSummary: { retained: true } });
   vm.runInContext(`let selectedYear;
-    let spendingLoadRequestId = 0, spendingLoadPending = false, goalProgressRequestId = 0;
+    let spendingLoadRequests = appRequests.create(), spendingLoadPending = false, goalProgressRequests = appRequests.create();
     ${panelWiring()}
     ${extract('loadData')}`, context);
   return { context, calls };

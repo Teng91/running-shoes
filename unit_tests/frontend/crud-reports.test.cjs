@@ -1,4 +1,4 @@
-const { test, assert, fs, path, vm, htmlSource, scriptPaths, scriptSource, styleSource, source, authOperationContext, streamContext, editContext, tableHeaders, extract, reportGenerationSource, panelWiring, transportContext, installApiNamespace } = require('./helpers.cjs');
+const { requestTracker, test, assert, fs, path, vm, htmlSource, scriptPaths, scriptSource, styleSource, source, authOperationContext, streamContext, editContext, tableHeaders, extract, reportGenerationSource, panelWiring, transportContext, installApiNamespace } = require('./helpers.cjs');
 
 test('the external application script parses', () => {
   scriptPaths.forEach(path => {
@@ -26,7 +26,7 @@ test('inline edits send only the changed field and guard duplicate commits', asy
     apiPut: async (url, payload) => { writes.push({ url, payload }); },
   });
   vm.runInContext(extract('inlineEditRow'), context);
-  await context.inlineEditRow([shoe], 0, 'price', { appendChild() {}, querySelector: () => null, closest: () => ({ id: 'shoe-table' }) });
+  await context.inlineEditRow(shoe, 'price', { appendChild() {}, querySelector: () => null, closest: () => ({ id: 'shoe-table' }) });
   input.value = '30';
   handlers.keydown({ key: 'Enter' });
   await handlers.blur();
@@ -81,9 +81,9 @@ test('monthly reports have their own selector backed by the daily model list', (
 test('monthly report requests abort stale loads and lock selectors while streaming', () => {
   const load = extract('loadSavedReport');
   const generate = reportGenerationSource();
-  assert.match(source, /let reportLoadRequestId = 0/);
+  assert.match(source, /const reportLoadRequests = appRequests\.create\(\)/);
   assert.match(source, /let reportLoadController = null/);
-  assert.match(load, /const requestId = \+\+reportLoadRequestId/);
+  assert.match(load, /const requestId = reportLoadRequests\.begin\(\)/);
   assert.match(load, /reportLoadController\?\.abort\(\)/);
   assert.match(load, /selectedReportMonth\(\) !== requestedMonth/);
   assert.match(generate, /setReportControlsDisabled\(true\)/);
@@ -96,7 +96,7 @@ test('SPEC-132 opening the report tab during a generation leaves the streaming r
   const content = { textContent: '串流中的報告' };
   const context = vm.createContext({ document: { getElementById: id => id === 'report-content' ? content : { value: '2026-10', textContent: '' } },
     authenticatedFetch: async () => { fetches++; return { status: 404 }; }, API_BASE: '/api', authHeaders: () => ({}),
-    AbortController, reportLoadRequestId: 0, reportLoadController: null, reportGenerationController: {},
+    AbortController, reportLoadRequests: requestTracker(), reportLoadController: null, reportGenerationController: {},
     reportMonthParts: () => ['2026', '10'], selectedReportMonth: () => '2026-10', reportMonthLabel: value => value, setReportStatus() {} });
   vm.runInContext(extract('loadSavedReport'), context);
   await context.loadSavedReport();
@@ -117,7 +117,7 @@ test('SPEC-133 an older report history response never replaces a newer one', asy
     captureAuthSession: () => session, isCurrentAuthSession: value => value === session,
     authenticatedFetch: () => new Promise(resolve => responses.push(resolve)),
     readAuthenticatedBody: async res => res.rows });
-  vm.runInContext('let reportHistoryRequestId = 0;\n' + extract('loadReportHistory'), context);
+  vm.runInContext('let reportHistoryRequests = appRequests.create();\n' + extract('loadReportHistory'), context);
   const older = context.loadReportHistory();
   const newer = context.loadReportHistory();
   responses[1]({ ok: true, rows: [{ year: 2026, month: 10 }, { year: 2026, month: 9 }] });
@@ -178,7 +178,7 @@ test('SPEC-174 the report month follows the account until one is picked, and sig
     registerPanel: (_, hooks) => { panel = hooks; }, registerUiActions: value => { actions = value; },
     registerDataHooks: hooks => { refreshed = hooks.refreshed; },
     captureAuthSession: () => ({ token: 'token' }), appCalendar: { appCalendarDate: () => today } });
-  vm.runInContext(fs.readFileSync('frontend/app-reports.js', 'utf8'), context);
+  vm.runInContext(extract('previousMonthValue') + '\n' + fs.readFileSync('frontend/app-reports.js', 'utf8'), context);
   const loads = [];
   context.loadSavedReport = () => loads.push(node('report-month').value);
   context.loadReportHistory = () => {};

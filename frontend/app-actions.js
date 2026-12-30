@@ -1,7 +1,7 @@
 // Delegated UI events. Markup names an action plus data attributes, never a JavaScript
 // expression, so templates and generated rows are decoupled from global function names.
 // <button data-click="run-page" data-step="1"> runs uiActions.click['run-page'].
-// SPEC-113: each feature registers its own actions with registerUiActions() (app-lifecycle.js);
+// SPEC-113: each feature registers its own actions with appFeatures.registerUiActions() (app-lifecycle.js);
 // this script only dispatches, from the table that freezes here, once every feature has registered.
 const uiActions = appFeatures.installUiActions();
 

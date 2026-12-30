@@ -14,10 +14,10 @@ from sqlalchemy.orm import Session
 
 from backend import models, schemas
 from backend.race_result_rules import goal_edit_patch
+from backend.retention import RACE_RESULTS_PER_USER
 from backend.run_metrics import is_plausible_duration
 from backend.services.errors import Conflict, Invalid, NotFound
 from backend.services.identifiers import allocate_id
-from backend.services.retention import RACE_RESULTS_PER_USER
 from backend.services.transactions import write_transaction
 
 HISTORY_FULL = f"最多保留 {RACE_RESULTS_PER_USER} 場比賽紀錄，請先刪除較舊的紀錄"

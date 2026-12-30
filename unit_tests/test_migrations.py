@@ -84,6 +84,19 @@ def test_seed_creates_demo_and_default_data():
         verify.close()
 
 
+def test_seed_finds_a_demo_account_under_another_spelling():
+    """SPEC-193: usernames ignore ASCII case, so an account called demo is the seeded one."""
+    TestSession = sessionmaker(bind=_make_test_engine())
+    with TestSession() as db:
+        db.add(User(username="demo", hashed_password=get_password_hash("existingpass")))
+        db.commit()
+    seed_default_data(TestSession, replace(settings, seed_data=True, migration_password="newpass"))
+    with TestSession() as db:
+        account = db.query(User).one()
+        assert account.username == "demo" and verify_password("existingpass", account.hashed_password)
+        assert db.query(Shoe).filter(Shoe.user_id == account.id).count() == 8
+
+
 def test_seed_does_not_overwrite_existing_data():
     """When Demo already exists with its data, seed must not modify any of it."""
     engine = _make_test_engine()

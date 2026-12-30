@@ -1,4 +1,4 @@
-const { runContext, test, assert, vm, extract, panelWiring, htmlSource, source, readText } = require('./helpers.cjs');
+const { requestTracker, runContext, test, assert, vm, extract, panelWiring, htmlSource, source, readText } = require('./helpers.cjs');
 // SPEC-114: the rotation timeline is drawn by these named steps.
 const TIMELINE_STEPS = ['renderShoeTimeline', 'loadShoeTimeline', 'shoeTimelineView', 'shoeTimelineChart', 'timelineTodayPlugin'];
 
@@ -46,7 +46,7 @@ test('SPEC-038 trends render a Monday-first heatmap, weekly spikes and the goal 
   const nodes = elements(); nodes['year-select'].value = '2026';
   const urls = [];
   const context = trendsContext(nodes, { apiGet: async url => { urls.push(url); return sample; } });
-  vm.runInContext(`let trendsRequestId = 0;\n${weekdayLabels}\n${trendRenderers.map(extract).join('\n')}`, context);
+  vm.runInContext(`let trendsRequests = appRequests.create();\n${weekdayLabels}\n${trendRenderers.map(extract).join('\n')}`, context);
   await context.renderTrends();
   assert.deepEqual(urls, ['/analytics/trends?year=2026']);
   const html = nodes['run-heatmap'].innerHTML;
@@ -73,7 +73,7 @@ test('SPEC-038 future years render no charts and malformed trends are not cached
   let calls = 0;
   const context = trendsContext(nodes, { console: { error() {} },
     apiGet: async () => (++calls === 1 ? { daily: 'bad' } : { ...sample, year: 2027, end_date: null, daily: [], weekly: [] }) });
-  vm.runInContext(`let trendsRequestId = 0;\n${weekdayLabels}\n${trendRenderers.map(extract).join('\n')}`, context);
+  vm.runInContext(`let trendsRequests = appRequests.create();\n${weekdayLabels}\n${trendRenderers.map(extract).join('\n')}`, context);
   await context.renderTrends();
   assert.equal(context.chartInstances.weekly, undefined);
   await context.renderTrends();
@@ -90,7 +90,7 @@ test('trends that arrive after leaving the analysis tab are drawn on return', as
   const context = trendsContext(nodes, { renderedPanels: new Map([['monthly', 'drawn']]),
     apiGet: () => new Promise(resolve => { release = () => resolve(sample); }) });
   context.document.querySelector = () => ({ dataset: { panel } });
-  vm.runInContext(`let trendsRequestId = 0;\n${weekdayLabels}\n${trendRenderers.map(extract).join('\n')}`, context);
+  vm.runInContext(`let trendsRequests = appRequests.create();\n${weekdayLabels}\n${trendRenderers.map(extract).join('\n')}`, context);
   const loading = context.renderTrends();
   await new Promise(resolve => setImmediate(resolve));
   panel = 'shoes'; release(); await loading;
@@ -109,7 +109,7 @@ test('SPEC-038 rotation timeline names active shoes and calls out idle ones with
       { shoe_id: 3, first_run_date: '2025-06-01', last_run_date: '2026-03-01', km: 16, run_count: 2, days_since_last_run: 61, idle: true },
       { shoe_id: 2, first_run_date: '2026-02-01', last_run_date: '2026-04-30', km: 30, run_count: 3, days_since_last_run: 1, idle: false },
     ] }) });
-  vm.runInContext(`const DAY_MS = 86400000; let shoeTimelineRequestId = 0;\n${TIMELINE_STEPS.map(extract).join('\n')}`, context);
+  vm.runInContext(`const DAY_MS = 86400000; let shoeTimelineRequests = appRequests.create();\n${TIMELINE_STEPS.map(extract).join('\n')}`, context);
   await context.renderShoeTimeline();
   const { config } = context.chartInstances.timeline;
   assert.deepEqual(config.data.labels, ['PUMA Nitro', 'Mizuno Rider']);
@@ -159,14 +159,14 @@ function shoesPanelContext() {
     shoeName: () => 'Mizuno Rider', panelRevision: 0, currentTheme: 'light', localDateISO: () => '2026-05-01',
     renderCards: noop, renderAlerts: noop, renderCategorySummary: noop, renderTable: noop, renderRetiredTable: noop,
     renderSpendingCharts: noop, populateRunShoeSelects: noop, renderRunLog: noop, renderHomeSummary: noop,
-    selectedRunMonth: () => '2026-05', spendingSummary: null, spendingLoadRequestId: 0, spendingLoadPending: false,
-    goalProgressRequestId: 0,
+    selectedRunMonth: () => '2026-05', spendingSummary: null, spendingLoadRequests: requestTracker(), spendingLoadPending: false,
+    goalProgressRequests: requestTracker(),
     apiGet: url => new Promise(resolve => {
       state.urls.push(url);
       state.pending.push(() => resolve(url.endsWith('shoe-timeline') ? timeline : mix));
     }),
   });
-  vm.runInContext(`const DAY_MS = 86400000; let shoeTimelineRequestId = 0, distanceMixRequestId = 0;
+  vm.runInContext(`const DAY_MS = 86400000; let shoeTimelineRequests = appRequests.create(), distanceMixRequests = appRequests.create();
     const DISTANCE_COLORS = ['#ef4444'];
     function renderCharts() { renderShoeTimeline(); renderDistanceMix(); }
     ${panelWiring()}
@@ -238,7 +238,7 @@ const analysis = {
 test('SPEC-056 the weekly chart draws the weekly goal and counts finished weeks that met it', async () => {
   const nodes = elements(); nodes['year-select'].value = '2026';
   const context = trendsContext(nodes, { apiGet: async () => analysis });
-  vm.runInContext(`let trendsRequestId = 0;\n${weekdayLabels}\n${trendRenderers.map(extract).join('\n')}`, context);
+  vm.runInContext(`let trendsRequests = appRequests.create();\n${weekdayLabels}\n${trendRenderers.map(extract).join('\n')}`, context);
   await context.renderTrends();
   const datasets = context.chartInstances.weekly.config.data.datasets;
   assert.deepEqual([...datasets].map(set => set.label), ['週跑量', '4 週平均', '週目標']);
@@ -253,7 +253,7 @@ test('SPEC-056 the weekly chart draws the weekly goal and counts finished weeks 
   // Before the goal's start year the chart keeps its two series and the plain note.
   const inactive = elements(); inactive['year-select'].value = '2026';
   const before = trendsContext(inactive, { apiGet: async () => ({ ...analysis, weekly_goal: { active: false, km: 23.01 } }) });
-  vm.runInContext(`let trendsRequestId = 0;\n${weekdayLabels}\n${trendRenderers.map(extract).join('\n')}`, before);
+  vm.runInContext(`let trendsRequests = appRequests.create();\n${weekdayLabels}\n${trendRenderers.map(extract).join('\n')}`, before);
   await before.renderTrends();
   assert.equal(before.chartInstances.weekly.config.data.datasets.length, 2);
   assert.match(inactive['weekly-note'].textContent, /^橘色的 1 週/);
@@ -262,7 +262,7 @@ test('SPEC-056 the weekly chart draws the weekly goal and counts finished weeks 
 test('SPEC-056 long-run and weekday charts lay out the backend values', async () => {
   const nodes = elements(); nodes['year-select'].value = '2026';
   const context = trendsContext(nodes, { apiGet: async () => analysis });
-  vm.runInContext(`let trendsRequestId = 0;\n${weekdayLabels}\n${trendRenderers.map(extract).join('\n')}`, context);
+  vm.runInContext(`let trendsRequests = appRequests.create();\n${weekdayLabels}\n${trendRenderers.map(extract).join('\n')}`, context);
   await context.renderTrends();
   const longRun = context.chartInstances.longRun.config;
   assert.deepEqual([...longRun.data.labels], ['12/22', '12/29', '1/5']);
@@ -289,7 +289,7 @@ test('SPEC-056 an unfinished week without a run is not drawn as a 0 km long run'
   const nodes = elements(); nodes['year-select'].value = '2026';
   const quiet = { ...analysis, weekly: analysis.weekly.map((week, index) => ({ ...week, longest_km: [8, 21, 0][index] })) };
   const context = trendsContext(nodes, { apiGet: async () => quiet });
-  vm.runInContext(`let trendsRequestId = 0;\n${weekdayLabels}\n${trendRenderers.map(extract).join('\n')}`, context);
+  vm.runInContext(`let trendsRequests = appRequests.create();\n${weekdayLabels}\n${trendRenderers.map(extract).join('\n')}`, context);
   await context.renderTrends();
   assert.deepEqual([...context.chartInstances.longRun.config.data.datasets[0].data], [8, 21, null]);
   assert.match(nodes['long-run-note'].textContent, /過去 2 週（不含本週）平均最長一次 14\.5 km/);
@@ -298,7 +298,7 @@ test('SPEC-056 an unfinished week without a run is not drawn as a 0 km long run'
 test('SPEC-056 future years draw no long-run or weekday chart', async () => {
   const nodes = elements(); nodes['year-select'].value = '2027';
   const context = trendsContext(nodes, { apiGet: async () => ({ ...analysis, year: 2027, end_date: null, daily: [], weekly: [] }) });
-  vm.runInContext(`let trendsRequestId = 0;\n${weekdayLabels}\n${trendRenderers.map(extract).join('\n')}`, context);
+  vm.runInContext(`let trendsRequests = appRequests.create();\n${weekdayLabels}\n${trendRenderers.map(extract).join('\n')}`, context);
   await context.renderTrends();
   assert.equal(context.chartInstances.longRun, undefined);
   assert.equal(context.chartInstances.weekday, undefined);
@@ -310,7 +310,7 @@ test('SPEC-064 the weekday chart adds the backend weekday pace on a reversed axi
   const nodes = elements(); nodes['year-select'].value = '2026';
   const timed = { ...analysis, weekday: analysis.weekday.map(row => ({ ...row, pace: { 0: 369, 3: 354, 4: 370 }[row.weekday] ?? null })) };
   const context = trendsContext(nodes, { apiGet: async () => timed });
-  vm.runInContext(`let trendsRequestId = 0;\n${weekdayLabels}\n${trendRenderers.map(extract).join('\n')}`, context);
+  vm.runInContext(`let trendsRequests = appRequests.create();\n${weekdayLabels}\n${trendRenderers.map(extract).join('\n')}`, context);
   await context.renderTrends();
   const weekday = context.chartInstances.weekday.config;
   assert.deepEqual(JSON.parse(JSON.stringify(weekday.data.datasets[1].data)), [369, null, null, 354, 370, null, null]);
@@ -338,7 +338,7 @@ test('SPEC-072 a past year pages back 16 weeks at a time and never calls its las
     resourceStore: { read: async (_, { loader }) => ({ status: 'fulfilled', value: await loader() }), current: () => true },
     apiGet: async url => { urls.push(url); return url.includes('weeks_end') ? earlier : latest; },
   });
-  vm.runInContext(`let trendsRequestId = 0;\n${weekdayLabels}\n${trendRenderers.map(extract).join('\n')}`, context);
+  vm.runInContext(`let trendsRequests = appRequests.create();\n${weekdayLabels}\n${trendRenderers.map(extract).join('\n')}`, context);
   await context.renderTrends();
   assert.deepEqual(pagers.map(pager => pager.hidden), [false, false]);
   assert.deepEqual(buttons.map(button => button.disabled), [false, true], 'the latest window cannot go later');
@@ -376,7 +376,7 @@ test('SPEC-172 the long-run note says "this week" only for the window in progres
   const past = { ...analysis, year: 2025, end_date: '2025-12-31' };
   const nodes = elements(); nodes['year-select'].value = '2025';
   const context = trendsContext(nodes, { apiGet: async () => past });
-  vm.runInContext(`let trendsRequestId = 0;\n${weekdayLabels}\n${trendRenderers.map(extract).join('\n')}`, context);
+  vm.runInContext(`let trendsRequests = appRequests.create();\n${weekdayLabels}\n${trendRenderers.map(extract).join('\n')}`, context);
   await context.renderTrends();
   assert.match(nodes['long-run-note'].textContent, /；最後 2 個完整週平均最長一次 14\.5 km。$/, 'a finished year has no running week');
   const finished = [{ week_start: '2026-01-05', longest_km: 10, partial: false }];
