@@ -167,6 +167,9 @@ async def lifespan(app: FastAPI):
         sweep.cancel()
         with suppress(asyncio.CancelledError):
             await sweep
+        # SPEC-192: close what create_app opened; an injected engine belongs to its caller.
+        for engine in getattr(app.state, "owned_engines", ()):
+            engine.dispose()
 
 
 def create_app(
@@ -185,9 +188,11 @@ def create_app(
     selected_settings = runtime_settings(config or default_settings)
     for suffix, media_type in STATIC_MEDIA_TYPES:
         mimetypes.add_type(media_type, suffix)
+    owned_engines: list[Engine] = []
     if db_engine is None:
         selected_settings.database_dir.mkdir(parents=True, exist_ok=True)
         db_engine = create_database_engine(selected_settings.database_url)
+        owned_engines.append(db_engine)
     selected_session_factory = session_factory or sessionmaker(
         autocommit=False, autoflush=False, bind=db_engine
     )
@@ -206,6 +211,9 @@ def create_app(
     app.state.db_engine = db_engine
     # TENG-87: throttling never takes a second connection from the pool request sessions use.
     app.state.rate_limit_engine = create_rate_limit_engine(db_engine)
+    if app.state.rate_limit_engine is not db_engine:  # an in-memory database shares its engine
+        owned_engines.append(app.state.rate_limit_engine)
+    app.state.owned_engines = tuple(owned_engines)
     app.state.session_factory = selected_session_factory
     app.state.frontend_dir = selected_frontend
     app.state.static_files = StaticFiles(directory=selected_frontend)

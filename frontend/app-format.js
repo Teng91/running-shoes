@@ -58,13 +58,12 @@ const BRAND_COLORS = {
 };
 
 function calc(shoe) {
-  const discount = (shoe.discount_percent || 0) / 100;
   const costPerKm = shoe.cost_per_km ?? null;
   const expectedCost = shoe.expected_cost_per_km ?? 0;
   const lifeProgress = (shoe.usage_percent || 0) / 100;
   const remainingMileage = shoe.remaining_mileage_km || 0;
   const retireDate = shoe.forecast_retirement_date ? new Date(shoe.forecast_retirement_date + 'T00:00:00') : null;
-  return { discount, costPerKm, expectedCost, lifeProgress, remainingMileage, retireDate };
+  return { costPerKm, expectedCost, lifeProgress, remainingMileage, retireDate };
 }
 
 function fmtDate(d) { if (!d) return '-'; return `${d.getFullYear()}/${String(d.getMonth()+1).padStart(2,'0')}/${String(d.getDate()).padStart(2,'0')}`; }

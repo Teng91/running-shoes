@@ -8,7 +8,8 @@ into runs and counts the suggested runs per intensity zone they add up to:
   a second quality run (faster for 5K/10K, steady for the half and full marathon, SPEC-124).
 - Each quality run is about a fifth of the week (at least 5 km), together at most 40% of the
   week and each no longer than the long run or the race; easy runs share the rest, at least
-  3 km each and never longer than the long run (an easy run is added instead, up to six runs).
+  3 km each and never longer than the long run (an easy run is added instead, up to six runs,
+  and quality runs give up the distance it needs to reach 3 km, SPEC-192).
 - Race week is the race plus easy runs. The runs add up to the week's distance exactly.
 
 It is pure arithmetic over one planned week: no queries, dates or user data.
@@ -28,6 +29,8 @@ MAX_RUNS_PER_WEEK = 6
 QUALITY_SHARE = 0.2
 MIN_QUALITY_KM = 5
 MIN_EASY_KM = 3
+# A quality run gives up distance to the easy runs only down to this much (SPEC-192).
+MIN_SHORTENED_QUALITY_KM = 1
 # Quality runs together are at most this share of the week (SPEC-152).
 MAX_QUALITY_SHARE = 0.4
 # The intensity zone of the runs that are not named after one (SPEC-151).
@@ -98,6 +101,20 @@ def _quality_tenths(week: dict, kinds: int, distance: float) -> int:
     return max(0, quality)
 
 
+def _given_to_easy_runs(easy: int, long: int, slots: int, quality: int, kinds: int) -> int:
+    """Tenths each quality run gives up so that the easy runs can all fit under the long run (SPEC-192).
+
+    Easy runs of at least 3 km may be too few to stay under a short long run: 5 km beside a 4 km
+    long run is one run of 5. One more kilometre makes it two runs of 3.
+    """
+    needed = -(-easy // long) if long else 0
+    short = needed * MIN_EASY_KM * 10 - easy
+    if not kinds or short <= 0 or needed > slots:
+        return 0
+    given = -(-short // kinds)
+    return given if quality - given >= MIN_SHORTENED_QUALITY_KM * 10 else 0
+
+
 def _week_runs(week: dict, quality: dict[str, int], per_week: int, distance: float) -> list[dict]:
     """The week's suggested runs: the long run, quality runs, then easy runs sharing the rest (SPEC-151).
 
@@ -113,6 +130,8 @@ def _week_runs(week: dict, quality: dict[str, int], per_week: int, distance: flo
     if easy > slots * long:
         # Easy runs never outgrow the long run: add easy runs instead, up to six runs a week.
         slots = min(MAX_RUNS_PER_WEEK - 1 - len(kinds), -(-easy // long))
+    given = _given_to_easy_runs(easy, long, slots, each, len(kinds))
+    each, easy = each - given, easy + given * len(kinds)
     return [{"kind": "long", "km": week["long_km"]},
             *({"kind": kind, "km": each / 10} for kind in kinds), *_easy_runs(easy, slots)]
 

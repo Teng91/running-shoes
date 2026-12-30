@@ -149,7 +149,7 @@ GitHub Actions 無法使用時，仍可在裝好 Fly CLI 的電腦上手動部�
 python3 scripts/offsite_backup.py --app running-shoes \
   --output-dir ~/.local/share/running-shoes/backups
 
-fly deploy
+fly deploy --ha=false
 
 # 部署後匿名唯讀檢查 schema、API、資產 hash/MIME、boot 與離線 shell
 python3 scripts/task.py release-check --base-url https://running-shoes.fly.dev

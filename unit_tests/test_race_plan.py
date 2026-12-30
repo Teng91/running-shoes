@@ -469,3 +469,12 @@ def test_the_race_form_mirrors_the_default_plan_lengths():
     assert f"const RACE_PLAN_DEFAULT_WEEKS = [{defaults}];" in form
     assert f"const RACE_PLAN_MIN_WEEKS = {MIN_PLAN_WEEKS};" in form
     assert f"const RACE_PLAN_MAX_WEEKS = {MAX_PLAN_WEEKS};" in form
+
+
+def test_quality_runs_give_way_so_easy_runs_stay_under_a_short_long_run():
+    """SPEC-192: 5 easy km beside a 4 km long run cannot be one run, nor two of at least 3 km."""
+    from backend.read_models.race_plan_runs import week_targets
+
+    taper = week_targets({"phase": "taper", "km": 12, "long_km": 4}, "steady", 3, 3)
+    assert [(run["kind"], run["km"]) for run in taper["runs"]] == [
+        ("long", 4), ("race", 2.0), ("easy", 3.0), ("easy", 3.0)]

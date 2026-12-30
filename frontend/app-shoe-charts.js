@@ -292,7 +292,6 @@ async function renderShoeTimeline() {
   if (!timeline) return;
   // The chart was already cleared; draw it again when the tab returns.
   if (document.querySelector('.tab-panel.active')?.dataset.panel !== 'shoes') { appShell.markPanelStale('shoes'); return; }
-  appCharts.dropCharts('timeline');
 
   const note = document.getElementById('timeline-note');
   const box = document.getElementById('shoe-timeline-canvas');
@@ -410,7 +409,6 @@ async function renderDistanceMix() {
   if (!mix) return;
   // The chart was already cleared; draw it again when the tab returns.
   if (document.querySelector('.tab-panel.active')?.dataset.panel !== 'shoes') { appShell.markPanelStale('shoes'); return; }
-  appCharts.dropCharts('distanceMix');
   const note = document.getElementById('distance-mix-note');
   const box = document.getElementById('distance-mix-canvas');
   const rows = mix.shoes;
@@ -459,5 +457,5 @@ async function renderDistanceMix() {
     : '現役鞋還沒有 15 km 以上的長跑紀錄。';
 }
 
-// SPEC-101: shoe charts follow the shoes tab's tables once Chart.js has loaded.
-registerPanel('shoes', { render: () => { if (typeof Chart !== 'undefined') renderCharts(); } });
+// SPEC-101: shoe charts follow the shoes tab's tables.
+registerPanel('shoes', { render: () => renderCharts() });

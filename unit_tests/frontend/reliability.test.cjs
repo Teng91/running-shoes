@@ -32,6 +32,21 @@ test('SPEC-019 storage invalidation never deletes the replacement tab credential
   assert.equal(notices.length, 3);
 });
 
+test('SPEC-192 a sign-in elsewhere leaves a signed-out tab and its half-typed form alone', () => {
+  const listeners = {}, storage = { getItem: key => key === 'token' ? 'B' : 'bob' };
+  let ended = 0;
+  const context = vm.createContext({ window: { addEventListener: (name, listener) => listeners[name] = listener },
+    localStorage: storage, authToken: null, currentUser: null, authPersisted: false,
+    clearAuth() { ended++; }, showLoginView() { ended++; }, showAuthError() { ended++; }, startAuthSession: () => false,
+  });
+  vm.runInContext(['canReadStorage', 'readStoredValue', 'isLocalStorageEvent', 'signOutWithNotice', 'adoptRenewedToken', 'reconcileStoredAuth', 'initializeAuthSync']
+    .map(extract).join('\n'), context);
+  context.captureAuthSession = () => ({ token: null, name: null, persisted: false });
+  context.initializeAuthSync();
+  for (const key of ['token', 'username', null]) listeners.storage({ storageArea: storage, key, newValue: 'B' });
+  assert.equal(ended, 0);
+});
+
 function syntheticJwt(claims) {
   const part = value => Buffer.from(JSON.stringify(value)).toString('base64url');
   return `${part({ alg: 'HS256' })}.${part(claims)}.signature`;
@@ -188,7 +203,7 @@ test('SPEC-019 request cancellation does not retry and SSE remains outside the J
 // The real transport with the export, report and startup scripts. Timers are held, so a test fires a
 // deadline itself; every response sends its headers and then leaves its body unread until cancelled.
 function stalledBodyContext(status = 200) {
-  const nodes = new Proxy({}, { get: (rows, id) => rows[id] ||= { value: '2026-11', checked: true, disabled: false, textContent: '',
+  const nodes = new Proxy({}, { get: (rows, id) => rows[id] ||= { value: '2026-11', checked: true, disabled: false, textContent: '', style: {}, dataset: {},
     replaceChildren() {}, classList: { add() {}, remove() {}, toggle() {}, contains: () => false } } });
   const state = { nodes, timers: new Map(), signals: [], reading: 0, downloads: 0, resets: {}, busy: null, dialogButton: { disabled: false, textContent: '匯出' } };
   let nextTimer = 0;
@@ -196,7 +211,7 @@ function stalledBodyContext(status = 200) {
     setTimeout: (callback, delay) => { state.timers.set(++nextTimer, { callback, delay }); return nextTimer; },
     clearTimeout: id => state.timers.delete(id),
     registerFeatureReset: (name, reset) => { state.resets[name] = reset; }, registerBusyCheck: check => { state.busy ||= check; },
-    registerDialog() {}, registerUiActions() {}, registerPanel() {},
+    registerDialog() {}, registerUiActions() {}, registerPanel() {}, registerDataHooks() {},
     appCalendar: { localDateISO: () => '2026-12-27', appCalendarDate: () => ({ year: 2026, month: 12 }), isChosenMonth: () => true },
     document: { getElementById: id => nodes[id], querySelector: () => state.dialogButton, body: { appendChild() {} },
       createElement: () => ({ click() { state.downloads++; }, remove() {} }) },

@@ -128,7 +128,7 @@ test('SPEC-133 an older report history response never replaces a newer one', asy
 });
 
 test('SPEC-174 model menus ignore answers of an ended session and only the newest load draws', async () => {
-  const element = () => ({ value: '', children: [], replaceChildren() { this.children = []; }, appendChild(option) { this.children.push(option.value); } });
+  const element = () => ({ value: '', dataset: {}, children: [], replaceChildren() { this.children = []; }, appendChild(option) { this.children.push(option.value); } });
   const nodes = { 'agent-model': element(), 'report-model': element(), 'agent-refresh-btn': {} };
   const alerts = [];
   let session = {}, answers = [];
@@ -143,6 +143,14 @@ test('SPEC-174 model menus ignore answers of an ended session and only the newes
   answers[1].resolve(providers('new')); await newer;
   answers[0].resolve(providers('old')); await older;
   assert.deepEqual(nodes['agent-model'].children, ['new']);
+  assert.equal(nodes['report-model'].disabled, false);
+
+  // SPEC-192: a report being written keeps its menu locked when the list is loaded again.
+  answers = [];
+  nodes['report-model'].dataset.locked = 'true'; nodes['report-model'].disabled = true;
+  const during = context.loadAgentModels();
+  answers[0].resolve(providers('new')); await during;
+  assert.deepEqual([nodes['agent-model'].disabled, nodes['report-model'].disabled], [false, true]);
 
   answers = [];
   const refreshing = context.refreshAgentModels(), loading = context.loadAgentModels();
@@ -161,13 +169,14 @@ test('SPEC-174 model menus ignore answers of an ended session and only the newes
 
 test('SPEC-174 the report month follows the account until one is picked, and signing out clears it', () => {
   const nodes = {};
-  const node = id => (nodes[id] ||= { value: '', textContent: '', active: false, classList: { contains: () => nodes[id].active, remove() {}, toggle() {} }, replaceChildren() {} });
+  const node = id => (nodes[id] ||= { value: '', textContent: '', dataset: {}, active: false, classList: { contains: () => nodes[id].active, remove() {}, toggle() {} }, replaceChildren() {} });
   const listeners = {};
-  let reset, panel, actions, today = { year: 2026, month: 12, day: 31 };
+  let reset, panel, actions, refreshed, today = { year: 2026, month: 12, day: 31 };
   const context = vm.createContext({ document: { getElementById: node }, AbortController, console,
     window: { addEventListener: (name, listener) => { listeners[name] = listener; } },
     registerBusyCheck() {}, registerFeatureReset: (_, callback) => { reset = callback; },
     registerPanel: (_, hooks) => { panel = hooks; }, registerUiActions: value => { actions = value; },
+    registerDataHooks: hooks => { refreshed = hooks.refreshed; },
     captureAuthSession: () => ({ token: 'token' }), appCalendar: { appCalendarDate: () => today } });
   vm.runInContext(fs.readFileSync('frontend/app-reports.js', 'utf8'), context);
   const loads = [];
@@ -183,6 +192,11 @@ test('SPEC-174 the report month follows the account until one is picked, and sig
   today = { year: 2027, month: 2, day: 1 };
   listeners['account-timezone']();
   assert.deepEqual(loads, ['2027-01']);
+  // SPEC-192: an account restore may have replaced the report on screen.
+  refreshed('shoes'); refreshed('account-history');
+  assert.deepEqual(loads, ['2027-01', '2027-01']);
+  node('panel-report').active = false; refreshed('account-history'); node('panel-report').active = true;
+  assert.equal(loads.length, 2, 'a closed report tab loads when it opens');
 
   node('report-month').value = '2026-06';
   actions.change['load-saved-report']();

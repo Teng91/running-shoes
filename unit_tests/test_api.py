@@ -5,7 +5,7 @@ from fastapi.testclient import TestClient
 from backend.credentials import get_password_hash
 from backend.dependencies import get_db
 from backend.main import app
-from backend.models import MonthlyMileage, Shoe, User
+from backend.models import MonthlyMileage, Run, Shoe, User
 
 
 @pytest.fixture
@@ -547,6 +547,25 @@ def test_update_monthly_mileage(client, db, user_with_token):
     assert client.get("/api/monthly-mileage", headers=_auth_header(token)).json()[0][
         "km"
     ] == 75.5
+
+
+def test_an_out_of_date_edit_is_refused_before_its_fields_are_judged(client, db, user_with_token):
+    """SPEC-192: 409 tells the page to load the newer row; 400 blamed the fields instead."""
+    user, token = user_with_token
+    shoe = Shoe(user_id=user.id, brand="A", model="B", date="2026-01-01", mileage=5, expected_mileage=800, monthly_km=0)
+    entries = [MonthlyMileage(user_id=user.id, year=2026, month=month, km=50) for month in (7, 8)]
+    db.add_all([shoe, *entries])
+    db.flush()
+    run = Run(user_id=user.id, shoe_id=shoe.id, date="2026-06-01", km=5, duration_seconds=1800, version=2)
+    db.add(run)
+    db.commit()
+    stale_run = client.put(f"/api/runs/{run.id}", headers=_auth_header(token),
+                           json={"km": 500, "expected_version": 1})
+    stale_month = client.put(f"/api/monthly-mileage/{entries[0].id}", headers=_auth_header(token),
+                             json={"month": 8, "expected_version": 5})
+    assert (stale_run.status_code, stale_month.status_code) == (409, 409)
+    current = client.put(f"/api/runs/{run.id}", headers=_auth_header(token), json={"km": 500, "expected_version": 2})
+    assert current.status_code in (400, 422)
 
 
 def test_update_monthly_mileage_not_found(client, user_with_token):

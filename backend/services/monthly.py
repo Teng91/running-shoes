@@ -9,6 +9,8 @@ from backend.services.errors import Conflict, Invalid, NotFound
 from backend.services.identifiers import allocate_id
 from backend.services.transactions import write_transaction
 
+MONTH_CHANGED = "月跑量已被更新，請重新載入後再編輯"
+
 
 def _logged_km(db: Session, user_id: int, year: int, month: int):
     return sum_run_distance(db, user_id, *month_bounds(year, month))
@@ -51,7 +53,10 @@ def update_monthly_mileage(
         if not entry:
             raise NotFound("找不到這個月份的里程，可能已經刪除")
         update_data = payload.model_dump(exclude_unset=True)
-        expected_version = update_data.pop("expected_version", getattr(entry, "version", 0))
+        expected_version = update_data.pop("expected_version", entry.version)
+        # SPEC-192: like runs, an out-of-date edit is refused before its fields are judged.
+        if expected_version != entry.version:
+            raise Conflict(MONTH_CHANGED)
         new_month = update_data.get("month", entry.month)
         new_year = update_data.get("year", entry.year)
         if ("year" in update_data or "month" in update_data) and (
@@ -96,7 +101,7 @@ def update_monthly_mileage(
                 )
             )
             if not changed:
-                raise Conflict("月跑量已被更新，請重新載入後再編輯")
+                raise Conflict(MONTH_CHANGED)
         except IntegrityError as exc:
             raise Invalid("該月份已有紀錄") from exc
         return entry

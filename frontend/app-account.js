@@ -262,46 +262,39 @@ async function createInvite() {
   }
 }
 
-async function revokeInvite(id) {
-  if (!Number.isInteger(id) || !confirm('停用這組邀請碼？已經用它註冊的帳號不受影響。')) return;
-  const session = captureAuthSession();
+// SPEC-192: one request at a time per invite, held until the list shows its result, so a second
+// click never asks for an invite that is already gone.
+async function changeInvites(key, question, send, failure) {
+  const operations = accountOperations();
+  if (operations.busy(key) || !confirm(question)) return;
+  const operation = operations.begin(key);
   try {
-    await appApi.apiDelete('/admin/invites/' + id);
+    await send();
   } catch (error) {
-    if (!isCurrentAuthSession(session)) return;
-    document.getElementById('invite-result').textContent = '停用失敗：' + translateError(error.message);
+    if (!operations.owns(key, operation)) return;
+    document.getElementById('invite-result').textContent = failure + translateError(error.message);
   }
-  if (!isCurrentAuthSession(session)) return;
-  await loadInvites();
+  if (operations.owns(key, operation)) await loadInvites();
+  operations.finish(key, operation);
+}
+
+async function revokeInvite(id) {
+  if (!Number.isInteger(id)) return;
+  await changeInvites('invite-' + id, '停用這組邀請碼？已經用它註冊的帳號不受影響。',
+    () => appApi.apiDelete('/admin/invites/' + id), '停用失敗：');
 }
 
 async function deleteInvite(id, active = false) {
-  const message = active
+  if (!Number.isInteger(id)) return;
+  await changeInvites('invite-' + id, active
     ? '這組邀請碼目前還能使用，刪除後立刻失效且無法復原。已用它註冊的帳號不受影響。'
-    : '刪除後無法復原，已用它註冊的帳號不受影響。';
-  if (!Number.isInteger(id) || !confirm(message)) return;
-  const session = captureAuthSession();
-  try {
-    await appApi.apiPost('/admin/invites/' + id + '/delete', {});
-  } catch (error) {
-    if (!isCurrentAuthSession(session)) return;
-    document.getElementById('invite-result').textContent = '刪除失敗：' + translateError(error.message);
-  }
-  if (!isCurrentAuthSession(session)) return;
-  await loadInvites();
+    : '刪除後無法復原，已用它註冊的帳號不受影響。',
+  () => appApi.apiPost('/admin/invites/' + id + '/delete', {}), '刪除失敗：');
 }
 
 async function deleteInactiveInvites() {
-  if (!confirm('刪除後無法復原，已用它註冊的帳號不受影響。')) return;
-  const session = captureAuthSession();
-  try {
-    await appApi.apiPost('/admin/invites/delete-inactive', {});
-  } catch (error) {
-    if (!isCurrentAuthSession(session)) return;
-    document.getElementById('invite-result').textContent = '刪除失敗：' + translateError(error.message);
-  }
-  if (!isCurrentAuthSession(session)) return;
-  await loadInvites();
+  await changeInvites('inactive-invites', '刪除後無法復原，已用它註冊的帳號不受影響。',
+    () => appApi.apiPost('/admin/invites/delete-inactive', {}), '刪除失敗：');
 }
 
 async function adminResetPassword() {
@@ -397,10 +390,12 @@ async function publicPost(path, body, { signal } = {}) {
 }
 
 let resetPasswordController = null;
+let resetCodeController = null;
 function cancelResetPassword() {
-  const previous = resetPasswordController;
+  const previous = [resetPasswordController, resetCodeController];
   resetPasswordController = null;
-  previous?.abort();
+  resetCodeController = null;
+  previous.forEach(controller => controller?.abort());
 }
 
 // The login page makes no request at startup (PWA/offline); the mail check runs when the form opens.
@@ -429,25 +424,27 @@ function showResetError(message) {
 }
 
 async function sendResetCode() {
-  const operations = accountOperations();
-  if (operations.busy('send-reset-code')) return;
+  if (resetCodeController) return;
   const identifier = document.getElementById('reset-identifier').value.trim();
   const sent = document.getElementById('reset-sent');
   document.getElementById('reset-error').style.display = 'none';
   if (!identifier) { showResetError('請輸入帳號或 email'); return; }
-  const operation = operations.begin('send-reset-code');
+  // SPEC-192: opening the form again ends this request, like the reset itself, so its answer
+  // never shows for the account typed in next.
+  const controller = new AbortController();
+  resetCodeController = controller;
   sent.textContent = '寄送中…';
   try {
-    await publicPost('/auth/password-reset/request', { identifier });
-    if (document.getElementById('reset-form').hidden) return;
+    await publicPost('/auth/password-reset/request', { identifier }, { signal: controller.signal });
+    if (resetCodeController !== controller || document.getElementById('reset-form').hidden) return;
     // The server answers the same way for unknown accounts, so this text must too.
     sent.textContent = '如果這個帳號有綁定 email，驗證碼已經寄出，10 分鐘內有效。沒收到請檢查垃圾郵件匣。';
   } catch (error) {
-    if (error.name === 'AbortError' || document.getElementById('reset-form').hidden) return;
+    if (error.name === 'AbortError' || resetCodeController !== controller || document.getElementById('reset-form').hidden) return;
     sent.textContent = '';
     showResetError(error.message);
   } finally {
-    operations.finish('send-reset-code', operation);
+    if (resetCodeController === controller) resetCodeController = null;
   }
 }
 

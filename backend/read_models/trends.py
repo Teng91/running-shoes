@@ -110,7 +110,8 @@ def weekly_window(year: int, end: date, weeks_end: date | None) -> tuple[date, d
     return window_end, {
         "end": window_end.isoformat(),
         "has_earlier": window_first > first_monday,
-        "has_later": window_end < end,
+        # Whole weeks: a window that ends earlier in the latest week is still the latest (SPEC-192).
+        "has_later": window_end < end - timedelta(days=end.weekday()),
     }
 
 

@@ -271,7 +271,7 @@ window.__appBootLegacyPoll = window.setInterval(function () {
     <div class="table-section">
       <div class="table-header">
         <h2 data-eyebrow="ACTIVE ROTATION">現役跑鞋</h2>
-        <div class="table-header-actions">
+        <div>
           <button class="btn btn-primary" data-click="add-shoe">+ 新增跑鞋</button>
           <button class="btn btn-edit" data-click="open-export">匯出</button>
         </div>
@@ -416,7 +416,7 @@ window.__appBootLegacyPoll = window.setInterval(function () {
       <div class="chart-box run-shoe-chart-box"><h3>鞋款里程分布</h3><div class="run-shoe-canvas"><canvas id="chart-run-shoes"></canvas></div><div id="run-shoe-legend" class="run-shoe-legend"></div></div>
     </div>
     <div class="table-section">
-      <div class="table-header"><h2 id="run-table-title" data-eyebrow="ACTIVITIES">跑步紀錄</h2><div class="table-header-actions"><span id="strava-last" class="strava-last"></span><button class="btn btn-edit" data-click="open-strava">↗ 匯入 Strava</button></div></div>
+      <div class="table-header"><h2 id="run-table-title" data-eyebrow="ACTIVITIES">跑步紀錄</h2><div><span id="strava-last" class="strava-last"></span><button class="btn btn-edit" data-click="open-strava">↗ 匯入 Strava</button></div></div>
       <p class="table-scroll-hint">欄位較多時，可左右滑動表格查看。</p>
       <div class="table-wrap" tabindex="0" role="region" aria-label="可左右滑動的資料表">
         <table>
@@ -424,7 +424,7 @@ window.__appBootLegacyPoll = window.setInterval(function () {
           <tbody id="run-table"></tbody>
         </table>
       </div>
-      <div id="run-paging" class="table-header-actions" hidden>
+      <div id="run-paging" hidden>
         <button id="run-prev" class="btn btn-edit" data-click="run-page" data-step="-1">上一頁</button>
         <span id="run-page-label" role="status"></span>
         <button id="run-next" class="btn btn-edit" data-click="run-page" data-step="1">下一頁</button>
@@ -518,11 +518,11 @@ window.__appBootLegacyPoll = window.setInterval(function () {
       <div class="trends-heading-row">
         <h2 class="trends-heading" id="pb-title" data-eyebrow="PERSONAL BESTS">個人最佳</h2>
       </div>
-      <div class="review-grid pb-grid" id="personal-bests"></div>
+      <div class="review-grid" id="personal-bests"></div>
       <p class="chart-note">不分年份，取每個距離最快的前 3 名，每筆後面是那次跑步的日期與實際距離。比較長的跑步以那次的平均配速換算成該距離，例如一場半馬也能是 5K 最佳；實際分段可能更快。只算有時間的路跑，時間是移動時間。</p>
     </section>
 
-    <section class="trends-section pace-section" aria-labelledby="race-title">
+    <section class="trends-section" aria-labelledby="race-title">
       <div class="trends-heading-row">
         <h2 class="trends-heading" id="race-title" data-eyebrow="RACE PREP">比賽準備</h2>
         <div class="goal-heading-actions">

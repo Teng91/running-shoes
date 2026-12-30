@@ -172,3 +172,27 @@ def test_an_in_memory_database_keeps_one_engine():
     for url in ("sqlite://", "sqlite:///:memory:"):
         engine = create_engine(url)
         assert create_rate_limit_engine(engine) is engine
+
+
+def test_ai_routes_hold_no_connection_while_the_model_list_is_fetched(one_connection, monkeypatch):
+    """SPEC-192: OpenRouter may take 30 seconds; every other request would wait for the pool."""
+    fetches = []
+
+    def fetch(*_arguments, **_options):
+        with one_connection.sessions() as other_request:  # waits one second, then fails
+            fetches.append(other_request.query(models.User.id).count())
+        return "synthetic/model:free"
+
+    monkeypatch.setattr(llm, "resolve_allowed_model", fetch)
+    monkeypatch.setattr(llm, "list_providers", lambda **options: [fetch(**options)])
+    monkeypatch.setattr(agent_routes.agent_service, "run_agent_stream", lambda **_options: iter(["data: {}\n\n"]))
+    monkeypatch.setattr(report_routes, "stream_report_text", lambda _model, _stats: iter(["報告"]))
+    headers = one_connection.runner
+    answers = [
+        one_connection.client.get("/api/agent/providers", headers=headers),
+        one_connection.client.post("/api/agent/models/refresh", headers=headers),
+        one_connection.client.post("/api/agent/chat/stream", headers=headers, json={"user_message": "嗨"}),
+        one_connection.client.post("/api/reports/generate", headers=headers, json={"year": 2026, "month": 1}),
+    ]
+    assert [answer.status_code for answer in answers] == [200] * 4
+    assert fetches == [2] * 4

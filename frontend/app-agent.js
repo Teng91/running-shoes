@@ -306,7 +306,7 @@ function createAgentTurn(container) {
   botContent.innerHTML = '';
   botDiv.appendChild(botContent);
   container.appendChild(botDiv);
-  const turn = { container, botDiv, botContent, toolStatusDiv: null, thinkingDiv: null, fullText: '',
+  const turn = { container, botDiv, botContent, toolStatusDiv: null, fullText: '',
     webSearchAttempted: false, webSearchSucceeded: false, sourceSummary: null,
     // SPEC-086: one reasoning block per model round, and a waiting label in the
     // still-empty answer bubble whenever no live reasoning shows the time.
@@ -366,8 +366,6 @@ function showAgentTool(turn, event) {
   turn.reasoning?.finish();
   turn.reasoning = null;
   if (event.name === 'web_search') turn.webSearchAttempted = true;
-  // Finalize current thinking bubble
-  turn.thinkingDiv = null;
   // Create a new tool group if needed (inserted after the thinking bubble)
   if (!turn.toolStatusDiv) {
     turn.toolStatusDiv = document.createElement('div');
@@ -408,10 +406,10 @@ function moveAnswerToReasoning(turn, event) {
   // 串流過程中發現 LLM 要呼叫工具 → 把已顯示的文字移到思考氣泡
   const reasoningText = typeof event.text === 'string' ? event.text : turn.fullText;
   if (reasoningText) {
-    turn.thinkingDiv = document.createElement('div');
-    turn.thinkingDiv.className = 'agent-thinking';
-    turn.thinkingDiv.textContent = '💭 ' + reasoningText;
-    turn.container.insertBefore(turn.thinkingDiv, turn.botDiv);
+    const thinking = document.createElement('div');
+    thinking.className = 'agent-thinking';
+    thinking.textContent = '💭 ' + reasoningText;
+    turn.container.insertBefore(thinking, turn.botDiv);
     turn.toolStatusDiv = null;
   }
   turn.fullText = '';
@@ -420,8 +418,6 @@ function moveAnswerToReasoning(turn, event) {
 }
 
 function appendAgentToken(turn, event) {
-  // First token — allow next reasoning round
-  turn.thinkingDiv = null;
   turn.reasoning?.finish();
   turn.fullText += event.text;
   // During streaming, use textContent to avoid broken partial markdown rendering

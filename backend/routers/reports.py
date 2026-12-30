@@ -25,16 +25,17 @@ def generate_monthly_report(
     current_user: models.User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
-    today = user_today(current_user)
+    user_id, today = current_user.id, user_today(current_user)
     if (payload.year, payload.month) > (today.year, today.month):
         raise HTTPException(status_code=422, detail="未來月份無法產生報告")
+    # SPEC-192: checking the model may fetch the list from OpenRouter; hold no connection meanwhile.
+    db.close()
     try:
         model = llm.resolve_allowed_model(llm.LLMProvider.openrouter, payload.model)
     except llm.LLMError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     # SPEC-133: a request refused above never spends the AI quota.
-    enforce_agent_request_limits(request, current_user.id)
-    user_id = current_user.id
+    enforce_agent_request_limits(request, user_id)
     return StreamingResponse(
         report_sse(generate_report(
             db, user_id, payload.year, payload.month, model,

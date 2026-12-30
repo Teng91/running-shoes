@@ -257,3 +257,13 @@ def test_trends_api_accepts_a_weekly_window_end(client, user_with_token):
     ok = client.get("/api/analytics/trends?year=2024&weeks_end=2024-05-01", headers=headers)
     assert ok.status_code == 200 and ok.json()["weekly_window"]["end"] == "2024-05-01"
     assert client.get("/api/analytics/trends?year=2024&weeks_end=not-a-date", headers=headers).status_code == 422
+
+
+def test_a_window_ending_earlier_in_the_latest_week_has_no_later_weeks(db):
+    """SPEC-192: paging forward from Thursday 14 May would show the same weeks again."""
+    user = User(username="same-week", hashed_password="hash")
+    db.add(user)
+    db.commit()
+    as_of = date(2026, 5, 16)  # Saturday
+    for end, later in ((date(2026, 5, 14), False), (date(2026, 5, 10), True)):
+        assert training_trends(db, user.id, 2026, as_of, weeks_end=end)["weekly_window"]["has_later"] is later

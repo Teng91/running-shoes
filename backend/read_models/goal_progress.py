@@ -138,7 +138,8 @@ def year_goal_overview(
             "percent": round_metric(km / monthly_goal * 100, 1),
             "met": progress["active"] and km >= monthly_goal,
         })
-    expected = yearly_goal_to_date(yearly_goal, year, elapsed)
+    # SPEC-192: before the goal's first year nothing was due, like goal_progress for a month.
+    expected = yearly_goal_to_date(yearly_goal, year, elapsed) if progress["active"] else 0.0
     remaining_days = days_in_year(year) - elapsed
     year_remaining = progress["year_remaining_km"]
     closed = [row for row in months if row["state"] == "past"]
@@ -152,7 +153,7 @@ def year_goal_overview(
         "year_remaining_days": remaining_days,
         "required_weekly_km": (
             round_metric(year_remaining / remaining_days * 7)
-            if year_state == "current" and remaining_days > 0
+            if progress["active"] and year_state == "current" and remaining_days > 0
             else None
         ),
         "months_closed": len(closed),

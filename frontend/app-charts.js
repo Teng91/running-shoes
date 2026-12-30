@@ -52,9 +52,12 @@ function shortenToWidth(ctx, text, maxWidth) {
   return chars.join('') + '…';
 }
 
-// Draws a chart on the canvas with this ID, replacing the chart drawn under the same key.
+// Draws a chart on the canvas with this ID, replacing the chart drawn under the same key. Without
+// Chart.js (it failed to load) only the charts are missing: cards, notes, tables and forms around
+// them still show, because no feature checks for it (SPEC-192).
 function drawChart(key, canvasId, config) {
   dropCharts(key);
+  if (typeof Chart === 'undefined') return null;
   const chart = new Chart(document.getElementById(canvasId), config);
   drawnCharts.set(key, chart);
   return chart;

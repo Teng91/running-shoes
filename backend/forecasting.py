@@ -8,6 +8,7 @@ from datetime import date, timedelta
 from typing import Literal, TypedDict
 
 from backend import models
+from backend.rounding import round_metric
 
 
 class ShoeForecast(TypedDict):
@@ -60,8 +61,8 @@ def retirement_forecast(
     one worn for less than 14 days is averaged over 14 and says so (SPEC-167).
     """
     days = rate_window_days(first_run, as_of)
-    actual_rate = round(km_90 / days * 30.4375, 2) if km_90 > 0 else 0.0
-    remaining = round(max(0, shoe.expected_mileage - shoe.mileage), 2)
+    actual_rate = round_metric(km_90 / days * 30.4375) if km_90 > 0 else 0.0
+    remaining = round_metric(max(0, shoe.expected_mileage - shoe.mileage))
     if shoe.is_retired:
         # A retired pair has no future retirement date, whatever lifespan remains.
         return {

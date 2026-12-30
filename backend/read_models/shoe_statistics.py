@@ -36,7 +36,10 @@ class ShoeUsage(NamedTuple):
 
 
 def usage_by_shoe(db: Session, user_id: int, runs: Sequence[Run]) -> list[ShoeUsage]:
-    """Each shoe's share of ``runs``, most kilometres first; a deleted shoe keeps its kilometres."""
+    """Each shoe's share of ``runs``, most kilometres first; a deleted shoe keeps its kilometres.
+
+    Equal kilometres go by shoe ID, so a report's main shoe never depends on row order (SPEC-192).
+    """
     if not runs:
         return []
     totals: dict[int, float] = {}
@@ -52,7 +55,7 @@ def usage_by_shoe(db: Session, user_id: int, runs: Sequence[Run]) -> list[ShoeUs
     names = {row.id: shoe_label(row.brand, row.model) for row in rows}
     return [
         ShoeUsage(shoe_id, names.get(shoe_id, DELETED_SHOE_NAME), km, counts[shoe_id])
-        for shoe_id, km in sorted(totals.items(), key=lambda pair: pair[1], reverse=True)
+        for shoe_id, km in sorted(totals.items(), key=lambda pair: (-pair[1], pair[0]))
     ]
 
 

@@ -85,7 +85,13 @@ async function inlineEditRow(arr, idx, field, el) {
   input.addEventListener('blur', commit);
   input.addEventListener('keydown', e => {
     if (e.key === 'Enter') commit();
-    if (e.key === 'Escape') { committed = true; appInlineEdits.finishInlineEdit(editor); appShell.refreshPanels('shoes'); }
+    if (e.key !== 'Escape') return;
+    committed = true;
+    appInlineEdits.finishInlineEdit(editor);
+    // SPEC-192: a cancelled edit is no draft to go on with.
+    discardWorkspaceEditor('shoe', shoe.id);
+    persistWorkspaceDrafts();
+    appShell.refreshPanels('shoes');
   });
   el.innerHTML = '';
   el.appendChild(input);

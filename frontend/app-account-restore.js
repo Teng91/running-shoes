@@ -5,8 +5,9 @@ async function initializeAccountRestoreFeature() {
   const { createAccountRestoreController } = await import('./runtime/account-restore-controller.mjs?v=' + encodeURIComponent(version));
   accountRestore = createAccountRestoreController({ session: { capture: captureAuthSession, current: isCurrentAuthSession },
     newKey: appApi.newOperationKey, transport: {
-      preview: (raw, mode) => appApi.jsonRequest('/account-restore/preview?mode=' + encodeURIComponent(mode), { method: 'POST', headers: appApi.authHeaders(), body: raw }),
-      apply: (token, operationId) => appApi.apiPost('/account-restore/apply', { token }, { idempotencyKey: operationId }),
+      // SPEC-192: a 10 MB backup needs the time every other file transfer has.
+      preview: (raw, mode) => appApi.jsonRequest('/account-restore/preview?mode=' + encodeURIComponent(mode), { method: 'POST', headers: appApi.authHeaders(), body: raw }, { timeoutMs: appApi.TRANSFER_TIMEOUT_MS }),
+      apply: (token, operationId) => appApi.apiPost('/account-restore/apply', { token }, { idempotencyKey: operationId, timeoutMs: appApi.TRANSFER_TIMEOUT_MS }),
       refresh: refreshAccountRestoreData,
       discard: token => appApi.apiDelete('/account-restore/preview/' + encodeURIComponent(token)),
     } });

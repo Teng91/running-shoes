@@ -1,5 +1,6 @@
 // SPEC-137: frontend review cleanup: theme tokens, dead code, the shoe form, shared markup and preloads.
-const { test, assert, fs, htmlSource, styleSource, readText, scriptPaths } = require('./helpers.cjs');
+const nodeVm = require('node:vm');
+const { test, assert, fs, extract, htmlSource, runContext, styleSource, readText, scriptPaths } = require('./helpers.cjs');
 
 const templates = fs.readdirSync('frontend/templates').filter(name => name.endsWith('.html'))
   .map(name => readText(`frontend/templates/${name}`)).join('\n');
@@ -110,4 +111,39 @@ test('SPEC-137 every native module is preloaded at the URL its import builds', (
   assert.ok(htmlSource.indexOf('rel="modulepreload"') < htmlSource.indexOf('</head>'));
   assert.match(readText('frontend/app-lifecycle.js'), /await Promise\.all\(\[\n\s+import\('\.\/runtime\/feature-lifecycle\.mjs/);
   assert.match(readText('frontend/app-resources.js'), /await Promise\.all\(\[\n\s+import\('\.\/runtime\/resource-store\.mjs/);
+});
+
+test('SPEC-192 without Chart.js only the charts are missing', () => {
+  const context = nodeVm.createContext({ document: { getElementById: () => ({}) }, getThemeColor() {} });
+  nodeVm.runInContext(readText('frontend/app-charts.js') + '\nglobalThis.charts = appCharts;', context);
+  assert.equal(context.charts.drawChart('spending', 'chart-spending', {}), null);
+  assert.equal(context.charts.chartList().length, 0);
+  // The registry decides alone, so a tab never leaves out its cards, table or form with the chart.
+  const checks = fs.readdirSync('frontend').filter(name => /^app.*\.js$/.test(name) && /typeof Chart\b/.test(readText('frontend/' + name)));
+  assert.deepEqual(checks, ['app-charts.js']);
+});
+
+test('SPEC-192 an export error is shown, not only written', () => {
+  const box = { textContent: '', style: {} };
+  const context = nodeVm.createContext({ document: { getElementById: () => box } });
+  nodeVm.runInContext(extract('showExportError'), context);
+  context.showExportError('匯出失敗：連線逾時');
+  assert.deepEqual([box.textContent, box.style.display], ['匯出失敗：連線逾時', 'block']);
+  context.showExportError('');
+  assert.deepEqual([box.textContent, box.style.display], ['', 'none']);
+  assert.match(readText('frontend/css/03-dashboard.css'), /\.auth-error[^}]*display: none/);
+});
+
+test('SPEC-192 Escape in a table cell drops its draft too', async () => {
+  const discarded = [], listeners = {};
+  let saves = 0;
+  const input = { value: '', focus() {}, addEventListener: (name, listener) => { listeners[name] = listener; } };
+  const context = runContext({ document: { createElement: () => input, getElementById: () => null },
+    discardWorkspaceEditor: (...key) => discarded.push(key), persistWorkspaceDrafts: () => { saves++; }, refreshPanels() {} });
+  nodeVm.runInContext(extract('inlineEditRow'), context);
+  await context.inlineEditRow([{ id: 7, mileage: 100, version: 1 }], 0, 'mileage',
+    { appendChild() {}, querySelector: () => null, closest: () => ({ id: 'shoe-table' }), set innerHTML(_value) {} });
+  input.value = '250';
+  listeners.keydown({ key: 'Escape' });
+  assert.deepEqual([discarded, saves], [[['shoe', 7]], 1]);
 });

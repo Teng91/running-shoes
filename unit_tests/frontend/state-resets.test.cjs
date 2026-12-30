@@ -5,7 +5,7 @@ const { test, assert, extract, featureRegistrations, readText, sharedRequestHelp
 
 function nodes() {
   return new Proxy({}, { get: (target, id) => target[id] ||= {
-    id, value: '', textContent: '', hidden: false, disabled: false, children: ['stale'],
+    id, value: '', textContent: '', hidden: false, disabled: false, children: ['stale'], style: {},
     classList: { removed: [], remove(name) { this.removed.push(name); } },
     replaceChildren() { this.children = []; this.textContent = ''; },
     setAttribute(name, value) { this[name] = value; },
@@ -59,7 +59,7 @@ test('SPEC-161 account settings drop the typed email, its code and every status 
 });
 
 test('SPEC-161 a sign-out closes the export dialog and clears its error', () => {
-  const { elements } = runResets(['account-export'], {}, extract('closeExportModal'));
+  const { elements } = runResets(['account-export'], {}, extract('closeExportModal') + extract('showExportError'));
   assert.deepEqual(elements['export-modal'].classList.removed, ['active']);
   assert.equal(elements['export-error'].textContent, '');
 });
@@ -361,7 +361,7 @@ test('SPEC-175 workspace filters unrelated inputs, guards missing draft IDs and 
 
 test('SPEC-175 export ignores 401 errors after session reset and blocks duplicate modal backups', async () => {
   const elements = new Proxy({}, { get: (rows, id) => rows[id] ||= {
-    value: id === 'export-format' ? 'csv' : 'active', disabled: false, checked: true, textContent: '',
+    value: id === 'export-format' ? 'csv' : 'active', disabled: false, checked: true, textContent: '', style: {},
     classList: { add() {}, remove() {} },
   } });
   const btn = { disabled: false, textContent: '匯出' };
@@ -629,8 +629,9 @@ test('SPEC-178 calendar rollover reloads shoe forecasts when shoes were loaded a
   const monthlyCtx = nodeVm.createContext({
     document: { getElementById: id => monthlyElements[id], querySelector: () => ({ dataset: { panel: 'monthly' } }) },
     coreData: { monthlyMileages: [{ year: 2026, month: 3, mileage: 100 }], runningGoal: { start_year: 2026 }, shoes: [], retiredShoes: [] },
-    appCalendar: { appCalendarDate: () => ({ year: 2026, month: 3, day: 15 }) },
-    appCharts: { dropCharts() {} },
+    appCalendar: { appCalendarDate: () => ({ year: 2026, month: 3, day: 15 }), localDateISO: () => '2026-03-15' },
+    // SPEC-192: Chart.js is missing here, so every chart is drawn into nothing.
+    appCharts: { dropCharts() {}, drawChart: () => null }, getThemeColor: (_name, fallback) => fallback,
     appShell: { markPanelStale() {} },
     resourceStore: {
       read: async (name, opts) => { readResources.push([name, opts.key]); return { status: 'rejected', error: new Error('stop') }; },
@@ -644,7 +645,7 @@ test('SPEC-178 calendar rollover reloads shoe forecasts when shoes were loaded a
   monthlyCtx.renderMonthlyCharts();
   await new Promise(resolve => setImmediate(resolve));
   assert.match(monthlyElements['year-select'].innerHTML, />2026</);
-  assert.deepEqual(readResources, [['year-review', '2026']], 'year review runs even when Chart.js failed to load');
+  assert.deepEqual(readResources, [['annual-summary', '2026'], ['year-review', '2026']], 'year review runs even when Chart.js failed to load');
 });
 
 test('SPEC-178 account action locks suppress concurrent duplicate saves and release on finish', async () => {

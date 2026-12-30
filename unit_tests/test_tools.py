@@ -449,3 +449,11 @@ def test_native_statistics_tools_validate_the_year_argument(seeded_db):
     assert _result(agent_tools.execute_tool("training_trends", {"year": 2025}, db, uid))["year"] == 2025
     assert {tool["function"]["name"] for tool in db_tools.TOOL_DEFINITIONS} >= {
         "running_goal_progress", "training_trends", "year_review", "spending_summary"}
+
+
+def test_a_blank_shoe_name_asks_about_every_category(seeded_db):
+    """SPEC-192: models send "  " for an argument they leave out."""
+    db, uid = seeded_db
+    everything = _result(db_tools.shoe_category_status(db, uid))
+    assert everything["mode"] != "specific_shoe"
+    assert _result(db_tools.shoe_category_status(db, uid, shoe_name="  ")) == everything

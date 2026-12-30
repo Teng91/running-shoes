@@ -160,6 +160,8 @@ flowchart TB
     AuthRoutes --> Limits[rate_limits.py]
     AgentRoutes --> Limits
     ReportRoutes --> Limits
+    StravaRoutes --> Limits
+    WorkspaceRoutes --> Limits
     AgentRoutes --> AI[agent.py<br/>runner]
     AI --> Planner[agent_planner.py]
     AI --> AgentTools[agent_tools.py]
@@ -199,11 +201,10 @@ flowchart TB
     StravaService --> Preview[read_models/strava_preview.py]
     Preview --> Models
     Reports --> Models
-    Tools --> Models
     Mileage --> Models
     Models --> Database[database.py / SQLite]
     Factory --> Migrations[migrations.py<br/>schema version]
-    Health --> Database
+    Health --> Migrations
     Migrations --> Database
 ```
 
@@ -351,7 +352,7 @@ HTTP 回應仍等到匯入完成，取消 HTTP 也不代表撤銷已提交的交
 [SPEC-012](specs/012-edit-stream-and-render-safety.md) 將 JSON SSE 的 HTTP 檢查、UTF-8／CRLF 解碼、
 取消及 done/error 狀態集中於 `app-streams.js`；AI／月報只處理事件呈現，AI 只在完整成功後提交對話 pair。
 編輯 modal 保存 ID/version/session 快照與單一視窗的提交鎖，重新載入不會改變編輯對象，晚到回應也不操作新視窗。
-Core 維護 panel revision／theme／date 呈現 key；`render()` 只使分頁失效並繪製 active feature，
+Core 維護 panel revision／theme／date 呈現 key；`appShell.refreshPanels()` 只使分頁失效並繪製 active feature，
 切換分頁時重用未變更的圖表；年度日誌只在 monthly 分頁按需讀取，完成後再次確認 active panel。
 
 退役預估由 `backend/forecasting.py` 提供單一規則（純計算），`read_models/shoe_statistics.forecasts_for_shoes()` 使用 user-scoped grouped query
@@ -364,7 +365,7 @@ Core 維護 panel revision／theme／date 呈現 key；`render()` 只使分頁�
 兩者仍使用同一份 user-scoped shoe state，`app-shoes.js` 的新增／編輯表單保留完整欄位；
 此為呈現責任調整，不拆開資料模型，也不改變 API、資料儲存或匯出契約。
 
-帳號生命週期遵循 [SPEC-010](specs/010-session-and-restore-safety.md)：`app-auth.js` 提供
+帳號生命週期遵循 [SPEC-010](specs/010-session-and-restore-safety.md)：`app-session.js` 提供
 generation/token snapshot，`app-api.js` 的 `authenticatedFetch` 與 `readAuthenticatedBody` 在回應及
 body 讀取後驗證 snapshot。過期 session 拋出 `AbortError`，只有目前 session 的 401 可以登出。
 圖中的箭頭表示 script 載入順序；上述函式在全部 scripts 載入後才執行。登出統一清除洞察快取、
@@ -406,10 +407,10 @@ ARIA 與 `agent-mode` 狀態，不以 inline style 決定 shell 幾何，因此�
 | `backend/settings.py` | typed environment configuration | Python stdlib | routers、database、FastAPI |
 | `backend/clock.py` | 帳號時區規則的唯一來源（SPEC-147）：預設 `Asia/Taipei`、`zone()`／`zone_for(user)`、`local_now(zone)`、`local_today(zone)`、`user_today(user)`、`latest_today()`（UTC+14 的今天，給不知道帳號的 request schema）與可選的 IANA 名稱 | Python stdlib（`zoneinfo` 與 `tzdata`） | routers、database、FastAPI |
 | `backend/dependencies.py`、`routers/errors.py` | app settings／request session（`get_db`）dependency 與 domain error 的 HTTP mapping | FastAPI、settings、service errors | 業務 transaction |
-| `backend/seeding.py` | 可選 seed | settings、models | `backend.main` |
+| `backend/seeding.py` | 可選 seed | settings、models、credentials、`services/identifiers` | `backend.main` |
 | `backend/middleware.py`、`observability.py` | 純 ASGI transport guard：安全標頭（SPEC-054）、未處理例外的中性 JSON 500（在安全標頭與 request ID 內層攔截，兩者都會帶上）、記憶體內每位址 API 請求上限（SPEC-073）、Strava／備份上傳各自的大小限制與其他 `/api/` 寫入的內容上限（`max_api_body_bytes`，SPEC-142）、上傳讀取前的 token 簽章檢查、同時名額與時限（SPEC-182）、request ID 與不含內容的結構化 log | ASGI、settings、credentials | routers、database、業務邏輯 |
 | `backend/rate_limits.py` | auth／AI／備份預覽／Strava 上傳的 SQLite 固定視窗限額，於 `app.state.rate_limit_engine`（自己的小型連線池）的獨立交易消耗；來源位址沿用 `middleware.client_address`（IPv6 取 `/64` 網段） | settings、SQLAlchemy engine、middleware | 請求 session、routers、`backend.main` |
-| `backend/routers/` | HTTP 參數、認證 dependency、response；`race_goal.py` 與 `race_results.py` 是目標賽事與比賽紀錄的 adapter；`workspace.py` 是回執、歷史與帳號還原的 adapter；`errors.py`、`password_notices.py`、`slots.py`（一次處理一份上傳，SPEC-184）是不定義 router 的共用 helper | auth、domain/service、read models、共用 helper | `backend.main`、資料庫 query、其他 route module |
+| `backend/routers/` | HTTP 參數、認證 dependency、response；`race_goal.py` 與 `race_results.py` 是目標賽事與比賽紀錄的 adapter；`workspace.py` 是回執、歷史與帳號還原的 adapter；`errors.py`、`password_notices.py`、`slots.py`（Strava 上傳一個名額；帳號備份下載與還原共用一個，SPEC-184）是不定義 router 的共用 helper | auth、domain/service、read models、共用 helper | `backend.main`、資料庫 query、其他 route module |
 | `backend/services/` | 配額、版本、里程與 application transaction owner；`race_results.py` 記錄完賽時間並在目標換成別場或刪除時保留已結束的比賽（SPEC-155）；`accounts.py` 註冊／改密碼、`goals.py` 跑量目標、`errors.py` 不含 HTTP 的 domain error（由 `routers/errors.py` 轉成狀態碼）、`fingerprints.py` 回執與備份的 payload 指紋、`retention.py` 每帳號保留上限 | models、schemas、read models、persistence | FastAPI、routers、`backend.main` |
 | `backend/read_models/` | user-scoped native statistics：`account_clock.py`（帳號時區與「今天」，給只有 user id 的讀取模型、服務與 AI 工具）、`shoes.py`、`shoe_statistics.py`、`shoe_matching.py`（名稱消歧義）、`runs.py`、`run_statistics.py`、`mileage.py`、`spending.py`、`trends.py`、`pace.py`、`race_readiness.py`、`race_plan.py`（每週備賽課表）、`race_plan_runs.py`（把一週拆成每次跑步，SPEC-154）、`race_results.py`（比賽紀錄的差距與重算的課表，SPEC-155）、`personal_bests.py`（個人最佳）、`highlights.py`、`saved_reports.py`、`strava_preview.py`、`insights.py`（首頁洞察與單鞋分析）、`goal_progress.py`（目標進度）、`report_snapshot.py`（月報統計快照與提示詞） | models、純 domain（`rounding.py`、`forecasting.py`、`shoe_metrics.py`…）、SQLAlchemy | HTTP frameworks、routers、tools、services |
 | `backend/rounding.py` | 共用彙總四捨五入 `round_metric` | Python stdlib | 其他 backend 模組 |
@@ -585,7 +586,7 @@ flowchart LR
 鞋款成功回應更新 snapshot、mode、UI 與 form baseline，再還原操作期間的新修改；後續只提交 dirty fields。
 Goal 以 baseline 比較 draft，reconcile 處理背景重繪，acknowledge 處理儲存回應，session reset 清理狀態。
 `resource-store.mjs` 管理 resource/key、session/epoch、pending read 合併、成功值與獨立錯誤；失效後拒絕舊回應，接受結果只消費一次。每次讀取結束、失效或重設後以 `onErrors(failed)` 回報是否還有讀取失敗；自己顯示錯誤文字的讀取帶 `ownMessage`，不計入（SPEC-184）。
-`app-resources.js` 注入 session、註冊快取 hooks，並獨自依 `onErrors` 顯示或隱藏載入失敗提示，core 保留 readers 與 render；不同來源成功／失敗各自處理。
+`app-resources.js` 注入 session、註冊快取 hooks，並以 `notifyDataHooks('failures', failed)` 轉告 `onErrors` 的結果；`app-core.js` 的 `showDataLoadErrors` 獨自顯示或隱藏載入失敗提示，並保留 readers 與 render；不同來源成功／失敗各自處理。
 核心資料（鞋款、退役鞋、月跑量、目標、Strava 匯入紀錄、支出）存在 `runtime/core-data.mjs` 的 `createCoreDataStore()`：
 `coreDataPatch()` 決定每種資源寫入哪些欄位，script 透過唯讀、陣列凍結的 view `coreData` 讀取（`coreData.shoes`）。
 `app-resources.js` 是唯一建立與更新 store 的地方（`useCoreDataStore()`、`applyCoreResource()`、登出重設），
@@ -706,8 +707,9 @@ flowchart LR
 - **限流**：`rate_limits.consume()` 把同一請求的所有視窗放在一個交易，滿了就整筆回滾；限額來自 `app.state.settings`，不再保留記憶體桶。SPEC-071 再加上 AI 的每帳號與全站 24 小時視窗，限流桶保留 24 小時。限流使用 `create_rate_limit_engine()` 另建的 5 條連線，不和請求 session 共用連線池：請求常在 session 還占著連線時計數，共用時足夠多的同時請求會互相等待（TENG-87）。請求也不得再向自己 session 的連線池取第二條；`services/accounts.py` 在 bcrypt 前先歸還連線。
 - **稽核 trigger**：每次啟動依目前欄位重建，避免舊欄位清單使快照不完整或使寫入失敗。
 - **Strava**：`strava_import.parse_activity_dates()` 把 UTC 時間戳轉為帳號時區的日期（SPEC-147，路由以 `clock.zone_for(current_user)` 傳入）。`date_corrections()` 只修正仍停在舊 UTC 日期的既有活動（只對 `Asia/Taipei` 帳號），`services/strava_imports.py` 在匯入交易中移動日期與月跑量。
+- **v5.8.8**：專案檢查的錯誤修正（SPEC-192）。`create_app` 自己建立的 engine 記在 `app.state.owned_engines`，由 lifespan 關閉；AI 與月報路由在 `llm` 抓模型清單前歸還資料庫連線；`appCharts.drawChart()` 是唯一檢查 Chart.js 是否存在的地方；`app-workspace.js` 的 `returnRefusedRun()` 把伺服器拒絕的跑步從佇列取回表單；`check_version.py` 比對 `main` 上每個版本的 `cache_name`。依賴方向不變。
 - **v5.8.7**：`app-race-results.js` 的 `newestRaceResults()` 在比賽清單讀取被作廢時重新讀取（SPEC-191）。依賴方向不變。
-- **v5.8.6**：`build_frontend.py` 的 `startup_preloads()` 為每個啟動程式檔產生預先載入連結；洞察卡片、目標進度與花費在重讀時保留（SPEC-190）。依賴方向不變。
+- **v5.8.6**：`build_frontend.py` 的 `startup_preloads()` 為每個啟動程式檔產生預先載入連結；洞察卡片、目標進度與花費在重讀時保留（SPEC-190）。帳號備份下載與還原共用 `app.state.restore_slot`（TENG-92）；格式錯誤的 Strava CSV 與 JSON 回 400（TENG-93）。依賴方向不變。
 - **v5.8.5**：比賽成績接續剛存的目標（SPEC-189）。`app-race-results.js` 的 `loadRaceResults()` 是比賽清單的唯一讀取入口，`withNewestVersion()` 決定成績送出的版本。依賴方向不變。
 - **v5.8.4**：存完後接續自己的儲存與重新讀取（SPEC-188）。鞋款的修改與移動都由 `app-shoes.js` 的 `saveShoe()` 送出，取代 v5.8.3 的 `sendShoeEdit()`；打開時正在進行的讀取由 `resource-store.mjs` 的 `pending(resource)` 提供。`run-controller.mjs` 的 `saveEditor()` 與 `app-race-results.js` 的 `keepSavedRace()` 以回應更新自己的那一筆。載入失敗提示改由 `app-core.js` 顯示並等待按壓結束，`app-resources.js` 只透過 `notifyDataHooks('failures', …)` 通知。依賴方向不變。
 - **v5.8.3**：接續自己的表格內儲存（SPEC-187）。`app-shoes.js` 的 `sendShoeEdit()` 是鞋款修改、移動與刪除送出版本的唯一入口：先等 `inlineSaves` 裡同一雙鞋的儲存，只有期間全是本頁自己的儲存時才用新版本。伺服器的版本檢查與依賴方向不變。

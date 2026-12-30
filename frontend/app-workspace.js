@@ -252,9 +252,20 @@ async function submitWorkspaceRun(url, payload, options) {
   requireAuthSession(session);
   if (navigator.onLine) await localWorkspace.controller.flush();
   const remaining = await localWorkspace.controller.read('queue');
-  const queued = remaining.some(row => row.operation.operation_id === options.idempotencyKey);
+  const row = remaining.find(item => item.operation.operation_id === options.idempotencyKey);
+  if (row?.status === 'blocked') await returnRefusedRun(row, session);
   void renderWorkspaceQueue();
-  return { queued };
+  return { queued: Boolean(row) };
+}
+
+// SPEC-192: the server refused a run while its form is still open. It goes back to being that
+// form's draft and the form shows why, instead of emptying as if the run were saved.
+async function returnRefusedRun(row, session) {
+  await localWorkspace.controller.remove(row.operation.operation_id);
+  requireAuthSession(session);
+  localWorkspace.runDraftId = appApi.newOperationKey();
+  persistWorkspaceDrafts();
+  throw Error(row.message);
 }
 
 function setWorkspaceSyncState(message, busy = false) {
@@ -413,6 +424,11 @@ function closeWorkspaceModal() {
 }
 
 async function clearLocalWorkspace() {
+  // Without this device's storage (a private window, for example) nothing was kept (SPEC-192).
+  if (!localWorkspace.controller) {
+    document.getElementById('workspace-sync-status').textContent = '這個瀏覽器無法使用本機儲存，沒有可清除的資料。';
+    return;
+  }
   if (!confirm('清除此帳號在這個裝置的草稿、快取與尚未同步紀錄？伺服器資料不會刪除。')) return;
   const owner = appForms.getFormOperations('workspace-clear');
   const forms = Object.fromEntries(Object.entries(workspaceForms).map(([name, ids]) => [name, appForms.readForm(ids)]));

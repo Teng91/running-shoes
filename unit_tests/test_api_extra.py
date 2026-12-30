@@ -791,7 +791,7 @@ def test_update_routes_roll_back_failed_commits():
         )
     shoe_db.rollback.assert_called_once_with()
 
-    entry = SimpleNamespace(id=1, year=2026, month=1, km=1)
+    entry = SimpleNamespace(id=1, year=2026, month=1, km=1, version=1)
     mileage_db = _failing_db(existing=entry)
     with pytest.raises(RuntimeError, match="commit failed"):
         update_monthly_mileage(
@@ -802,7 +802,7 @@ def test_update_routes_roll_back_failed_commits():
         )
     mileage_db.rollback.assert_called_once_with()
 
-    run = SimpleNamespace(id=1, date="2026-08-01", km=1, shoe_id=3)
+    run = SimpleNamespace(id=1, date="2026-08-01", km=1, shoe_id=3, version=1)
     run_db = _failing_db(existing=run)
     run_db.query.return_value.filter.return_value.first.side_effect = [
         run,
@@ -864,7 +864,7 @@ def test_static_asset_and_non404_http_errors(client):
 
     service_worker = client.get("/service-worker.js")
     assert service_worker.status_code == 200
-    assert "running-shoes-shell-v197" in service_worker.text
+    assert "running-shoes-shell-v198" in service_worker.text
 
     agent_script = client.get("/app-agent.js")
     assert agent_script.status_code == 200

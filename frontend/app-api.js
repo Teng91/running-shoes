@@ -208,7 +208,7 @@ async function apiGet(url, options = {}) {
 
 async function apiPost(url, body, options = {}) {
   const headers = authHeaders();
-  const tracked = ['/runs', '/shoes', '/monthly-mileage'].includes(url);
+  const tracked = ['/runs', '/shoes'].includes(url);
   const operation = tracked ? mutationRequest(url, 'POST', body, options.idempotencyKey) : null;
   if (operation || options.idempotencyKey) headers['Idempotency-Key'] = operation?.key || options.idempotencyKey;
   const value = await jsonRequest(url, { method: 'POST', headers, body: JSON.stringify(body), signal: options.signal }, options);

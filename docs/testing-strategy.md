@@ -117,6 +117,7 @@ runner 會自行尋找 Windows 或 Unix 的專案虛擬環境。
 | 前端邏輯 | `python3 scripts/task.py frontend-test` |
 | 版面 | `python3 scripts/task.py frontend-layout` |
 | 真實瀏覽器 CRUD | `python3 scripts/task.py frontend-e2e` |
+| PWA 升級／離線 | `python3 scripts/task.py frontend-pwa` |
 | 架構邊界 | `python3 scripts/task.py architecture-check` |
 | Secret／credential 風險 | `python3 scripts/task.py security-check` |
 | 文件／harness | `python3 scripts/task.py docs-check` |
@@ -318,6 +319,10 @@ SPEC-032：合成資料驗證歷史筆數上限（v4.7.3 起 10,000／10,001）�
 ## SPEC-161 換帳號清空分析頁與帳號設定，跨午夜的點擊不吃掉重新整理
 
 [規格與具名案例](specs/161-frontend-state-resets.md) 以 `vm` 執行各功能實際的 `registerFeatureReset` 敘述：登出後個人最佳、比賽卡片、課表、熱力圖、年度回顧與各圖說明清空，進行中的載入作廢；帳號設定的 email、驗證碼與六個狀態文字清空，「移除 email」隱藏；匯出對話框關閉、錯誤清除。跨午夜後先點擊或打開表單，下一次 focus 仍作廢依今天計算的資源並重畫一次。
+
+## SPEC-192 專案檢查的錯誤修正
+
+[規格與具名案例](specs/192-review-fixes.md) 的每個新測試都在 v5.8.7 的程式碼上失敗過。連線池測試用只有一條連線的池，確認抓模型清單時其他查詢仍可進行；佇列測試以真實的 `workspace-controller.mjs` 分別模擬伺服器拒絕與連不上。
 
 ## SPEC-191 等待中的比賽清單又過期
 

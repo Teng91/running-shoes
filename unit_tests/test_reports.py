@@ -279,6 +279,7 @@ def test_generate_report_snapshot_excludes_other_accounts_and_non_training_runs(
     client, db, user_with_token, mock_llm
 ):
     user, token = user_with_token
+    user_id = user.id
     shoe = _add_shoe(db, user.id)
     _add_run(db, user.id, shoe.id, "2026-06-01", 10)
     db.add_all([
@@ -288,6 +289,7 @@ def test_generate_report_snapshot_excludes_other_accounts_and_non_training_runs(
     other = User(username="reportother", hashed_password=get_password_hash("pass1234"))
     db.add(other)
     db.commit()
+    other_id = other.id
     other_shoe = _add_shoe(db, other.id, brand="OtherBrand", model="OtherModel")
     _add_run(db, other.id, other_shoe.id, "2026-06-04", 42)
 
@@ -298,14 +300,14 @@ def test_generate_report_snapshot_excludes_other_accounts_and_non_training_runs(
     )
 
     assert res.status_code == 200
-    row = db.query(MonthlyReport).filter(MonthlyReport.user_id == user.id).one()
+    row = db.query(MonthlyReport).filter(MonthlyReport.user_id == user_id).one()
     month = row.stats_json["month_run_stats"]
     assert month["month_km"] == 10.0
     assert month["run_count"] == 1
     assert month["runs_per_shoe"] == [{"shoe": "Mizuno Wave Sky 7", "km": 10.0, "wear_count": 1}]
     assert "OtherBrand" not in json.dumps(row.stats_json, ensure_ascii=False)
     assert "OtherBrand" not in json.dumps(mock_llm.call_args, ensure_ascii=False, default=str)
-    assert db.query(MonthlyReport).filter(MonthlyReport.user_id == other.id).count() == 0
+    assert db.query(MonthlyReport).filter(MonthlyReport.user_id == other_id).count() == 0
 
 
 def test_generate_report_uses_the_model_selected_in_report_tab(

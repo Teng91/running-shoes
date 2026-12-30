@@ -42,7 +42,7 @@ test('SPEC-055 run log cards name the selected month instead of this month', () 
 
 test('SPEC-055 a retired shoe analysis says retired instead of forecasting a date', () => {
   const elements = nodes();
-  const context = runContext({ document: { getElementById: id => elements[id] }, esc, chartInstances: {} });
+  const context = runContext({ document: { getElementById: id => elements[id] }, esc, getThemeColor: (_name, fallback) => fallback, drawChart() {} });
   vm.runInContext(['floorShoeKm', 'formatShoeMileage', 'forecastSourceText', 'renderShoeAnalytics'].map(extract).join('\n'), context);
   const data = retired => ({
     shoe: { brand: 'Mizuno', model: 'Sky', is_retired: retired, categories: ['Daily'], purchase_date: '2025-01-01' },
@@ -68,7 +68,7 @@ test('SPEC-138 shoe form drops monthly_km and never-run shoes show no forecast',
   assert.doesNotMatch(htmlSource, /f-monthly/);
   assert.doesNotMatch(readText('frontend/templates/shoe-modal.html'), /f-monthly/);
   const elements = nodes();
-  const context = runContext({ document: { getElementById: id => elements[id], querySelectorAll: () => [] }, esc, chartInstances: {} });
+  const context = runContext({ document: { getElementById: id => elements[id], querySelectorAll: () => [] }, esc, getThemeColor: (_name, fallback) => fallback, drawChart() {} });
   const definition = source.slice(source.indexOf('class ShoeModal {'), source.indexOf('// 初始化一次'));
   vm.runInContext(definition + '\nglobalThis.Modal = ShoeModal;', context);
   const modal = new context.Modal();
@@ -89,7 +89,7 @@ test('SPEC-138 shoe form drops monthly_km and never-run shoes show no forecast',
 
 test('SPEC-167 a pair worn under two weeks says its monthly rate uses 14 days', () => {
   const elements = nodes();
-  const context = runContext({ document: { getElementById: id => elements[id] }, esc, chartInstances: {} });
+  const context = runContext({ document: { getElementById: id => elements[id] }, esc, getThemeColor: (_name, fallback) => fallback, drawChart() {} });
   vm.runInContext(['floorShoeKm', 'formatShoeMileage', 'forecastSourceText', 'renderShoeAnalytics'].map(extract).join('\n'), context);
   assert.equal(context.forecastSourceText('first_14_days'), '穿著未滿兩週，以 14 天估算');
   const data = source => ({

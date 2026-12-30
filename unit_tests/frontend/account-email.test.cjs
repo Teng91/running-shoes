@@ -16,7 +16,7 @@ function emailContext(elements, globals = {}) {
     'showBoundEmail', 'sendEmailCode', 'confirmEmailCode', 'removeEmail', 'loadRegistrationMode'];
   vm.runInContext([
     'let registrationMode = null;', 'let registrationModeRequestId = 0;', 'let mailEnabled = false;',
-    'let emailRequestId = 0;', 'let resetPasswordController = null;',
+    'let emailRequestId = 0;', 'let resetPasswordController = null, resetCodeController = null;',
     ...names.map(extract),
   ].join('\n'), context);
   return context;
@@ -151,4 +151,27 @@ test('SPEC-080 the login page has no change-password form; signed-in users chang
   assert.equal(JSON.stringify(calls[1][1]), JSON.stringify({ username: 'Demo', old_password: 'pass1234', new_password: 'brand-new-pass' }));
   assert.equal(JSON.stringify(calls.slice(-4)), JSON.stringify(['close workspace-modal', 'logout', 'login', '密碼已更改，請用新密碼重新登入']));
   assert.equal(elements['account-new-password'].value, '', 'password fields are cleared');
+});
+
+test('SPEC-192 a code request left behind never answers for the next account', async () => {
+  const elements = nodes(), sent = [];
+  const context = emailContext(elements, { cancelAuthOperation() {},
+    fetch: (url, options) => options?.body
+      ? new Promise((resolve, reject) => {
+        sent.push({ body: JSON.parse(options.body), resolve });
+        options.signal.addEventListener('abort', () => reject(options.signal.reason));
+      })
+      : Promise.resolve({ ok: true, json: async () => ({ mode: 'invite', mail_enabled: true }) }) });
+  await context.showResetForm();
+  elements['reset-identifier'].value = 'first';
+  void context.sendResetCode();
+  await context.showResetForm();
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(elements['reset-sent'].textContent, '');
+  elements['reset-identifier'].value = 'second';
+  const current = context.sendResetCode();
+  assert.deepEqual(sent.map(request => request.body.identifier), ['first', 'second']);
+  sent[1].resolve({ ok: true, json: async () => ({ ok: true }) });
+  await current;
+  assert.match(elements['reset-sent'].textContent, /驗證碼已經寄出/);
 });
