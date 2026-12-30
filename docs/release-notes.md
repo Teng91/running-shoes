@@ -6,7 +6,7 @@
 - 備份與比賽：可完整匯出超過 1,000,000 km 的舊／累積里程；比賽日的一鍵帶入只提供符合配速限制的成績；還原預覽包含自動保留的已結束目標。
 - 異常輸入：管理員 Demo 名稱採 SQLite 相同的 ASCII 不分大小寫；模型快取清理受鎖保護，拒絕非有限 token 數；搜尋摘要容忍非物件 JSON。
 - UI：修正歷史讀取失敗後游標、跑鞋等待前次保存時的 Enter 重入、還原後月報刷新、比賽刪除後重複操作、串流結束後的 session 檢查與換帳號殘留。
-- 模組：Strava CSV 預覽／匯入流程集中在 service；跑鞋回應組裝共用；schema 依帳號、鞋款、目標、跑步分組並保留 `backend.schemas` facade；Strava 預覽與鞋款統計拆短編排函式；前端帳號拆成註冊與時區、管理員、帳號安全；stale-read tickets 共用單一 tracker，跑鞋儲存版本接續移入 DOM-independent runtime；前端跨檔全域名稱從 70 降至 31。
+- 模組：Strava CSV 預覽／匯入流程集中在 service；跑鞋回應組裝共用；schema 依帳號、鞋款、目標、跑步分組並保留 `backend.schemas` facade；OpenRouter provider/error contract 與串流解碼拆出模組並保留 `backend.llm` facade；Strava 預覽與鞋款統計拆短編排函式；前端帳號拆成註冊與時區、管理員、帳號安全；stale-read tickets 共用單一 tracker，跑鞋儲存版本接續移入 DOM-independent runtime；前端跨檔全域名稱從 70 降至 31。
 - 相容性：沒有 schema migration；備份版本仍為 v7。回滾可部署前一版 image。
 - Asset 5.8.9／shell v199。
 

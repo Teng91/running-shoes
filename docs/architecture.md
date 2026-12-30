@@ -424,7 +424,7 @@ ARIA 與 `agent-mode` 狀態，不以 inline style 決定 shell 幾何，因此�
 | `backend/migrations.py` | ordered/idempotent schema upgrade 與版本 | models、database | routers、frontend |
 | `backend/exporting.py`、`strava_import.py` | 輸入／輸出轉換 | models、schemas、`clock`、`run_metrics`、`shoe_metrics`、`rounding` | read models、FastAPI／HTTP exception |
 | `backend/tools/` | `db_tools.py` Agent JSON adapter 與 registry、`tool_definitions.py` schema、`legacy_calls.py` 舊模型文字 tool call parser、`search_tool.py` 不可信網路搜尋 | read models、受信任 adapter | route 與 UI state |
-| `backend/llm.py` | OpenRouter adapter 與今日免費模型快取；只回傳 `user_facing_error()` 文字 | OpenAI SDK、`create_app` 注入的 `LLMConfig` | database、routers |
+| `backend/llm.py`、`llm_protocol.py`、`llm_stream.py` | OpenRouter 模型快取與相容 facade、provider/error contract、串流解碼與資源清理；只回傳 `user_facing_error()` 文字 | OpenAI SDK、`create_app` 注入的 `LLMConfig` | database、routers |
 | `backend/agent.py` | LLM／tool loop runner | planner、tools、protocol、LLM adapter | HTTP response、frontend state |
 | `backend/agent_planner.py` | deterministic query plan | Python stdlib | database、FastAPI、LLM network |
 | `backend/agent_tools.py` | user-scoped tool dispatch | trusted tools、database session | routers、SSE serialization |

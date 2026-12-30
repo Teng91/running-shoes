@@ -460,7 +460,9 @@ running-shoes/
 │   │   └── report_snapshot.py # 月報唯讀統計快照與提示詞
 │   ├── strava_import.py  # 純 Strava CSV 解析、篩選與領域錯誤
 │   ├── exporting.py      # CSV／XLSX 安全匯出列與檔名
-│   ├── llm.py            # LLM 抽象層（OpenRouter）
+│   ├── llm.py            # OpenRouter 模型目錄與相容 facade
+│   ├── llm_protocol.py   # provider identity 與安全錯誤文字
+│   ├── llm_stream.py     # 串流解碼與資源清理
 │   ├── tools/            # AI 助手工具
 │   │   ├── db_tools.py   # JSON adapters 與受信任工具 registry
 │   │   ├── tool_definitions.py # 工具 schema，與查詢／派發分離

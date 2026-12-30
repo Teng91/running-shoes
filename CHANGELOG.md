@@ -17,6 +17,7 @@
 - 修正比賽日成績建議、還原預覽的已結束賽事額度、管理員名稱大小寫、模型錯誤解析與非有限 token 數處理。
 - 修正異動歷史翻頁、跑鞋提交重入、還原後月報刷新、刪除比賽紀錄、串流／帳號切換狀態與前景重複同步。
 - 將 Strava 匯入流程移入 service，統一跑鞋回應組裝與 domain helper；把帳號 UI 拆成註冊／時區、管理員、帳號安全三個模組。
+- 把 OpenRouter provider/error contract 與串流解碼拆出模組，`backend.llm` 保留相容入口。
 - 依帳號、鞋款、目標與跑步拆分 Pydantic schema，保留 `backend.schemas` 相容 facade；拆短 Strava 預覽與鞋款統計的編排函式。
 - 將跨檔前端名稱由 70 個降至 31 個，並集中 stale-read tickets 與跑鞋儲存版本接續，更新架構、操作與版本文件。
 - Asset 5.8.9／shell v199；schema 17、備份 v7 不變。
