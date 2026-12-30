@@ -40,7 +40,7 @@ from datetime import date, timedelta
 from sqlalchemy.orm import Session
 
 from backend import models
-from backend.read_models.race_plan_runs import runs_per_week, week_targets
+from backend.read_models.race_plan_runs import runs_per_week, week_targets, whole_km
 from backend.read_models.race_readiness import (
     LONG_RUN_SHARE,
     ZONES,
@@ -109,10 +109,6 @@ def suggested_plan_weeks(distance_km: float, race_day: date, today: date) -> int
     """
     weeks_until_race = (_monday(race_day) - _monday(today)).days // 7 + 1
     return max(MIN_PLAN_WEEKS, min(profile_for(distance_km).weeks, weeks_until_race))
-
-
-def _km(value: float) -> int:
-    return int(round_metric(value, 0))
 
 
 def _monday(day: date) -> date:
@@ -194,15 +190,15 @@ def _grown(volume: float, long: float, peak: float, long_peak: float, kind: str 
 
 def _build_week(volume: float, long: float, recovery: bool) -> dict:
     share = RECOVERY_SHARE if recovery else 1
-    return {"phase": "recovery" if recovery else "build", "km": _km(volume * share), "long_km": _km(long * share)}
+    return {"phase": "recovery" if recovery else "build", "km": whole_km(volume * share), "long_km": whole_km(long * share)}
 
 
 def _closing_week(profile: Profile, offset: int, volume: float, long: float, distance: float) -> dict:
     """A taper week (by its offset after the build) or race week, scaled from the volume reached."""
     if offset < len(profile.taper):
         share = profile.taper[offset]
-        return {"phase": "taper", "km": _km(volume * share), "long_km": _km(long * share)}
-    return {"phase": "race", "km": _km(volume * RACE_WEEK_EASY_SHARE + distance), "long_km": round_metric(distance, 1)}
+        return {"phase": "taper", "km": whole_km(volume * share), "long_km": whole_km(long * share)}
+    return {"phase": "race", "km": whole_km(volume * RACE_WEEK_EASY_SHARE + distance), "long_km": round_metric(distance, 1)}
 
 
 def _longest_planned(weeks: list[dict]) -> float:

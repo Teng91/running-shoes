@@ -141,7 +141,6 @@ def nearing_end_of_life(db: Session, user_id: int, threshold: float = 0.8) -> di
                 "category_replacement_coverage": category_coverage,
                 "uncovered_categories": uncovered_categories,
                 "all_categories_have_active_replacement": all_categories_covered,
-                "has_active_category_replacement": all_categories_covered,
                 "replacement_recommendation": (
                     "monitor_only_no_purchase_needed"
                     if all_categories_covered

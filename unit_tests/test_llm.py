@@ -56,8 +56,8 @@ def _consume(generator):
 
 def test_model_catalog_has_no_stale_static_default():
     assert not hasattr(llm, "_DEFAULT_MODEL")
+    assert not hasattr(llm, "MODELS")
     assert llm.LLMConfig().default_model is None
-    assert llm.MODELS["openrouter"] == []
 
 
 def test_provider_from_str_accepts_openrouter_and_rejects_unknown():
@@ -408,7 +408,6 @@ def test_get_models_falls_back_to_empty_catalog_without_live_data(monkeypatch):
 
     models = llm._get_models(llm.LLMProvider.openrouter, force=True)
 
-    assert models is llm.MODELS["openrouter"]
     assert models == []
 
 
@@ -472,7 +471,7 @@ def test_get_models_falls_back_when_successful_response_is_empty(monkeypatch):
 
     models = llm._get_models(llm.LLMProvider.openrouter, force=True)
 
-    assert models is llm.MODELS["openrouter"]
+    assert models == []
 
 
 def test_resolve_allowed_model_accepts_allowlist_and_rejects_client_override(monkeypatch):
@@ -508,14 +507,15 @@ def test_resolve_allowed_model_rejects_empty_allowlist(monkeypatch):
 
 
 def test_list_providers_reports_configuration(monkeypatch):
+    assert llm.list_providers() == [{"id": "openrouter", "models": []}]
+
     monkeypatch.setattr(llm, "_config", llm.LLMConfig(api_key="test-key"))
     get_models = MagicMock(return_value=[{"id": "vendor/today:free", "display": "Today"}])
     monkeypatch.setattr(llm, "_get_models", get_models)
 
     providers = llm.list_providers(force=True)
 
-    assert providers[0]["configured"] is True
-    assert providers[0]["models"][0]["id"] == "vendor/today:free"
+    assert providers == [{"id": "openrouter", "models": [{"id": "vendor/today:free", "display": "Today"}]}]
     get_models.assert_called_once_with(llm.LLMProvider.openrouter, force=True)
 
 

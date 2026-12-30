@@ -51,10 +51,6 @@ _LOW_PRIORITY_DOMAINS = (
 _MARKETPLACE_LABELS = ("shopee", "amazon", "ebay")
 _PRICE_TERMS = ("price", "taiwan", "市價", "售價", "價格", "定價", "優惠", "折扣")
 
-# Legacy text fallback for is_failure(); structured web_search results carry
-# {"tool": "web_search", "ok": false} and agent.py checks failures via is_failure().
-FAILURE_PREFIX = "（"
-
 
 def _result(
     *,
@@ -83,12 +79,12 @@ def _result(
 
 
 def is_failure(result: str) -> bool:
-    """True for structured failures and legacy text failures."""
+    """True for structured web_search failure payloads."""
     try:
         payload = json.loads(result)
     except (TypeError, json.JSONDecodeError):
-        return result.lstrip().startswith(FAILURE_PREFIX)
-    return payload.get("tool") == "web_search" and payload.get("ok") is False
+        return False
+    return isinstance(payload, dict) and payload.get("tool") == "web_search" and payload.get("ok") is False
 
 
 def run_web_search(arguments: dict) -> str:

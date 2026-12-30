@@ -34,17 +34,21 @@ def _month_run_stats(
     year: int,
     month: int,
     *,
-    through_date: str | None = None,
+    through_date: str,
 ) -> dict:
     """以跑步日誌（runs）為準計算單月統計；0 跑量月份也要回傳合法結構。"""
     start, end = month_bounds(year, month)
-    query = (
+    runs = (
         db.query(models.Run)
-        .filter(models.Run.user_id == user_id, TRAINING_RUN, models.Run.date >= start, models.Run.date <= end)
+        .filter(
+            models.Run.user_id == user_id,
+            TRAINING_RUN,
+            models.Run.date >= start,
+            models.Run.date <= end,
+            models.Run.date <= through_date,
+        )
+        .all()
     )
-    if through_date is not None:
-        query = query.filter(models.Run.date <= through_date)
-    runs = query.all()
     total_km = round_metric(sum(r.km for r in runs))
     run_days = len({r.date for r in runs})
     shoe_breakdown = [

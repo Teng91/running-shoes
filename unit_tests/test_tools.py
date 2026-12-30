@@ -46,7 +46,8 @@ def test_nearing_end_of_life_distinguishes_90_percent_and_category_coverage(seed
     assert shoe_out["model"] == "Deviate Nitro"
     assert shoe_out["lifecycle_status"] == "replace_soon"
     assert shoe_out["remaining_mileage_km"] == 40
-    assert shoe_out["has_active_category_replacement"] is False
+    assert shoe_out["all_categories_have_active_replacement"] is False
+    assert "has_active_category_replacement" not in shoe_out
     assert shoe_out["replacement_recommendation"] == "prepare_replacement_purchase"
 
 
@@ -174,8 +175,8 @@ def test_nearing_end_of_life_requires_backup_for_every_category(seeded_db):
     out = _result(db_tools.nearing_end_of_life(db, uid, threshold=0.8))
     result = next(shoe for shoe in out["shoes"] if shoe["model"] == "Endorphin")
     assert result["usage_percent"] == 92
-    assert result["has_active_category_replacement"] is False
     assert result["all_categories_have_active_replacement"] is False
+    assert "has_active_category_replacement" not in result
     assert result["uncovered_categories"] == ["Race"]
     assert result["category_replacement_coverage"] == {"Daily": 2, "Race": 0}
     assert result["replacement_recommendation"] == "prepare_replacement_purchase"

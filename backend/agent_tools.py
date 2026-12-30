@@ -22,6 +22,14 @@ def _lifespan_threshold(raw: Any, default: float = 0.8) -> float:
     return max(0.0, min(1.0, threshold)) if math.isfinite(threshold) else default
 
 
+def _tool_failure(name: str, status: str, error: str) -> str:
+    return json.dumps(
+        {"tool": name, "schema_version": 1, "ok": False, "status": status, "error": error},
+        ensure_ascii=False,
+        separators=(",", ":"),
+    )
+
+
 def execute_tool(
     name: str,
     arguments: Any,
@@ -36,12 +44,13 @@ def execute_tool(
     fn = db_tools.REGISTRY.get(name)
     if fn is None:
         # A structured failure so the UI does not report a hallucinated tool as done (TENG-27).
-        return json.dumps({
-            "tool": name, "schema_version": 1, "ok": False, "status": "unknown_tool",
-            "error": "This tool does not exist; use only the provided tools.",
-        }, ensure_ascii=False, separators=(",", ":"))
+        return _tool_failure(
+            name, "unknown_tool", "This tool does not exist; use only the provided tools."
+        )
     if db is None or user_id is None:
-        return "（缺少使用者資料庫上下文）"
+        return _tool_failure(
+            name, "missing_database_context", "Missing user database context."
+        )
     if name == "nearing_end_of_life":
         return fn(db, user_id, threshold=_lifespan_threshold(args.get("threshold", 0.8)))
     if name == "compare_shoes":
