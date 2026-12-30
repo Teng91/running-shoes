@@ -390,15 +390,22 @@ def three_equal_runs_a_week(start: date, end: date, km: float) -> list[tuple[dat
             if (start + timedelta(days=offset)).weekday() in (1, 3, 6)]
 
 
+def daily_equal_runs(start: date, end: date, km: float) -> list[tuple[date, float]]:
+    """Every day from `start` until `end`, `km` each."""
+    return [(start + timedelta(days=offset), km) for offset in range((end - start).days)]
+
+
 def sample_plans() -> list[tuple[float, dict]]:
-    """5K to marathon plans from three, four and six runs a week, for the rules every week keeps."""
+    """5K to marathon plans from three, four, six and daily runs a week, for the rules every week keeps."""
     as_of, start, end = date(2026, 11, 25), date(2026, 9, 1), date(2026, 11, 26)
     sixes = [(day, km / 2) for day, km in four_runs_a_week(start, end, 30) for _ in range(2)]
     plans = []
     for distance, race_date in ((5, "2027-01-24"), (10, "2027-02-07"), (21.0975, "2027-02-21"), (42.195, "2027-03-21")):
         goal = {**HALF, "distance_km": distance, "race_date": race_date}
         for runs in (weekly_runs(start, end, 20), three_equal_runs_a_week(start, end, 10),
-                     four_runs_a_week(start, end, 12), four_runs_a_week(start, end, 50), sixes):
+                     four_runs_a_week(start, end, 12), four_runs_a_week(start, end, 50), sixes,
+                     daily_equal_runs(start, end, 5), daily_equal_runs(start, end, 8),
+                     daily_equal_runs(start, end, 10)):
             plans.append((distance, build_plan(goal, runs, as_of)))
     return plans
 
@@ -437,7 +444,8 @@ def test_easy_runs_never_outgrow_the_long_run_and_the_runs_add_up_exactly():
             runs = runs_of(week)
             assert round(sum(km for _, km in runs), 1) == week["km"], (distance, week)
             assert all(km >= 3 for kind, km in runs if kind == "easy"), (distance, week)
-            if week["phase"] != "race" and len(runs) < 6:
+            if week["phase"] != "race":
+                assert runs[0] == ("long", week["long_km"]), (distance, week)
                 assert all(km <= week["long_km"] for kind, km in runs if kind == "easy"), (distance, week)
 
 
@@ -478,3 +486,33 @@ def test_quality_runs_give_way_so_easy_runs_stay_under_a_short_long_run():
     taper = week_targets({"phase": "taper", "km": 12, "long_km": 4}, "steady", 3, 3)
     assert [(run["kind"], run["km"]) for run in taper["runs"]] == [
         ("long", 4), ("race", 2.0), ("easy", 3.0), ("easy", 3.0)]
+
+
+def test_daily_runners_raise_the_long_run_so_easy_runs_never_exceed_it():
+    """TENG-96: when six runs still leave an easy run longer than `long_km`, raise `long_km` for that week."""
+    from backend.read_models.race_plan_runs import week_targets
+
+    as_of, start, end = date(2026, 11, 25), date(2026, 9, 1), date(2026, 11, 26)
+    cases = [
+        (21.0975, "2027-02-21", 8, 10, [("long", 10), ("steady", 10), ("race", 10), ("easy", 9), ("easy", 9), ("easy", 8)]),
+        (10, "2027-02-07", 10, 13, [("long", 13), ("race", 10), ("fast", 10), ("easy", 13), ("easy", 12), ("easy", 12)]),
+        (5, "2027-01-24", 5, 7, [("long", 7), ("race", 5), ("fast", 5), ("easy", 6), ("easy", 6), ("easy", 6)]),
+        (10, "2027-02-07", 5, 6, [("long", 6), ("race", 6), ("fast", 6), ("easy", 6), ("easy", 6), ("easy", 5)]),
+    ]
+    for distance, race_date, daily_km, expected_long, expected_runs in cases:
+        plan = build_plan({**HALF, "distance_km": distance, "race_date": race_date},
+                          daily_equal_runs(start, end, daily_km), as_of)
+        first = plan["weeks"][0]
+        assert first["long_km"] == expected_long
+        assert runs_of(first) == expected_runs
+    # Direct week_targets callers also receive the raised `long_km` matching the first run.
+    direct = week_targets({"phase": "build", "km": 56, "long_km": 8}, "steady", 6, 21.0975)
+    assert direct["long_km"] == 10 and direct["runs"][0] == {"kind": "long", "km": 10}
+    # Long-run suggestions (`long_base_needed_km`) agree with the raised `long_km`.
+    short = build_plan({**HALF, "race_date": "2027-02-21", "plan_weeks": 4},
+                       daily_equal_runs(start, end, 8), as_of)
+    assert short["longest_planned_km"] == 10 and short["long_below_threshold"] is True
+    assert short["long_base_needed_km"] is not None
+    raised_base = build_plan({**HALF, "race_date": "2027-02-21", "plan_weeks": 4},
+                             daily_equal_runs(start, end, short["long_base_needed_km"] / 7), as_of)
+    assert raised_base["long_below_threshold"] is False
