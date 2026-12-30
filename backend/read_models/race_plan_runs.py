@@ -9,7 +9,9 @@ into runs and counts the suggested runs per intensity zone they add up to:
 - Each quality run is about a fifth of the week (at least 5 km), together at most 40% of the
   week and each no longer than the long run or the race; easy runs share the rest, at least
   3 km each and never longer than the long run (an easy run is added instead, up to six runs,
-  and quality runs give up the distance it needs to reach 3 km, SPEC-192).
+  quality runs give up the distance it needs to reach 3 km, SPEC-192, and if six runs still
+  leave an easy run longer than the long run, that week's long run is raised in whole km until
+  every easy run fits, TENG-96).
 - Race week is the race plus easy runs. The runs add up to the week's distance exactly.
 
 It is pure arithmetic over one planned week: no queries, dates or user data.
@@ -115,35 +117,48 @@ def _given_to_easy_runs(easy: int, long: int, slots: int, quality: int, kinds: i
     return given if quality - given >= MIN_SHORTENED_QUALITY_KM * 10 else 0
 
 
-def _week_runs(week: dict, quality: dict[str, int], per_week: int, distance: float) -> list[dict]:
-    """The week's suggested runs: the long run, quality runs, then easy runs sharing the rest (SPEC-151).
-
-    Together they add up to the week's distance exactly (SPEC-152).
-    """
-    if week["phase"] == "race":
-        event = round_metric(distance, 1)
-        return [{"kind": "event", "km": event}, *_easy_runs(_tenths(week["km"] - event), per_week - 1)]
-    kinds = [key for key, count in quality.items() if key != "easy" for _ in range(count)]
+def _non_race_runs(km: float, long_km: float, kinds: list[str], per_week: int, distance: float) -> list[dict]:
+    """The long, quality and easy runs of one non-race week for a fixed `long_km` (SPEC-151, SPEC-192)."""
     slots = per_week - 1 - len(kinds)
-    each = _quality_tenths(week, len(kinds), distance) if kinds else 0
-    easy, long = _tenths(week["km"] - week["long_km"]) - each * len(kinds), _tenths(week["long_km"])
+    each = _quality_tenths({"km": km, "long_km": long_km}, len(kinds), distance) if kinds else 0
+    easy, long = _tenths(km - long_km) - each * len(kinds), _tenths(long_km)
     if easy > slots * long:
         # Easy runs never outgrow the long run: add easy runs instead, up to six runs a week.
         slots = min(MAX_RUNS_PER_WEEK - 1 - len(kinds), -(-easy // long))
     given = _given_to_easy_runs(easy, long, slots, each, len(kinds))
     each, easy = each - given, easy + given * len(kinds)
-    return [{"kind": "long", "km": week["long_km"]},
+    return [{"kind": "long", "km": long_km},
             *({"kind": kind, "km": each / 10} for kind in kinds), *_easy_runs(easy, slots)]
 
 
+def _week_runs(week: dict, quality: dict[str, int], per_week: int, distance: float) -> tuple[float, list[dict]]:
+    """The week's long run and suggested runs (SPEC-151, SPEC-152, TENG-96).
+
+    When six runs a week still leave an easy run longer than `long_km` (for example a daily
+    runner with uniform distance), `long_km` is raised in whole km until every easy run fits.
+    Together the runs add up to the week's distance exactly.
+    """
+    if week["phase"] == "race":
+        event = round_metric(distance, 1)
+        return week["long_km"], [{"kind": "event", "km": event},
+                                 *_easy_runs(_tenths(week["km"] - event), per_week - 1)]
+    kinds = [key for key, count in quality.items() if key != "easy" for _ in range(count)]
+    long_km = week["long_km"]
+    runs = _non_race_runs(week["km"], long_km, kinds, per_week, distance)
+    while any(run["kind"] == "easy" and run["km"] > long_km for run in runs):
+        long_km = int(long_km) + 1
+        runs = _non_race_runs(week["km"], long_km, kinds, per_week, distance)
+    return long_km, runs
+
+
 def week_targets(week: dict, second_quality: str, per_week: int, distance: float) -> dict:
-    """A week's runs and the suggested runs per intensity zone they add up to (SPEC-124, SPEC-151).
+    """A week's long run, runs and the suggested runs per intensity zone they add up to (SPEC-124, SPEC-151).
 
     `week` is a planned week (`phase`, `km`, `long_km`), `second_quality` the zone of a build
     week's second quality run and `distance` the race distance in km.
     """
-    runs = _week_runs(week, _quality_runs(week, second_quality, per_week), per_week, distance)
+    long_km, runs = _week_runs(week, _quality_runs(week, second_quality, per_week), per_week, distance)
     counts = {key: 0 for key, _, _, _ in ZONES}
     for run in runs:
         counts[RUN_ZONES.get(run["kind"], run["kind"])] += 1
-    return {"runs": runs, "quality_runs": counts}
+    return {"long_km": long_km, "runs": runs, "quality_runs": counts}

@@ -210,14 +210,17 @@ def _longest_planned(weeks: list[dict]) -> float:
 
 
 def _long_run_options(profile: Profile, total: int, base: float, long_base: float, distance: float,
-                      threshold: float, weeks_until_race: int, started: bool) -> tuple[int | None, int | None]:
+                      per_week: int, threshold: float, weeks_until_race: int,
+                      started: bool) -> tuple[int | None, int | None]:
     """The shortest plan length and the lowest weekly base whose plan reaches `threshold` (SPEC-122).
 
     A longer plan is only offered while it can still start this week or later, and a higher base
     only before the plan starts, because a started plan keeps its baseline.
     """
     def reaches(weeks: int, weekly: float, long: float) -> bool:
-        return _longest_planned(_planned_weeks(profile, weeks, weekly, long, distance)) >= threshold
+        planned = _planned_weeks(profile, weeks, weekly, long, distance)
+        targeted = [{**week, **week_targets(week, profile.second_quality, per_week, distance)} for week in planned]
+        return _longest_planned(targeted) >= threshold
 
     longer = next((weeks for weeks in range(total + 1, min(MAX_PLAN_WEEKS, weeks_until_race) + 1)
                    if reaches(weeks, base, long_base)), None)
@@ -292,8 +295,8 @@ def build_plan(goal: dict, runs: list[tuple[date, float]], as_of: date,
     weeks_until_race = (race_monday - _monday(as_of)).days // 7 + 1
     longer, higher = (None, None)
     if longest_planned < long_threshold:
-        longer, higher = _long_run_options(profile, total, base, long_base, distance, long_threshold,
-                                           weeks_until_race, start <= as_of)
+        longer, higher = _long_run_options(profile, total, base, long_base, distance, per_week,
+                                           long_threshold, weeks_until_race, start <= as_of)
     return {
         "weeks_total": total,
         "weeks_chosen": goal.get("plan_weeks") is not None,
