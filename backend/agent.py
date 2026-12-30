@@ -57,7 +57,6 @@ MAX_TURNS = 6
 WEB_SEARCH_FAIL_LIMIT = 3
 WEB_SEARCH_CALL_LIMIT = 3
 SOURCE_SUMMARY_LIMIT = 8
-QueryPlan = agent_planner.QueryPlan
 
 
 def _source_summary_event(search_payloads: list[dict[str, Any]]) -> str:
@@ -146,7 +145,7 @@ def _release_connection(db: Session | None) -> None:
 
 
 def _prefetch_plan(
-    query_plan: QueryPlan,
+    query_plan: agent_planner.QueryPlan,
     messages: list[dict],
     db: Session | None,
     user_id: int | None,
@@ -264,8 +263,7 @@ def _agent_turns(run: _AgentRun, prov: llm.LLMProvider, model_id: str, available
         is_last_turn = turn_number == MAX_TURNS - 1
         if is_last_turn:
             _add_user_note(run.messages, _LAST_TURN_PROMPT)
-        turn = yield from _stream_model_turn(prov, model_id, run.messages, None if is_last_turn else available_tools,
-                                             is_last_turn)
+        turn = yield from _stream_model_turn(prov, model_id, run.messages, None if is_last_turn else available_tools)
         if turn.failed:
             break
         if not turn.wants_tools:
@@ -298,7 +296,7 @@ def _resolve_model(provider: str, model: str | None) -> tuple[llm.LLMProvider, s
     return prov, model if model is not None else llm.resolve_allowed_model(prov, None)
 
 
-def _offered_tools(query_plan: QueryPlan, user_message: str, history: list[dict] | None) -> Any:
+def _offered_tools(query_plan: agent_planner.QueryPlan, user_message: str, history: list[dict] | None) -> Any:
     """Tools are offered when the plan uses them or the message asks for data or advice."""
     wanted = (query_plan.web_queries or query_plan.database_tools
               or agent_planner.should_offer_tools(user_message, history))
@@ -306,10 +304,15 @@ def _offered_tools(query_plan: QueryPlan, user_message: str, history: list[dict]
 
 
 def _stream_model_turn(
-    prov: llm.LLMProvider, model: str, messages: list[dict], tools: Any, is_last_turn: bool,
+    prov: llm.LLMProvider, model: str, messages: list[dict], tools: Any,
 ) -> Generator[str, None, _Turn]:
-    """Stream one model call as thinking/token events; stop at the first text tool call."""
+    """Stream one model call as thinking/token events; stop at the first text tool call.
+
+    Without ``tools`` (the last turn, or a message that needs none) a call the model writes
+    anyway never runs (SPEC-192).
+    """
     turn = _Turn()
+    offered = tools is not None
     result: dict[str, Any] = {}
     stream = None
     try:
@@ -317,7 +320,7 @@ def _stream_model_turn(
         try:
             while True:
                 chunk = next(stream)
-                event = _chunk_event(turn, chunk, is_last_turn)
+                event = _chunk_event(turn, chunk, offered)
                 if event is not None:
                     yield event
                 if turn.wants_tools:
@@ -340,11 +343,11 @@ def _stream_model_turn(
         close_stream = getattr(stream, "close", None)
         if close_stream is not None:
             close_stream()
-    yield from _finish_turn(turn, result, is_last_turn)
+    yield from _finish_turn(turn, result, offered)
     return turn
 
 
-def _finish_turn(turn: _Turn, result: dict[str, Any], is_last_turn: bool) -> Generator[str]:
+def _finish_turn(turn: _Turn, result: dict[str, Any], offered: bool) -> Generator[str]:
     """What the end of one model call means: a cut-off answer, native tool calls or text (SPEC-174)."""
     incomplete = llm.incomplete_answer(result)
     if incomplete:
@@ -353,18 +356,18 @@ def _finish_turn(turn: _Turn, result: dict[str, Any], is_last_turn: bool) -> Gen
         yield agent_protocol.sse({"type": "error", "text": incomplete})
         return
     native_calls = result.get("tool_calls", [])
-    if native_calls and not is_last_turn:
+    if native_calls and offered:
         turn.tool_calls, turn.native = native_calls, True
         yield agent_protocol.sse({"type": "reasoning_start", "text": turn.content.strip()})
-    elif is_last_turn and db_tools.parse_tool_calls(turn.content):
-        # No tool runs after the last turn: show the answer again without the written call.
+    elif not offered and db_tools.parse_tool_calls(turn.content):
+        # No tool runs here: show the answer again without the written call.
         turn.content = db_tools.strip_tool_markers(turn.content)
         yield agent_protocol.sse({"type": "reasoning_start", "text": ""})
         if turn.content:
             yield agent_protocol.sse({"type": "token", "text": turn.content})
 
 
-def _chunk_event(turn: _Turn, chunk: Any, is_last_turn: bool) -> str | None:
+def _chunk_event(turn: _Turn, chunk: Any, offered: bool) -> str | None:
     """The SSE event for one streamed chunk; a text tool call ends the answer stream."""
     if not chunk:
         return None
@@ -374,7 +377,7 @@ def _chunk_event(turn: _Turn, chunk: Any, is_last_turn: bool) -> str | None:
         return agent_protocol.sse({"type": "thinking", "text": str(chunk)})
     turn.content += chunk
     parsed = db_tools.parse_tool_calls(turn.content)
-    if parsed and not is_last_turn:
+    if parsed and offered:
         turn.tool_calls = parsed
         return agent_protocol.sse({"type": "reasoning_start", "text": db_tools.strip_tool_markers(turn.content)})
     return agent_protocol.sse({"type": "token", "text": chunk})

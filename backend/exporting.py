@@ -4,6 +4,7 @@ import re
 from datetime import tzinfo
 
 from backend import clock, models
+from backend.rounding import round_metric
 from backend.shoe_metrics import shoe_metrics
 
 # Characters XML 1.0, and so an XLSX cell, cannot hold; text pasted from Word may carry them.
@@ -39,8 +40,8 @@ def generate_shoe_rows(
             "鞋款": spreadsheet_safe(shoe.model),
             "購買日期": spreadsheet_safe(shoe.date),
             "尺寸": spreadsheet_safe(shoe.size),
-            "買價": round(float(shoe.price), 2),
-            "原價": round(float(shoe.orig_price), 2),
+            "買價": round_metric(shoe.price),
+            "原價": round_metric(shoe.orig_price),
             "折數(%)": discount,
             "跑鞋里程(km)": shoe.mileage,
             "預期里程(km)": shoe.expected_mileage,

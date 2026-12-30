@@ -57,11 +57,10 @@ function renderSpendingCharts() {
     loadSpendingData();
     return;
   }
-  appCharts.dropCharts('spending');
-  appCharts.dropCharts('spendingYearly');
   renderSpendingCards();
   populateSpendingYearSelect();
-  if (typeof Chart !== 'undefined') { renderSpendingChart(); renderSpendingYearlyChart(); }
+  renderSpendingChart();
+  renderSpendingYearlyChart();
   renderSpendingTable();
   spendingShown = true;
 }

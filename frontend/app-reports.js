@@ -180,7 +180,9 @@ async function loadSavedReport() {
 function setReportControlsDisabled(disabled) {
   ['report-month', 'report-history', 'report-model'].forEach(id => {
     const element = document.getElementById(id);
-    if (element) element.disabled = disabled;
+    if (!element) return;
+    element.disabled = disabled;
+    element.dataset.locked = String(disabled);  // app-models.js may reload the menu meanwhile
   });
 }
 
@@ -311,6 +313,13 @@ function endReportGeneration(report) {
 registerPanel('report', { enter: () => {
   if (!captureAuthSession().token) return;
   followReportMonth();
+  loadReportHistory();
+  loadSavedReport();
+} });
+
+// SPEC-192: an account restore can bring reports back or replace the one on screen.
+registerDataHooks({ refreshed: resource => {
+  if (resource !== 'account-history' || !document.getElementById('panel-report').classList.contains('active')) return;
   loadReportHistory();
   loadSavedReport();
 } });

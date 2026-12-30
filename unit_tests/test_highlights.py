@@ -164,3 +164,26 @@ def test_year_review_compares_an_unfinished_year_with_the_same_span_last_year(db
     assert finished["complete"] is True
     assert (finished["previous_year_km"], finished["previous_year_end"]) == (235, "2025-12-31")
     assert _same_day_previous_year(date(2028, 2, 29)) == date(2027, 2, 28)
+
+
+def test_a_week_across_new_year_counts_whole_in_both_reviews(db, user_with_token):
+    """SPEC-192: Monday 28 December 2026 to Sunday 3 January 2027 is one week."""
+    user, _ = user_with_token
+    shoe = _shoe(db, user.id)
+    _runs(db, user.id, shoe.id, ("2026-06-01", 25), ("2026-12-29", 20), ("2027-01-02", 15), ("2027-03-01", 30))
+    whole_week = {"week_start": "2026-12-28", "km": 35.0}
+    assert year_review(db, user.id, 2026, date(2027, 6, 1))["biggest_week"] == whole_week
+    assert year_review(db, user.id, 2027, date(2027, 6, 1))["biggest_week"] == whole_week
+    # The rest of the year in progress has not been run yet.
+    assert year_review(db, user.id, 2026, date(2026, 12, 31))["biggest_week"] == {"week_start": "2026-06-01", "km": 25.0}
+
+
+def test_a_year_in_progress_counts_only_shoes_bought_so_far(db, user_with_token):
+    """SPEC-192: a pair with a later purchase date is not part of the cost per kilometre yet."""
+    user, _ = user_with_token
+    shoe = _shoe(db, user.id, price=1000)
+    _shoe(db, user.id, model="Preorder", date="2026-11-01", price=9000)
+    _runs(db, user.id, shoe.id, ("2026-05-01", 10))
+    review = year_review(db, user.id, 2026, date(2026, 5, 10))
+    assert (review["shoes_bought"], review["shoe_spend"], review["cost_per_km"]) == (1, 1000.0, 100.0)
+    assert year_review(db, user.id, 2026, date(2027, 1, 1))["shoes_bought"] == 2

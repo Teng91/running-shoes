@@ -11,7 +11,11 @@ REPLACE_SOON_USAGE_PERCENT = 90.0
 
 
 def lifecycle_usage_percent(shoe: Shoe) -> float | None:
-    """Lifespan usage percentage rounded half-up to one decimal place."""
+    """Lifespan usage percentage rounded half-up to one decimal place.
+
+    The one usage figure there is (SPEC-192): lists, exports, alerts and AI tools compare the same
+    number with the thresholds, so 79.95% is 80.0% and "monitor" on every page.
+    """
     if not shoe.expected_mileage or shoe.expected_mileage <= 0:
         return None
     return round_metric(shoe.mileage / shoe.expected_mileage * 100, 1)
@@ -38,8 +42,6 @@ def shoe_metrics(shoe: Shoe) -> dict[str, float | None]:
         "expected_cost_per_km": round_metric(shoe.price / shoe.expected_mileage)
         if shoe.expected_mileage > 0
         else None,
-        "usage_percent": round_metric(shoe.mileage / shoe.expected_mileage * 100)
-        if shoe.expected_mileage > 0
-        else None,
+        "usage_percent": lifecycle_usage_percent(shoe),
         "remaining_mileage_km": round_metric(max(0, shoe.expected_mileage - shoe.mileage)),
     }

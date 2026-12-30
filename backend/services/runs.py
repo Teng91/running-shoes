@@ -21,6 +21,8 @@ from backend.services.mileage import apply_run_mileage_deltas
 from backend.services.run_identity import record_tombstone
 from backend.services.transactions import write_transaction
 
+RUN_CHANGED = "跑步紀錄已被更新，請重新載入後再編輯"
+
 
 def _user_shoe_or_404(db: Session, user_id: int, shoe_id: int):
     shoe = (
@@ -78,7 +80,11 @@ def update_run(db: Session, user_id: int, run_id: int, payload: schemas.RunUpdat
         if not run:
             raise NotFound(RUN_NOT_FOUND)
         update_data = payload.model_dump(exclude_unset=True)
-        expected_version = update_data.pop("expected_version", getattr(run, "version", 0))
+        expected_version = update_data.pop("expected_version", run.version)
+        # SPEC-192: an out-of-date edit is refused first; judging its fields against a row that
+        # changed elsewhere would answer 400 and hide the reload it needs.
+        if expected_version != run.version:
+            raise Conflict(RUN_CHANGED)
         if "shoe_id" in update_data and update_data["shoe_id"] != run.shoe_id:
             _user_shoe_or_404(db, user_id, update_data["shoe_id"])
         # SPEC-184: like the shoe, an unchanged date is not checked again; after the account moves
@@ -112,7 +118,7 @@ def update_run(db: Session, user_id: int, run_id: int, payload: schemas.RunUpdat
             )
         )
         if not changed:
-            raise Conflict("跑步紀錄已被更新，請重新載入後再編輯")
+            raise Conflict(RUN_CHANGED)
         apply_run_mileage_deltas(
             db, user_id, [(old_values[0], old_values[1], -old_values[2], old_values[3]), new_values], 1
         )

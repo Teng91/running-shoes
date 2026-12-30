@@ -1,9 +1,11 @@
 // History reads use resource tickets; each restore button retains its retry identity.
-const workspaceHistory = { cursor: null, request: 0 };
+const workspaceHistory = { cursor: null, request: 0, failure: null };
 async function loadWorkspaceHistory(more = false) {
   const session = captureAuthSession(), request = ++workspaceHistory.request;
   const cursor = more ? workspaceHistory.cursor : null;
   const target = document.getElementById('workspace-history');
+  workspaceHistory.failure?.remove();
+  workspaceHistory.failure = null;
   if (!more) target.textContent = '載入異動紀錄…';
   try {
     const result = await resourceStore.read('history', { key: String(cursor || ''), ownMessage: true,
@@ -56,11 +58,19 @@ async function loadWorkspaceHistory(more = false) {
     }
     if (!target.children.length) target.textContent = '尚無異動紀錄。';
   } catch (error) {
-    if (isCurrentAuthSession(session) && request === workspaceHistory.request && error.name !== 'AbortError') target.textContent = '載入異動失敗：' + error.message;
+    if (!isCurrentAuthSession(session) || request !== workspaceHistory.request || error.name === 'AbortError') return;
+    const message = '載入異動失敗：' + error.message;
+    if (!more) { target.textContent = message; return; }
+    // SPEC-192: the rows already shown stay, and the button below them tries the next page again.
+    const failure = document.createElement('p'); failure.className = 'workspace-help';
+    failure.setAttribute('role', 'alert');
+    failure.textContent = message;
+    target.append(failure);
+    workspaceHistory.failure = failure;
   }
 }
 registerFeatureReset('workspace-history', () => {
-  workspaceHistory.request++; workspaceHistory.cursor = null;
+  workspaceHistory.request++; workspaceHistory.cursor = null; workspaceHistory.failure = null;
   document.getElementById('workspace-history').replaceChildren();
   const more = document.getElementById('history-more');
   if (more) more.hidden = true;

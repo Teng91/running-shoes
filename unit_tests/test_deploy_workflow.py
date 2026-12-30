@@ -425,6 +425,8 @@ def test_release_tags_only_new_versions_after_the_release_check():
     package = json.loads((ROOT / "package.json").read_text(encoding="utf-8"))["version"]
     assets = json.loads((ROOT / "frontend" / "assets.json").read_text(encoding="utf-8"))["version"]
     assert package == assets, "the release job refuses to tag disagreeing versions"
+    lock = json.loads((ROOT / "package-lock.json").read_text(encoding="utf-8"))
+    assert {lock["version"], lock["packages"][""]["version"]} == {package}, "npm install would rewrite the lock file"
 
     script = textwrap.dedent(WORKFLOW.split("<<'PY'\n", 1)[1].split("\n          PY\n", 1)[0])
 

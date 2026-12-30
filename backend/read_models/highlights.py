@@ -68,6 +68,7 @@ def year_review(db: Session, user_id: int, year: int, as_of: date) -> dict:
         db.query(models.Run.date, models.Run.km, models.Run.shoe_id)
         .filter(models.Run.user_id == user_id, TRAINING_RUN, models.Run.date >= start.isoformat(),
                 models.Run.date <= end.isoformat())
+        .order_by(models.Run.id)  # equal records name the same run every time (SPEC-192)
         .all()
     )
     if not runs:
@@ -78,11 +79,11 @@ def year_review(db: Session, user_id: int, year: int, as_of: date) -> dict:
     for _, km, shoe_id in runs:
         by_shoe.setdefault(shoe_id, []).append(float(km))
     top_id, top_km = max(((sid, sum(kms)) for sid, kms in by_shoe.items()), key=lambda item: (item[1], -item[0]))
-    records = _records_in(runs)
+    records = _records_in(runs, _week_totals(db, user_id, runs, as_of))
     bought = (
         db.query(func.count(models.Shoe.id), func.coalesce(func.sum(models.Shoe.price), 0.0))
         .filter(models.Shoe.user_id == user_id, models.Shoe.is_deleted.is_(False),
-                models.Shoe.date >= start.isoformat(), models.Shoe.date <= date(year, 12, 31).isoformat())
+                models.Shoe.date >= start.isoformat(), models.Shoe.date <= end.isoformat())
         .one()
     )
     # Compare the same calendar span: a year still in progress is measured
@@ -120,15 +121,37 @@ def _same_day_previous_year(day: date) -> date:
     return day.replace(year=day.year - 1, day=min(day.day, 28 if day.month == 2 else day.day))
 
 
-def _records_in(runs: list) -> dict:
+def _week_totals(db: Session, user_id: int, runs: list, as_of: date) -> dict[date, float]:
+    """Kilometres of every week with a run of the year, by its Monday.
+
+    SPEC-192: a week across 1 January counts whole, like the weekly trends, in both years' reviews.
+    """
+    mondays = {_monday(date.fromisoformat(day)) for day, _, _ in runs}
+    last_day = min(max(mondays) + timedelta(days=6), as_of)
+    rows = (
+        db.query(models.Run.date, models.Run.km)
+        .filter(models.Run.user_id == user_id, TRAINING_RUN, models.Run.date >= min(mondays).isoformat(),
+                models.Run.date <= last_day.isoformat())
+        .all()
+    )
+    totals = dict.fromkeys(mondays, 0.0)
+    for day, km in rows:
+        monday = _monday(date.fromisoformat(day))
+        if monday in totals:
+            totals[monday] += float(km)
+    return totals
+
+
+def _monday(day: date) -> date:
+    return day - timedelta(days=day.weekday())
+
+
+def _records_in(runs: list, weeks: dict[date, float]) -> dict:
     longest = min(runs, key=lambda row: (-float(row[1]), row[0]))
-    weeks: dict[date, float] = {}
     months: dict[int, float] = {}
     for day_text, km, _ in runs:
-        day = date.fromisoformat(day_text)
-        monday = day - timedelta(days=day.weekday())
-        weeks[monday] = weeks.get(monday, 0.0) + float(km)
-        months[day.month] = months.get(day.month, 0.0) + float(km)
+        month_number = date.fromisoformat(day_text).month
+        months[month_number] = months.get(month_number, 0.0) + float(km)
     week = max(weeks.items(), key=lambda item: (item[1], -item[0].toordinal()))
     month = max(months.items(), key=lambda item: (item[1], -item[0]))
     return {

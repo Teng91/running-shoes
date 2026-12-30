@@ -1324,4 +1324,4 @@ input::-webkit-datetime-edit { padding: 0; }
 [hidden] { display: none !important; }
 body.dialog-open { overflow: hidden; }
 .app-version { color: var(--text-dim); font-family: var(--font-mono); font-size: 11px; letter-spacing: .08em; text-align: right; margin-bottom: 8px; }
-#run-paging { justify-content: flex-end; margin-top: 12px; }
+#run-paging { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 10px; margin-top: 12px; }

@@ -3,7 +3,8 @@
 Installed apps notice a deployment only through the service worker, which is byte-identical while
 the version stays the same: a shell change under a released version reaches production but never
 those devices. A version is used once it is tagged, or once it reached ``main``: a deployment that was
-rolled back, or whose release job failed, leaves no tag but may already be installed. Reads the tag and
+rolled back, or whose release job failed, leaves no tag but may already be installed. A new version also
+needs its own ``cache_name``, or it writes over the files the installed version is still using (SPEC-192). Reads the tag and
 ``main`` from ``origin``; changes nothing but fetched Git objects.
 """
 
@@ -47,8 +48,8 @@ def released_commit(root: Path, version: str) -> str | None:
     return _git_output(root, "rev-parse", "FETCH_HEAD^{commit}")
 
 
-def commits_on_main(root: Path, version: str) -> list[str]:
-    """The commits that brought this version to main, newest first; none for a version main never had."""
+def manifests_on_main(root: Path) -> list[tuple[str, dict]]:
+    """Every asset manifest main has had, with the commit that brought it, newest first."""
     shallow = _git_output(root, "rev-parse", "--is-shallow-repository") == "true"
     _git_output(root, "fetch", "--quiet", "--no-tags", *(("--unshallow",) if shallow else ()), "origin", "refs/heads/main")
     # A shell change without a new version never gets past this check, so the commits that changed the
@@ -56,8 +57,7 @@ def commits_on_main(root: Path, version: str) -> list[str]:
     manifest = "frontend/assets.json"
     changes = _git_output(root, "log", "--first-parent", "--no-patch", "--diff-filter=AM", "--format=%H",
                           "FETCH_HEAD", "--", manifest).splitlines()
-    return [commit for commit in changes
-            if json.loads(_git_output(root, "show", f"{commit}:{manifest}")).get("version") == version]
+    return [(commit, json.loads(_git_output(root, "show", f"{commit}:{manifest}"))) for commit in changes]
 
 
 def changed_shell_files(root: Path, commit: str, names: list[str]) -> list[str]:
@@ -73,8 +73,9 @@ def main(root: Path = ROOT) -> int:
     version = manifest["version"]
     try:
         released = released_commit(root, version)
-        used = [released] if released else commits_on_main(root, version)
-        names = [name for _url, name in shell_asset_paths(manifest)]
+        history = [] if released else manifests_on_main(root)
+        used = [released] if released else [commit for commit, old in history if old.get("version") == version]
+        names = [*(name for _url, name in shell_asset_paths(manifest)), "service-worker.js"]
         changed = sorted({file for commit in used for file in changed_shell_files(root, commit, names)})
     except VersionCheckError as error:
         print(f"Version check could not run: {error}", file=sys.stderr)
@@ -84,6 +85,14 @@ def main(root: Path = ROOT) -> int:
         print(f"These files changed, but v{version} is {state}: {', '.join(changed)}.\n"
               "Installed apps would never receive them. Raise the version in package.json, package-lock.json and "
               "frontend/assets.json (with cache_name), then run scripts/build_frontend.py --write.", file=sys.stderr)
+        return 1
+    cache_name = manifest["cache_name"]
+    owners = [old["version"] for _commit, old in history
+              if old.get("cache_name") == cache_name and old["version"] != version]
+    if owners:
+        print(f"v{version} still uses the cache_name of v{owners[0]}: {cache_name}.\n"
+              "Installing it would overwrite the files that version is still using. Raise cache_name in "
+              "frontend/assets.json, then run scripts/build_frontend.py --write.", file=sys.stderr)
         return 1
     if released:
         print(f"Version check passed: the app shell is the one released as v{version}.")

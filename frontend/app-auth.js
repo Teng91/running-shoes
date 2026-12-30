@@ -108,6 +108,9 @@ function initializeAuthSync() {
   const invalidate = () => signOutWithNotice('其他分頁已變更登入狀態，請重新登入。', { persist: false });
   window.addEventListener('storage', event => {
     if (!appStorage.isLocalStorageEvent(event) || ![null, 'token', 'username'].includes(event.key)) return;
+    // SPEC-192: signed out, or signed in only in this tab: another tab's session is not this tab's,
+    // and what is being typed into the sign-in form stays.
+    if (captureAuthSession().persisted === false) return;
     if (event.key === 'token' && adoptRenewedToken(event.newValue)) return;
     if (event.key !== 'username' || event.newValue !== captureAuthSession().name) invalidate();
   });
@@ -207,7 +210,7 @@ function showRegError(msg) { const el = document.getElementById('reg-error'); el
 function hideRegError() { document.getElementById('reg-error').style.display = 'none'; }
 
 const ERROR_ZH = {
-  'User not found': '帳號不存在', 'Incorrect password': '密碼不正確',
+  'User not found': '帳號不存在', 'Incorrect password': '密碼不正確', 'Incorrect username or password': '帳號或密碼不正確',
   'Username already registered': '帳號已被註冊',
   'Password must be at least 8 characters': '密碼至少 8 個字元',
   'Invalid invite code': '邀請碼無效、已過期或已用完', 'Registration is closed': '目前不開放註冊',

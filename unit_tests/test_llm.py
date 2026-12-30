@@ -476,6 +476,7 @@ def test_get_models_falls_back_when_successful_response_is_empty(monkeypatch):
 
 
 def test_resolve_allowed_model_accepts_allowlist_and_rejects_client_override(monkeypatch):
+    monkeypatch.setattr(llm, "_config", llm.LLMConfig(api_key="test-key"))
     allowed = [
         {"id": "vendor/free-tools:free", "display": "Free Tools"},
         {"id": "vendor/other:free", "display": "Other"},
@@ -499,6 +500,7 @@ def test_resolve_allowed_model_accepts_allowlist_and_rejects_client_override(mon
 
 
 def test_resolve_allowed_model_rejects_empty_allowlist(monkeypatch):
+    monkeypatch.setattr(llm, "_config", llm.LLMConfig(api_key="test-key"))
     monkeypatch.setattr(llm, "_get_models", MagicMock(return_value=[]))
 
     with pytest.raises(llm.LLMError, match="沒有可用"):
@@ -984,3 +986,20 @@ def test_incomplete_answers_are_explained(result, expected):
     """SPEC-174: only a model that finished on its own wrote a whole answer."""
     message = llm.incomplete_answer(result)
     assert message is None if expected is None else expected in message
+
+
+def test_a_new_configuration_forgets_the_model_list_of_the_old_key():
+    """SPEC-192: the cached list was fetched with another key and sorted by another default model."""
+    llm._MODELS_CACHE["openrouter"] = [{"id": "vendor/old:free", "display": "Old"}]
+    llm._MODELS_CACHE_META["openrouter"] = llm.time.time()
+    llm._MODELS_FAILED_AT["openrouter"] = llm.time.time()
+
+    llm.configure(llm.LLMConfig(api_key="another-key"))
+    assert (llm._MODELS_CACHE, llm._MODELS_CACHE_META, llm._MODELS_FAILED_AT) == ({}, {}, {})
+
+
+def test_no_model_is_approved_without_a_key():
+    llm._MODELS_CACHE["openrouter"] = [{"id": "vendor/old:free", "display": "Old"}]
+    llm._MODELS_CACHE_META["openrouter"] = llm.time.time()
+    with pytest.raises(llm.LLMError, match="OPENROUTER_API_KEY"):
+        llm.resolve_allowed_model(llm.LLMProvider.openrouter, None)

@@ -4,12 +4,14 @@ from dataclasses import replace
 
 from fastapi.testclient import TestClient
 from sqlalchemy import create_engine
+from sqlalchemy.engine import Engine
 from sqlalchemy.orm import sessionmaker
 from sqlalchemy.pool import StaticPool
 
 from backend import main, models
 from backend.app_factory import create_app
 from backend.auth import decode_access_token
+from backend.database import create_database_engine
 from backend.settings import Settings, settings
 
 
@@ -119,3 +121,29 @@ def test_production_hides_the_interactive_api_console_but_keeps_the_contract(tmp
         assert hidden.headers["content-type"].startswith("application/json")
         assert get("development", path).status_code == 200
     assert "/api/runs/totals" in get("production", "/openapi.json").json()["paths"]
+
+
+def test_shutdown_closes_only_the_engines_create_app_opened(tmp_path, monkeypatch):
+    """SPEC-192: an injected engine belongs to its caller; the throttling pool never does."""
+    (tmp_path / "index.html").write_text("shell", encoding="utf-8")
+    config = replace(settings, seed_data=False, frontend_dir=tmp_path, database_dir=tmp_path,
+                     database_url=f"sqlite:///{tmp_path / 'app.sqlite'}",
+                     secret_key="factory-specific-secret-at-least-32-bytes")
+    disposed = []
+    monkeypatch.setattr(Engine, "dispose", lambda engine, close=True: disposed.append(engine))
+
+    app = create_app(config)
+    with TestClient(app):
+        disposed.clear()
+    assert disposed == [app.state.db_engine, app.state.rate_limit_engine]
+
+    engine = create_database_engine(config.database_url)
+    app = create_app(config, db_engine=engine, session_factory=sessionmaker(bind=engine))
+    with TestClient(app):
+        disposed.clear()
+    assert disposed == [app.state.rate_limit_engine]
+
+    memory, sessions = _memory_database()
+    with TestClient(create_app(config, db_engine=memory, session_factory=sessions)):
+        disposed.clear()
+    assert disposed == []

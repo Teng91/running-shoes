@@ -473,7 +473,7 @@ test('SPEC-029 import modes own their previews and confirmation', async () => {
 });
 
 test('SPEC-029 workspace download reports results and ignores a replaced session', async () => {
-  const elements = new Proxy({}, { get: (rows, id) => rows[id] ||= { disabled: false, textContent: '', classList: { remove() {} } } });
+  const elements = new Proxy({}, { get: (rows, id) => rows[id] ||= { disabled: false, textContent: '', style: {}, classList: { remove() {} } } });
   let session = {}, resets, downloads = 0;
   const context = vm.createContext({ document: { getElementById: id => elements[id], body: { appendChild() {} },
     createElement: () => ({ click() { downloads++; }, remove() {} }) },
@@ -502,7 +502,7 @@ test('SPEC-029 workspace download reports results and ignores a replaced session
 });
 
 test('SPEC-132 a shoe export that arrives after sign-out is never downloaded', async () => {
-  const elements = new Proxy({}, { get: (rows, id) => rows[id] ||= { value: id === 'export-format' ? 'csv' : 'active', disabled: false, textContent: '', classList: { add() {}, remove() {} } } });
+  const elements = new Proxy({}, { get: (rows, id) => rows[id] ||= { value: id === 'export-format' ? 'csv' : 'active', disabled: false, textContent: '', style: {}, classList: { add() {}, remove() {} } } });
   const button = { disabled: false, textContent: '匯出' };
   let session = {}, downloads = 0;
   const gate = deferred();
@@ -1385,4 +1385,72 @@ test('TENG-59 real storage errors still surface and clearLocalWorkspace clears t
   assert.equal(fixture.errorText(), '');
   assert.equal(elements['workspace-status'].textContent, '已連線；新增成功的跑步會直接存到雲端');
   assert.equal(elements['workspace-sync-status'].textContent, '');
+});
+
+test('SPEC-192 a run the server refuses goes back to its form, one it could not reach waits in the queue', async () => {
+  const run = { date: '2026-12-24', km: 8, shoe_id: 1 };
+  const refusal = Object.assign(Error('找不到這雙鞋'), { status: 404 });
+  const refused = await workspaceBridgeFixture(async () => { throw refusal; });
+  refused.context.requireAuthSession = () => {};
+  refused.context.activateLocalWorkspace = async () => {};
+  const { context, elements, controller, storage } = refused;
+  elements['run-km'].value = '8';
+  await assert.rejects(context.submitWorkspaceRun('/runs', run, { idempotencyKey: 'op-refused' }), { message: '找不到這雙鞋' });
+  await refused.flush();
+  assert.deepEqual(await controller.read('queue'), [], 'the form keeps the run, the queue does not');
+  const [drafts] = await controller.read('drafts');
+  assert.equal(drafts.value.forms.run['run-km'], '8', 'the draft can be saved again');
+  assert.ok(storage);
+
+  const offline = await workspaceBridgeFixture(async () => { throw Error('network'); });
+  offline.context.requireAuthSession = () => {};
+  offline.context.activateLocalWorkspace = async () => {};
+  const answer = await offline.context.submitWorkspaceRun('/runs', run, { idempotencyKey: 'op-waiting' });
+  assert.equal(answer.queued, true);
+  assert.equal((await offline.controller.read('queue')).length, 1);
+});
+
+test('SPEC-192 clearing without local storage explains itself instead of failing', async () => {
+  const { context, elements } = await workspaceBridgeFixture(async () => {});
+  let asked = 0;
+  context.confirm = () => { asked++; return true; };
+  vm.runInContext('localWorkspace.controller = null;', context);
+  await context.clearLocalWorkspace();
+  assert.equal(elements['workspace-sync-status'].textContent, '這個瀏覽器無法使用本機儲存，沒有可清除的資料。');
+  assert.equal(asked, 0);
+});
+
+test('SPEC-192 older history that fails to load leaves the rows above it', async () => {
+  const makeElement = () => ({ children: [], textContent: '', hidden: false,
+    append(...items) { for (const item of items) { item.parent = this; this.children.push(item); } },
+    remove() { this.parent.children = this.parent.children.filter(child => child !== this); },
+    setAttribute() {}, replaceChildren() { this.children = []; this.textContent = ''; } });
+  const elements = { 'workspace-history': makeElement(), 'history-more': makeElement() };
+  const event = id => ({ id, entity: 'runs', entity_id: id, action: 'insert', reason: 'runs.create', after: {} });
+  let fail = false;
+  const context = vm.createContext({
+    document: { getElementById: id => elements[id], createElement: makeElement },
+    captureAuthSession: () => ({}), isCurrentAuthSession: () => true, registerFeatureReset() {},
+    formatLocalTimestamp: value => value,
+    apiGet: async url => {
+      if (fail) throw Error('offline');
+      return url.includes('before=') ? { rows: [event(1)], next_cursor: null } : { rows: [event(3), event(2)], next_cursor: 2 };
+    },
+  });
+  vm.runInContext(fs.readFileSync('frontend/app-history.js', 'utf8'), context);
+  const rows = elements['workspace-history'];
+  await context.loadWorkspaceHistory();
+  fail = true; await context.loadWorkspaceHistory(true); await context.loadWorkspaceHistory(true);
+  assert.equal(rows.children.length, 3, 'two rows and one message');
+  assert.equal(rows.children[2].textContent, '載入異動失敗：offline');
+  assert.equal(elements['history-more'].hidden, false, 'the button tries again');
+  fail = false; await context.loadWorkspaceHistory(true);
+  assert.equal(rows.children.length, 3);
+  assert.match(rows.children[2].children[0].textContent, /#1 · 新增/);
+});
+
+test('SPEC-192 a restore gets the time a 10 MB file needs', () => {
+  const source = fs.readFileSync('frontend/app-account-restore.js', 'utf8');
+  assert.match(source, /preview: [^\n]*\{ timeoutMs: appApi\.TRANSFER_TIMEOUT_MS \}\),/);
+  assert.match(source, /apply: [^\n]*timeoutMs: appApi\.TRANSFER_TIMEOUT_MS \}\),/);
 });

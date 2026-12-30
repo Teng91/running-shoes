@@ -187,7 +187,6 @@ function renderRunShoeChart(shoeStats) {
     const percentage = total > 0 ? stats.km / total * 100 : 0;
     return `<div class="run-shoe-legend-row"><div class="run-shoe-legend-name"><span class="run-shoe-legend-dot" style="background:${colors[index]}"></span><span>${esc(name)}</span></div><span class="run-shoe-legend-pct">${percentage.toFixed(1)}%</span><span class="run-shoe-legend-km">${stats.km.toFixed(2)} km</span><span class="run-shoe-legend-count">${stats.count} 次</span></div>`;
   }).join('') : '<div class="empty-state">這個月還沒有鞋款里程。</div>';
-  if (typeof Chart === 'undefined') return;
   const cardBg = getThemeColor('--card', '#1a1d2e');
   appCharts.drawChart('runShoes', 'chart-run-shoes', {
     type: 'doughnut',
@@ -249,7 +248,6 @@ function renderShoeAnalytics(data) {
   ];
   const recentRows = data.recent_runs.length ? data.recent_runs.map(run => `<tr><td>${run.date.replace(/-/g, '/')}${run.activity_type && run.activity_type !== 'road' ? `<span class="run-activity ${esc(run.activity_type)}">${esc(runFormat.runActivityLabel(run.activity_type))}</span>` : ''}</td><td class="numeric">${Number(run.km).toFixed(2)} km</td><td class="numeric">${runFormat.formatPace(run.pace_seconds_per_km)}</td></tr>`).join('') : '<tr><td colspan="3" class="empty-state">尚無逐筆跑步紀錄。</td></tr>';
   document.getElementById('shoe-analysis-content').innerHTML = `<div class="shoe-analysis-grid">${cards.map(card => `<div class="insight-card"><div class="insight-card-label">${card.label}</div><div class="insight-card-value">${card.value}</div>${card.sub ? `<div class="insight-card-sub">${card.sub}</div>` : ''}</div>`).join('')}</div><div class="shoe-analysis-section"><h3>近 12 個月使用趨勢</h3><div class="shoe-analysis-chart"><canvas id="chart-shoe-analytics"></canvas></div></div><div class="shoe-analysis-section"><h3>最近使用</h3><div class="table-wrap" tabindex="0" role="region" aria-label="跑鞋最近使用紀錄"><table><thead><tr><th>日期</th><th class="numeric">距離</th><th class="numeric">配速</th></tr></thead><tbody>${recentRows}</tbody></table></div></div>`;
-  if (typeof Chart === 'undefined') return;
   const textColor = getThemeColor('--text-dim', '#8b8d9a');
   const gridColor = getThemeColor('--chart-grid', '#334155');
   appCharts.drawChart('shoeAnalytics', 'chart-shoe-analytics', {

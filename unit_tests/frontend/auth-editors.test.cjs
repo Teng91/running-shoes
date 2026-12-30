@@ -210,7 +210,7 @@ test('SPEC-172 a refused sign-in or sign-up field is named instead of [object Ob
   delete context.translateError;
   // SPEC-180: the transport names the fields; its own rules are tested in goals-transport.test.cjs.
   context.refusedFieldsText = vm.runInContext('refusedFieldsText', transportContext());
-  vm.runInContext(`const ERROR_ZH = { 'Incorrect username or password': '帳號或密碼錯誤' };\n${extract('translateError')}`, context);
+  vm.runInContext(`${source.match(/const ERROR_ZH = \{[\s\S]*?\n\};/)[0]}\n${extract('translateError')}`, context);
   const messages = { password: 'Value error, password must be at most 72 UTF-8 bytes' };
   const refuse = (...fields) => async () => ({ ok: false, status: 422, json: async () => ({
     detail: fields.map(field => ({ loc: ['body', field], msg: messages[field] || 'String should have at most 50 characters' })) }) });
@@ -227,6 +227,6 @@ test('SPEC-172 a refused sign-in or sign-up field is named instead of [object Ob
   context.fetch = refuse('unknown_field');
   await context.handleRegister();
   assert.equal(state.writes.at(-1), '輸入資料格式不正確', 'an unlisted field still reads as Chinese');
-  assert.equal(context.translateError('Incorrect username or password'), '帳號或密碼錯誤');
+  assert.equal(context.translateError('Incorrect username or password'), '帳號或密碼不正確'); // SPEC-192: the real table
   assert.equal(context.translateError(undefined), undefined, 'the caller keeps its own fallback');
 });

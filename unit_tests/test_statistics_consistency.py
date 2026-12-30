@@ -12,6 +12,7 @@ from backend.dependencies import get_db
 from backend.main import app
 from backend.read_models import goal_progress, insights, report_snapshot
 from backend.read_models.shoe_statistics import usage_by_shoe
+from backend.shoe_metrics import lifecycle_usage_percent, shoe_metrics
 from backend.tools import db_tools
 
 
@@ -377,3 +378,26 @@ def test_dashboard_and_monthly_report_share_the_same_shoe_totals(db, user_with_t
     assert [(row["name"], row["km"], row["count"]) for row in dashboard] == [
         (row["shoe"], row["km"], row["wear_count"]) for row in report["runs_per_shoe"]
     ]
+
+
+def test_the_shoe_list_and_the_alerts_use_one_rounded_usage():
+    """SPEC-192: 89.96% was "90%, replace soon" in the alerts and under 90% in the list."""
+    shoe = models.Shoe(brand="A", model="Near", date="2026-01-01", price=0, orig_price=0,
+                       mileage=719.7, expected_mileage=800, categories=["Daily"])
+    assert shoe_metrics(shoe)["usage_percent"] == lifecycle_usage_percent(shoe) == 90.0
+
+
+def test_equal_kilometres_order_shoes_by_id(db, user_with_token):
+    """SPEC-192: the month's main shoe does not depend on the order the runs were read in."""
+    user, _token = user_with_token
+    runs = [models.Run(user_id=user.id, shoe_id=shoe_id, date="2026-05-01", km=5) for shoe_id in (9, 4)]
+    assert [row.shoe_id for row in usage_by_shoe(db, user.id, runs)] == [4, 9]
+
+
+def test_the_month_before_a_future_month_ends_today(db, user_with_token):
+    """SPEC-192: a run dated tomorrow (saved further east) is in no month's figures yet."""
+    user, _token = user_with_token
+    db.add_all([models.Run(user_id=user.id, shoe_id=1, date=day, km=5) for day in ("2026-05-10", "2026-05-11")])
+    db.commit()
+    answer = insights.dashboard_analytics(db, user.id, 2026, 6, today=date(2026, 5, 10))
+    assert answer["previous_month"]["km"] == 5.0

@@ -483,6 +483,7 @@ def test_invalid_provider_emits_error_then_done():
 
 def test_plain_response_streams_tokens_and_uses_default_model(monkeypatch):
     call = MagicMock(return_value=iter(["跑鞋", "建議"]))
+    monkeypatch.setattr(llm, "_config", llm.LLMConfig(api_key="test-key"))
     monkeypatch.setattr(llm, "call_llm_stream", call)
     monkeypatch.setattr(llm, "_get_models", lambda provider: [{"id": "vendor/first:free"}, {"id": "vendor/second:free"}])
 
@@ -1071,6 +1072,30 @@ def test_the_last_turn_never_shows_a_written_tool_call(monkeypatch, content, exp
     shown = events[_event_types(events).index("reasoning_start") + 1:]
     assert _event_types(shown) == ["token", "done"]
     assert expected in shown[0]["text"] and "<tool>" not in shown[0]["text"]
+
+
+@pytest.mark.parametrize("stream", [
+    lambda: _ended(["不客氣。", "<tool>shoe_summary {}</tool>"], "stop"),
+    lambda: _ended(["不客氣。"], "tool_calls", [{"id": "1", "name": "shoe_summary", "arguments": {}}]),
+], ids=["written", "native"])
+def test_a_tool_never_runs_when_none_was_offered(monkeypatch, stream):
+    """SPEC-192: a greeting offers no tools, so a call the model makes up reads no data."""
+    offered = []
+
+    def model(*_arguments, tools, **_options):
+        offered.append(tools)
+        return stream()
+
+    execute = MagicMock()
+    monkeypatch.setattr(llm, "call_llm_stream", model)
+    monkeypatch.setattr(agent, "_execute_tool", execute)
+
+    events = _events(agent.run_agent_stream("謝謝", model="vendor/free:free", db="db", user_id=7))
+
+    assert offered == [None]
+    execute.assert_not_called()
+    assert events[-1] == {"type": "done"}
+    assert [event["text"] for event in events if event["type"] == "token"][-1] == "不客氣。"
 
 
 def test_the_model_never_receives_two_user_messages_in_a_row(monkeypatch):

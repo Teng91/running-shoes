@@ -419,7 +419,6 @@ registerUiActions({
 
 // SPEC-145: the trends follow the monthly charts (which fill the year selector) on the monthly tab.
 registerPanel('monthly', { render: () => {
-  if (typeof Chart === 'undefined') return;
   // A redrawn panel (another year, theme or goal) never shows the previous charts while it loads.
   appCharts.dropCharts('weekly', 'cumulative', 'longRun', 'weekday');
   renderTrends();

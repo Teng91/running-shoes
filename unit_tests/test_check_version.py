@@ -1,4 +1,4 @@
-"""SPEC-173, SPEC-179: a changed app shell needs a version that is not used yet."""
+"""SPEC-173, SPEC-179, SPEC-192: a changed app shell needs a version that is not used yet."""
 
 import json
 import subprocess
@@ -15,11 +15,13 @@ def git(cwd: Path, *arguments: str) -> str:
     return subprocess.run(("git", *identity, *arguments), cwd=cwd, capture_output=True, text=True, check=True).stdout
 
 
-def write_app(root: Path, version: str, script: str = "one") -> None:
+def write_app(root: Path, version: str, script: str = "one", cache_name: str | None = None) -> None:
     (root / "frontend").mkdir(exist_ok=True)
-    manifest = {"version": version, "scripts": ["app.js"], "modules": [], "styles": []}
+    manifest = {"version": version, "cache_name": cache_name or f"shell-{version}",
+                "scripts": ["app.js"], "modules": [], "styles": []}
     (root / "frontend" / "assets.json").write_text(json.dumps(manifest), encoding="utf-8")
     (root / "frontend" / "app.js").write_text(script, encoding="utf-8")
+    (root / "frontend" / "service-worker.js").write_text(f"// {manifest['cache_name']}", encoding="utf-8")
 
 
 @pytest.fixture
@@ -53,6 +55,21 @@ def test_only_a_changed_shell_under_a_released_version_fails(clone, capsys):
     assert "v1.0.1 is not released yet" in capsys.readouterr().out
     assert git(clone, "rev-parse", "--is-shallow-repository").strip() == "false", "a full clone stays full"
     assert git(clone, "tag").strip() == "", "no local tag is created"
+
+
+def test_a_new_version_needs_a_cache_name_of_its_own(clone, capsys):
+    """SPEC-192: with a reused name the new version overwrites the files the old one still serves."""
+    write_app(clone, "1.0.1", script="two", cache_name="shell-1.0.0")
+    assert check_version.main(clone) == 1
+    assert capsys.readouterr().err.startswith("v1.0.1 still uses the cache_name of v1.0.0: shell-1.0.0.")
+    write_app(clone, "1.0.1", script="two")
+    assert check_version.main(clone) == 0
+
+
+def test_a_changed_service_worker_alone_needs_a_new_version(clone, capsys):
+    (clone / "frontend" / "service-worker.js").write_text("// another fetch rule", encoding="utf-8")
+    assert check_version.main(clone) == 1
+    assert "frontend/service-worker.js" in capsys.readouterr().err
 
 
 def test_the_same_tree_passes_before_the_version_is_released_and_fails_after(clone, tmp_path, capsys):

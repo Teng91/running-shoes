@@ -61,9 +61,14 @@ _config: LLMConfig | None = None
 
 
 def configure(config: LLMConfig | None) -> None:
-    """Install the application's LLM configuration; ``None`` leaves the adapter unconfigured."""
+    """Install the application's LLM configuration; ``None`` leaves the adapter unconfigured.
+
+    The model list was fetched with the previous key and default model, so it goes too (SPEC-192).
+    """
     global _config
     _config = config
+    for cache in (_MODELS_CACHE, _MODELS_CACHE_META, _MODELS_FAILED_AT):
+        cache.clear()
 
 
 def current_config() -> LLMConfig:
@@ -297,6 +302,8 @@ def resolve_allowed_model(provider: LLMProvider, requested_model: str | None) ->
     request uses the server-owned API key. The dynamic list is already filtered
     to zero-price tool models; there is no stale static fallback allowlist.
     """
+    if not current_config().api_key:
+        raise LLMError(f"未設定 {_PROVIDER_CONFIG[provider]['key_label']}，無法使用 AI 模型。")
     models = _get_models(provider)
     if not models:
         raise LLMError("目前沒有可用的免費工具模型，請稍後再試。")

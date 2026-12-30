@@ -17,7 +17,7 @@ function accountContext(elements, globals = {}) {
     ...globals,
   });
   vm.runInContext(`let registrationMode = null;\nlet registrationModeRequestId = 0;\n${extract('accountOperations')}\nlet mailEnabled = false;\nlet adminRequestId = 0;\nlet invitesRequestId = 0;\n${['loadRegistrationMode', 'refreshAdminEntry', 'openAdminModal', 'closeAdminModal', 'inviteStatus', 'formatInviteExpiry',
-    'loadInvites', 'createInvite', 'revokeInvite', 'deleteInvite', 'deleteInactiveInvites', 'adminResetPassword', 'deleteAccount', 'logoutEverywhere'].map(extract).join('\n')}`, context);
+    'loadInvites', 'createInvite', 'changeInvites', 'revokeInvite', 'deleteInvite', 'deleteInactiveInvites', 'adminResetPassword', 'deleteAccount', 'logoutEverywhere'].map(extract).join('\n')}`, context);
   return { context, submit };
 }
 
@@ -455,4 +455,24 @@ test('SPEC-181 a request of the previous account neither blocks nor unlocks the 
   h.pending[1].gate.resolve({ ok: true });
   await current;
   assert.match(h.elements['email-status'].textContent, /bob@example\.com/);
+});
+
+test('SPEC-192 a second click on an invite waits for the list instead of asking for a deleted one', async () => {
+  const admin = nodes(), posts = [], gate = deferred();
+  let prompts = 0;
+  const { context } = accountContext(admin, {
+    confirm: () => { prompts++; return true; },
+    apiGet: () => gate.promise,
+    apiPost: async url => { posts.push(url); return { deleted: 1 }; },
+  });
+  const first = context.deleteInvite(3, true);
+  const settle = () => new Promise(resolve => setImmediate(resolve));
+  await settle(); // deleted; the list still shows it
+  void context.deleteInvite(3, true);
+  void context.revokeInvite(3);
+  await settle();
+  assert.deepEqual([posts, prompts], [['/admin/invites/3/delete'], 1]);
+  gate.resolve([]); await first;
+  await context.deleteInvite(4);
+  assert.equal(posts.length, 2, 'the next invite is not held back');
 });

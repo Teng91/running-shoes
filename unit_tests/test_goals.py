@@ -239,3 +239,15 @@ def test_derived_yearly_goal_is_stored_returned_and_exported_at_two_decimals(db,
     assert goal_progress.goal_values(db, user.id)["yearly_km"] == 147.6
     assert build_account_export(db, user)[0]["running_goal"]["yearly_km"] == 147.6
     assert goal_progress.yearly_goal_km(0.1) == 1.2
+
+
+def test_the_years_before_the_goal_have_nothing_to_catch_up_on(db, user_with_token):
+    """SPEC-192: a goal that starts next year asks for nothing this year."""
+    user, _token = user_with_token
+    db.add(RunningGoal(user_id=user.id, start_year=2027, monthly_km=100, version=1))
+    _goal_runs(db, user, [("2026-01-03", 40)])
+    db.commit()
+    overview = goal_progress.year_goal_overview(db, user.id, 2026, as_of=date(2026, 4, 10))
+    assert overview["active"] is False and overview["year_state"] == "current"
+    assert overview["year_expected_km_to_date"] == 0
+    assert overview["required_weekly_km"] is None

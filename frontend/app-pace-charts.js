@@ -336,5 +336,5 @@ function paceTrendText(analysis) {
 // SPEC-105: race readiness follows the monthly charts on the monthly tab.
 registerPanel('monthly', { render: () => {
   renderPersonalBests();
-  if (typeof Chart !== 'undefined') renderPaceAnalysis();
+  renderPaceAnalysis();
 } });

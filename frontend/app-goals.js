@@ -148,7 +148,7 @@ function renderGoalOverview(goal) {
   const target = document.getElementById('goal-overview');
   const year = Number(goal.year);
   if (!goal.active) {
-    target.innerHTML = `<div class="goal-card goal-card-inactive">
+    target.innerHTML = `<div class="goal-card">
       <div class="goal-inactive-title">${year} 年不計算目標</div>
       <div class="card-sub">目標從 ${Number(goal.start_year)} 年開始計算；想追蹤這一年，請在「調整目標」把開始年份往前調。</div></div>`;
     return;

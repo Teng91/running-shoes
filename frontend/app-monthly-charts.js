@@ -60,13 +60,10 @@ registerDataHooks({
 // ====== Monthly Mileage Charts ======
 function renderMonthlyCharts() {
   populateYearSelect();
-  if (typeof Chart !== 'undefined') {
-    appCharts.dropCharts('monthlyYear', 'shoeStacked', 'yearlyTotal', 'yearOverYear');
-    renderMonthlyYearChart();
-    renderShoeStackedChart();
-    renderYearlyTotalChart();
-    renderYearOverYearChart();
-  }
+  renderMonthlyYearChart();
+  renderShoeStackedChart();
+  renderYearlyTotalChart();
+  renderYearOverYearChart();
   renderYearReview();
 }
 
@@ -369,7 +366,7 @@ async function renderYearReview() {
   ].join('');
 }
 
-// SPEC-101: the monthly tab's year selector, review and charts (charts render when Chart.js is loaded).
+// SPEC-101: the monthly tab's year selector, review and charts.
 registerPanel('monthly', { render: () => renderMonthlyCharts() });
 
 // SPEC-113: this feature's delegated UI actions; markup names them with data-click and the like.

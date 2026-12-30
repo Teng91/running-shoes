@@ -225,7 +225,7 @@ def shoe_category_status(
     active = [s for s in shoes if not s.is_retired]
     retired = [s for s in shoes if s.is_retired]
 
-    if shoe_name or shoe_id is not None:
+    if shoe_name.strip() or shoe_id is not None:
         target, error = resolve_shoe(shoes, shoe_name, shoe_id)
         if error and error["error"] == "ambiguous_shoe":
             return error

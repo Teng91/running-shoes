@@ -36,7 +36,8 @@ async function loadAgentModels() {
         option.textContent = '今日沒有可用的熱門免費工具模型';
         modelSel.appendChild(option);
       }
-      modelSel.disabled = !orProv.models.length;
+      // A report being written keeps its menu locked (SPEC-192).
+      modelSel.disabled = !orProv.models.length || modelSel.dataset.locked === 'true';
     }
   } catch (e) {
     if (e.name === 'AbortError' || !isCurrentAuthSession(session)) return;

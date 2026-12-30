@@ -140,7 +140,8 @@ def dashboard_analytics(
     ).all()
     prev_runs = db.query(models.Run).filter(
         models.Run.user_id == user_id, TRAINING_RUN,
-        models.Run.date >= prev_start, models.Run.date <= prev_end,
+        # Before a future month comes the current one, which ends today (SPEC-192).
+        models.Run.date >= prev_start, models.Run.date <= min(prev_end, as_of.isoformat()),
     ).all()
     month_metrics = _run_metrics(month_runs)
     prev_metrics = _run_metrics(prev_runs)
