@@ -1045,6 +1045,8 @@ Playwright／Chromium／WebKit 齊全、且共用總預算（570 秒，低於 60
 但依賴弱點稽核（`pip-audit`、`npm audit`）會把鎖定檔裡的套件名稱與版本送到 PyPI 與 npm registry，因此需要網路，連不上時會視為驗證失敗。
 GitHub Actions 會在 pull request 執行 `verify`，並以單一 `frontend-browser` job 依序執行完整版面矩陣、真實 CRUD E2E、PWA 升級／離線與 diagnostics 往返測試（各瀏覽器套件各自保留重跑與診斷；純後端改動只跑 E2E，純文件／Python 測試跳過）；push 到 main 時再依序快照、部署、檢查並發版（見維運手冊「[日常開發流程、自動部署與發版](docs/operations.md#日常開發流程自動部署與發版spec-048)」）；Dependabot 每月以單一 PR 合併 GitHub Actions 更新；Python 只接收安全性更新 PR，例行升級依下方 `uv pip compile --universal` 步驟手動重編鎖定檔（Dependabot 產生的鎖定檔會遺失 Windows 條件）。
 
+Coding Agent 完成你交代的工作後會開 PR；`verify` 與 `frontend-browser` 都通過就直接合併，不再另外詢問，並等 `main` 的部署、上線檢查與發版都成功才回報完成。檢查沒過就不合併；想先自己看過再合併，請在需求裡說明。
+
 本次驗證基線為 Python **1364 passed**、前端回歸測試 **433 passed**；測試數量會隨功能與修正持續增加，實際結果以 `python3 scripts/task.py verify` 與 CI 當次輸出為準。
 版面檢查涵蓋 WebKit／Chromium、亮色模式的 10 組直橫向尺寸與暗色模式的 3 組（320、768、1440 寬；暗色只換顏色、不改版面），共 26 組設定，檢查四個功能分頁與月報、三個認證表單、圖表、全部彈窗、行內編輯、停用／錯誤及空資料狀態。
 
@@ -1115,6 +1117,7 @@ Software Design Description（含 Mermaid 架構圖與拆分順序），
 - 不修改正式 shoes.db
 - 執行 python3 scripts/task.py verify
 - 如果有修改畫面版面，再執行 python3 scripts/task.py frontend-layout
+- 開 PR，必要檢查都通過後直接合併，並確認部署、上線檢查與發版成功（想先自己看過，就改成「開 PR 後先不要合併」）
 - 最後列出修改內容、測試結果與仍存在的限制
 ```
 
