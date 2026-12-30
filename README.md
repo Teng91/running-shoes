@@ -548,6 +548,7 @@ running-shoes/
 │   ├── claude_stop_hook.py # Claude Code 本機驗證與失敗回饋
 │   ├── claude_stop_hook_launcher.cjs # 跨 Windows／Unix 尋找專案 Python
 │   ├── check_architecture.py # 阻止反向依賴與重複 API route
+│   ├── architecture_frontend.py # 前端所有權、耦合、載入順序與函式長度規則
 │   ├── check_secrets.py  # 掃描 tracked files 的明確 credential 特徵
 │   ├── check_docs.py     # 核對 README 數字、命令與文件契約
 │   ├── check_version.py  # 擋下改了 App 殼層卻沿用已使用版號的修改（CI）
