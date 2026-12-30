@@ -83,11 +83,6 @@ _PROVIDER_CONFIG = {
     },
 }
 
-# There is deliberately no hard-coded model allowlist.  OpenRouter's free
-# catalog changes during the day, so stale IDs must never be presented as if
-# they were still usable.
-MODELS: dict[str, list[dict[str, str]]] = {"openrouter": []}
-
 # 動態模型快取
 _MODELS_CACHE: dict[str, list[dict[str, str]]] = {}
 _MODELS_CACHE_META: dict[str, float] = {}  # provider -> cached_at
@@ -287,12 +282,16 @@ def _fresh_models(provider: LLMProvider, force: bool) -> list[dict[str, str]] | 
 
 
 def _fallback_models(provider: LLMProvider) -> list[dict[str, str]]:
-    """The last verified catalog within its stale grace, else the empty static list."""
+    """The last verified catalog within its stale grace, else an empty list.
+
+    There is deliberately no hard-coded model allowlist: OpenRouter's free
+    catalog changes during the day, so stale IDs must never be presented.
+    """
     cached = _MODELS_CACHE.get(provider.value)
     cached_at = _MODELS_CACHE_META.get(provider.value, 0)
     if cached is not None and (time.time() - cached_at) <= _MODELS_CACHE_MAX_STALE:
         return cached
-    return MODELS.get(provider.value, [])
+    return []
 
 
 def resolve_allowed_model(provider: LLMProvider, requested_model: str | None) -> str:
@@ -316,22 +315,18 @@ def resolve_allowed_model(provider: LLMProvider, requested_model: str | None) ->
 
 
 def list_providers(force: bool = False) -> list[dict[str, Any]]:
-    """回傳前端下拉要用的 provider/model 清單，並標註 key 是否已設定。
+    """回傳前端下拉要用的 provider/model 清單。
 
     force=True 時強制重新抓取 OpenRouter API（忽略快取）。
     """
-    out = []
-    for provider, cfg in _PROVIDER_CONFIG.items():
-        has_key = bool(current_config().api_key)
-        models = _get_models(provider, force=force) if has_key else MODELS.get(provider.value, [])
-        out.append({
+    has_key = bool(current_config().api_key)
+    return [
+        {
             "id": provider.value,
-            "label": provider.value,
-            "key_env": cfg["key_label"],
-            "configured": has_key,
-            "models": models,
-        })
-    return out
+            "models": _get_models(provider, force=force) if has_key else [],
+        }
+        for provider in _PROVIDER_CONFIG
+    ]
 
 
 def _build_client(provider: LLMProvider) -> "OpenAI":

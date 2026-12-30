@@ -39,7 +39,7 @@ MAX_QUALITY_SHARE = 0.4
 RUN_ZONES = {"long": "easy", "event": "race"}
 
 
-def _whole_km(value: float) -> int:
+def whole_km(value: float) -> int:
     return int(round_metric(value, 0))
 
 
@@ -96,7 +96,7 @@ def _quality_tenths(week: dict, kinds: int, distance: float) -> int:
     # The 40% share is rounded down to whole kilometres, like the fifth of the week.
     share = int(week["km"] * MAX_QUALITY_SHARE / kinds) * 10
     cap = min(long, _tenths(distance), share, rest // kinds)
-    quality = min(cap, max(MIN_QUALITY_KM * 10, _tenths(_whole_km(week["km"] * QUALITY_SHARE))))
+    quality = min(cap, max(MIN_QUALITY_KM * 10, _tenths(whole_km(week["km"] * QUALITY_SHARE))))
     easy = rest - quality * kinds
     if 0 < easy < MIN_EASY_KM * 10:
         quality -= -(-(MIN_EASY_KM * 10 - easy) // kinds)

@@ -363,9 +363,8 @@ def test_execute_tool_dispatches_all_argument_shapes(monkeypatch):
     assert agent._execute_tool("web_search", {"query": "跑鞋"}, None, 7) == "search:跑鞋"
     unknown = json.loads(agent._execute_tool("missing", {}, None, 7))
     assert unknown["ok"] is False and unknown["status"] == "unknown_tool"
-    assert "缺少使用者資料庫上下文" in agent._execute_tool(
-        "shoe_summary", {}, None, 7
-    )
+    missing_db = json.loads(agent._execute_tool("shoe_summary", {}, None, 7))
+    assert missing_db["ok"] is False and missing_db["status"] == "missing_database_context"
 
     nearing = MagicMock(return_value="near")
     compare = MagicMock(return_value="compare")
@@ -796,7 +795,8 @@ def test_three_failed_web_searches_add_convergence_instruction(monkeypatch):
         return iter(next(responses))
 
     monkeypatch.setattr(llm, "call_llm_stream", fake_model)
-    monkeypatch.setattr(agent, "run_web_search", MagicMock(return_value="（搜尋暫時失敗）"))
+    failed_search = json.dumps({"tool": "web_search", "ok": False, "status": "request_failed"})
+    monkeypatch.setattr(agent, "run_web_search", MagicMock(return_value=failed_search))
 
     events = _events(agent.run_agent_stream("推薦新鞋", model="openrouter/free"))
 

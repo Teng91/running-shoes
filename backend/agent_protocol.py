@@ -4,8 +4,6 @@ import json
 import re
 from typing import Any
 
-from backend.tools.search_tool import is_failure
-
 
 def sse(event: dict) -> str:
     return f"data: {json.dumps(event, ensure_ascii=False)}\n\n"
@@ -96,16 +94,10 @@ def tool_done_event(name: str, output: str) -> str:
     try:
         payload = json.loads(output)
     except (TypeError, json.JSONDecodeError):
-        payload = None
-    structured_failure = isinstance(payload, dict) and payload.get("ok") is False
-    if name != "web_search" and not structured_failure:
         return sse(event)
-    if name == "web_search" and not is_failure(output):
+    if not isinstance(payload, dict) or payload.get("ok") is not False:
         return sse(event)
     event["ok"] = False
-    if not isinstance(payload, dict):
-        event.update({"status": "request_failed", "message": "搜尋服務暫時無法使用"})
-        return sse(event)
     error_code = str(payload.get("error") or "")
     if payload.get("status"):
         status = str(payload["status"])

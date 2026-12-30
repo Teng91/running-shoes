@@ -7,6 +7,7 @@
 
 ### Changed
 - **補齊 read model 跨帳號篩選回歸測試**（TENG-98、#318）：新增 `unit_tests/test_read_model_isolation.py`，以雙帳號對照驗證首頁上月與近 7 天統計、年度回顧購鞋統計與最佳週跑量、比賽當天跑步建議與 Strava 匯入跑鞋建議六處 `user_id` 篩選不被其他帳號資料影響。只新增測試，App 不變。
+- 清理 AI 工具、模型清單與 read model 中的舊格式相容分支、重複欄位、空 `MODELS` 常數與重複函式（TENG-97、#317）。
 
 ## [5.8.8] - 2026-12-30
 

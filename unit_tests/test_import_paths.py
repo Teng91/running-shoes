@@ -14,21 +14,17 @@ from backend import llm
 def test_llm_does_not_inject_stale_or_model_env_defaults():
     original = os.environ.get("OR_MODEL")
     try:
-        os.environ["OR_MODEL"] = "vendor/custom:free"
-        importlib.reload(llm)
-        assert llm.MODELS["openrouter"] == []
-
-        os.environ["OR_MODEL"] = "nvidia/nemotron-3-ultra-550b-a55b:free"
-        importlib.reload(llm)
-        assert llm.MODELS["openrouter"] == []
-
-        os.environ["OR_MODEL"] = "openrouter/free"
-        importlib.reload(llm)
-        assert all(model["id"] != "openrouter/free" for model in llm.MODELS["openrouter"])
-
-        os.environ["OR_MODEL"] = "openai/paid-model"
-        importlib.reload(llm)
-        assert all(model["id"] != "openai/paid-model" for model in llm.MODELS["openrouter"])
+        for env_value in (
+            "vendor/custom:free",
+            "nvidia/nemotron-3-ultra-550b-a55b:free",
+            "openrouter/free",
+            "openai/paid-model",
+        ):
+            os.environ["OR_MODEL"] = env_value
+            importlib.reload(llm)
+            assert not hasattr(llm, "MODELS")
+            assert llm.current_config().default_model is None
+            assert llm.list_providers() == [{"id": "openrouter", "models": []}]
     finally:
         if original is None:
             os.environ.pop("OR_MODEL", None)
