@@ -710,6 +710,7 @@ flowchart LR
 - **限流**：`rate_limits.consume()` 把同一請求的所有視窗放在一個交易，滿了就整筆回滾；限額來自 `app.state.settings`，不再保留記憶體桶。SPEC-071 再加上 AI 的每帳號與全站 24 小時視窗，限流桶保留 24 小時。限流使用 `create_rate_limit_engine()` 另建的 5 條連線，不和請求 session 共用連線池：請求常在 session 還占著連線時計數，共用時足夠多的同時請求會互相等待（TENG-87）。請求也不得再向自己 session 的連線池取第二條；`services/accounts.py` 在 bcrypt 前先歸還連線。
 - **稽核 trigger**：每次啟動依目前欄位重建，避免舊欄位清單使快照不完整或使寫入失敗。
 - **Strava**：`strava_import.parse_activity_dates()` 把 UTC 時間戳轉為帳號時區的日期（SPEC-147，路由以 `clock.zone_for(current_user)` 傳入）。`date_corrections()` 只修正仍停在舊 UTC 日期的既有活動（只對 `Asia/Taipei` 帳號），`services/strava_imports.py` 在匯入交易中移動日期與月跑量。
+- **v5.8.12**：課表預設週數說明上限修正（TENG-104、#326）。`runtime/race-plan-view.mjs` 以與後端一致的 `MIN_PLAN_WEEKS`／`MAX_PLAN_WEEKS`（4～24）決定是否附上「例如從本週開始的 N 週」，超過 24 週或與預設週數相同時略過範例。模組邊界與依賴方向不變。
 - **v5.8.11**：還原跑步草稿時等待鞋款選單（TENG-103）。`app-workspace.js` 不再直接讀寫 `#run-shoe`；`app-runs.js` 的表單 adapter 把選單還沒列出的鞋款記在 `dataset.pendingShoe`，由 `populateRunShoeSelects()` 在鞋款出現後選回。adapter 新增選用的 `capture(values)`，等待期間儲存的草稿也保留鞋款。
 - **v5.8.10**：跑鞋儲存的版本接續略過中間被拒絕的儲存（TENG-102）。
 - **v5.8.9**：檢查找出的錯誤修正與模組拆分（SPEC-193）。

@@ -306,6 +306,26 @@ test('SPEC-127 the plan view module lays out a plan without the DOM and a stale 
   assert.equal(nodes['race-plan-table'].innerHTML, 'kept', 'a superseded request leaves the plan alone');
 });
 
+test('TENG-104 default-length plan note omits the from-this-week example when the race is over 24 weeks away', () => {
+  const format = { esc, paceClock: () => '6:26', zoneColor: () => 'red', zoneRangeText: () => '5:31–5:56',
+    raceShortDate: iso => iso.slice(5), raceDistanceName: km => (Number(km) >= 40 ? '全馬' : '半馬') };
+  const marathon = weeksUntil => racePlanModule.racePlanView({
+    ...race,
+    goal: { ...goal, distance_km: 42.195 },
+    plan: { ...plan, weeks_chosen: false, default_weeks: 16, weeks_total: 16, weeks_until_race: weeksUntil },
+  }, format).note;
+
+  for (const far of [25, 30]) {
+    const note = marathon(far);
+    assert.match(note, /課表週數沿用全馬預設的 16 週；按「調整比賽」可以改成 4～24 週。/);
+    assert.doesNotMatch(note, /例如從本週開始/);
+    assert.doesNotMatch(note, new RegExp(`${far} 週`));
+  }
+  assert.match(marathon(24), /課表週數沿用全馬預設的 16 週；按「調整比賽」可以改成 4～24 週，例如從本週開始的 24 週。/);
+  assert.doesNotMatch(marathon(16), /例如從本週開始/, 'a race already matching default_weeks needs no redundant example');
+  assert.match(marathon(3), /按「調整比賽」可以改成 4～24 週，例如從本週開始的 4 週。/);
+});
+
 test('SPEC-132 the plan module is imported while the page loads and retried after a failed load', async () => {
   // Every other native module is imported at startup; the plan view must not wait for a later deployment.
   // SPEC-172: one loader serves the goal's plan and a finished race's plan.
