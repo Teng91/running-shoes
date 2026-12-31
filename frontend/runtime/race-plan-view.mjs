@@ -4,6 +4,9 @@
 
 export const RACE_PLAN_PHASES = Object.freeze({ build: '累積', recovery: '恢復週', peak: '高峰', taper: '減量', race: '比賽週' });
 const RACE_PLAN_STATUS = Object.freeze({ done: '達成', partial: '部分完成', missed: '未達', current: '本週', upcoming: '' });
+// Mirrors backend/read_models/race_plan.{MIN,MAX}_PLAN_WEEKS (checked by unit_tests/test_race_plan.py).
+const MIN_PLAN_WEEKS = 4;
+const MAX_PLAN_WEEKS = 24;
 
 const phaseName = phase => RACE_PLAN_PHASES[phase] || phase;
 
@@ -133,7 +136,11 @@ function noteText(race, format) {
   parts.push(`起點是 ${date(plan.baseline_start)}–${date(plan.baseline_end)} 平均每週 ${Number(plan.baseline_km).toFixed(1)} km${floor}，每週最多加 10%，每 4 週一次恢復週，最後減量進入比賽週。`);
   parts.push(scheduleText(plan, format.paceClock(easy?.min_pace)));
   if (!plan.weeks_chosen && !plan.race_over) {
-    parts.push(`課表週數沿用${format.raceDistanceName(race.goal.distance_km)}預設的 ${plan.default_weeks} 週；按「調整比賽」可以改成 4～24 週，例如從本週開始的 ${Math.max(4, plan.weeks_until_race)} 週。`);
+    const fromNow = Number.isFinite(plan.weeks_until_race) && plan.weeks_until_race <= MAX_PLAN_WEEKS
+      ? Math.max(MIN_PLAN_WEEKS, plan.weeks_until_race) : null;
+    const example = fromNow !== null && fromNow !== plan.default_weeks ? `，例如從本週開始的 ${fromNow} 週` : '';
+    parts.push(`課表週數沿用${format.raceDistanceName(race.goal.distance_km)}預設的 ${plan.default_weeks} 週；`
+      + `按「調整比賽」可以改成 ${MIN_PLAN_WEEKS}～${MAX_PLAN_WEEKS} 週${example}。`);
   }
   const adjusted = plan.weeks.filter(week => week.adjusted).pop();
   if (adjusted) {

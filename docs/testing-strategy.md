@@ -565,7 +565,7 @@ SPEC-032：合成資料驗證歷史筆數上限（v4.7.3 起 10,000／10,001）�
 
 ## SPEC-127 訓練課表排版移到 native module
 
-[規格與具名案例](specs/127-race-plan-view-module.md) 直接匯入 `runtime/race-plan-view.mjs`，確認沒有課表時回傳 null、日期等格式由注入的函式決定、模組不使用 DOM 或網路，且過期的請求不寫入畫面；既有 SPEC-119～124 的前端測試改由同一個模組排版，文字完全不變。
+[規格與具名案例](specs/127-race-plan-view-module.md) 直接匯入 `runtime/race-plan-view.mjs`，確認沒有課表時回傳 null、日期等格式由注入的函式決定、模組不使用 DOM 或網路，且過期的請求不寫入畫面；既有 SPEC-119～124 的前端測試改由同一個模組排版，文字完全不變。TENG-104 補上 `weeks_chosen: false` 且 `weeks_until_race` 為 25、30、24、16、3 週的邊界案例，並於 `test_race_plan.py` 核對 `race-plan-view.mjs` 的週數上下限與後端一致。
 
 ## SPEC-126 帳號備份包含目標賽事
 

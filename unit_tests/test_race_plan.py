@@ -471,12 +471,15 @@ def test_a_week_is_split_into_runs_without_the_plan_or_the_database():
 def test_the_race_form_mirrors_the_default_plan_lengths():
     """SPEC-172: the form's blank plan length and its limits are the backend's."""
     form = Path("frontend/app-race-goal.js").read_text(encoding="utf-8")
+    view = Path("frontend/runtime/race-plan-view.mjs").read_text(encoding="utf-8")
     defaults = ", ".join(
         f"[{'Infinity' if limit == float('inf') else limit}, {profile.weeks}]" for limit, profile in PROFILES
     )
     assert f"const RACE_PLAN_DEFAULT_WEEKS = [{defaults}];" in form
     assert f"const RACE_PLAN_MIN_WEEKS = {MIN_PLAN_WEEKS};" in form
     assert f"const RACE_PLAN_MAX_WEEKS = {MAX_PLAN_WEEKS};" in form
+    assert f"const MIN_PLAN_WEEKS = {MIN_PLAN_WEEKS};" in view
+    assert f"const MAX_PLAN_WEEKS = {MAX_PLAN_WEEKS};" in view
 
 
 def test_quality_runs_give_way_so_easy_runs_stay_under_a_short_long_run():
