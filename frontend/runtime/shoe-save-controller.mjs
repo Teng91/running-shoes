@@ -1,3 +1,9 @@
+// The nearest save that went through; one that was refused, or is not answered yet, has no `to`.
+function lastSaved(entry) {
+  while (entry && !entry.to) entry = entry.earlier;
+  return entry;
+}
+
 // SPEC-187, SPEC-188: the last save of each shoe, by ID, with the versions it leads from and to. What is
 // opened next may still show the shoe as it was before that save, or before the reload after it.
 export function createShoeSaveController({ save }) {
@@ -8,8 +14,10 @@ export function createShoeSaveController({ save }) {
     const earlier = saves.get(shoe.id);
     const current = { earlier, from: shoe.version, to: null };
     const send = version => {
-      // Saves that follow each other with no change from elsewhere in between count as one.
-      current.from = earlier?.to === version ? earlier.from : version;
+      // Saves that follow each other with no change from elsewhere in between count as one, also when
+      // refused saves came between them.
+      const previous = lastSaved(earlier);
+      current.from = previous?.to === version ? previous.from : version;
       return save(shoe, changes, version);
     };
     current.done = (ready ? ready.then(send) : send(shoe.version)).then(saved => {
