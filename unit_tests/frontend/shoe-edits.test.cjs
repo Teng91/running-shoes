@@ -198,6 +198,36 @@ test('SPEC-188 a refused save in between does not hide the save before it', asyn
   assert.deepEqual([state.server.expected_mileage, state.server.mileage, state.server.price, state.alerts.length], [700, 50, 900, 1]);
 });
 
+test('TENG-102 after refused saves in between, a cell or a form opened from the old row continues from the last save', async () => {
+  for (const kind of ['cell', 'form']) for (const refusals of [1, 2]) {
+    const { state } = shoeEdits(), row = { ...state.server };
+    const change = async (field, value) => { void state.edit(field, value, row); await flush(); await state.respond(); };
+    await change('expected_mileage', 700);
+    for (let i = 0; i < refusals; i++) { state.refuse = true; await change('mileage', 1); }
+    await change('price', 900);
+    if (kind === 'cell') await change('mileage', 60);
+    else {
+      const modal = state.open(row, { 'f-size': 'US 9' }); await flush();
+      assert.deepEqual([state.nodes['f-price'].value, modal.context.shoe.version], [900, 5], 'the form shows the last save');
+      const saving = modal.submit(); await flush(); await state.respond(); await saving;
+    }
+    assert.deepEqual(state.writes.map(write => write.expected_version), [3, ...Array(refusals).fill(4), 4, 5], `${kind}, ${refusals} refused`);
+    assert.deepEqual([state.server.version, state.alerts.length], [6, refusals], `${kind}: only the refused saves are reported`);
+  }
+});
+
+test('TENG-102 a change from elsewhere between the saves still stops an edit from the old row', async () => {
+  const { state } = shoeEdits(), row = { ...state.server };
+  void state.edit('expected_mileage', 700, row); await flush(); await state.respond();
+  state.refuse = true;
+  void state.edit('mileage', 1, row); await flush(); await state.respond();
+  Object.assign(state.server, { version: 5, size: 'US 8' }); // another device
+  void state.edit('price', 900); await flush(); await state.respond(); // from the reloaded row
+  void state.edit('mileage', 60, row); await flush(); await state.respond();
+  assert.deepEqual(state.writes.map(write => write.expected_version), [3, 4, 5, 3]);
+  assert.deepEqual([state.server.mileage, state.server.version, state.alerts.length], [50, 6, 2]);
+});
+
 test('SPEC-188 closing the form while it waits sends nothing, and a failed reload keeps the shown version', async () => {
   const closed = shoeEdits(), row = { ...closed.state.server };
   closed.state.reload(); await flush();

@@ -710,6 +710,7 @@ flowchart LR
 - **限流**：`rate_limits.consume()` 把同一請求的所有視窗放在一個交易，滿了就整筆回滾；限額來自 `app.state.settings`，不再保留記憶體桶。SPEC-071 再加上 AI 的每帳號與全站 24 小時視窗，限流桶保留 24 小時。限流使用 `create_rate_limit_engine()` 另建的 5 條連線，不和請求 session 共用連線池：請求常在 session 還占著連線時計數，共用時足夠多的同時請求會互相等待（TENG-87）。請求也不得再向自己 session 的連線池取第二條；`services/accounts.py` 在 bcrypt 前先歸還連線。
 - **稽核 trigger**：每次啟動依目前欄位重建，避免舊欄位清單使快照不完整或使寫入失敗。
 - **Strava**：`strava_import.parse_activity_dates()` 把 UTC 時間戳轉為帳號時區的日期（SPEC-147，路由以 `clock.zone_for(current_user)` 傳入）。`date_corrections()` 只修正仍停在舊 UTC 日期的既有活動（只對 `Asia/Taipei` 帳號），`services/strava_imports.py` 在匯入交易中移動日期與月跑量。
+- **v5.8.10**：跑鞋儲存的版本接續略過中間被拒絕的儲存（TENG-102）。
 - **v5.8.9**：檢查找出的錯誤修正與模組拆分（SPEC-193）。
   - 後端：`schemas.py` 與 `llm.py` 成為相容入口，內容在 `schema_*.py`、`llm_protocol.py`、`llm_stream.py`；`errors.py`、`fingerprints.py`、`retention.py` 移到 `backend/` 根目錄，純規則與 `backup_contract.py` 不再依賴 services；Strava 的預覽與匯入流程移入 `services/strava_imports.py`；`operations.legacy_operation()` 在查過回執後才讀取目前版本。
   - 前端：`appSession`、`appAuth`、`appWorkspace`、`appBoot`、`appResources`、`appDates`、`appAccount` 是凍結的命名空間，`register*()` 一律經 `appFeatures`，跨檔名稱 70 → 31。啟動工作以 `appBoot.registerBootTask()` 登記，由 `app.js` 依順序執行；載入時不得使用還沒準備好的表單或資源模組，`page-boot.test.cjs` 以真實順序檢查。`app-admin.js`、`app-account-security.js` 由 `app-account.js` 分出，`runtime/shoe-save-controller.mjs` 由 `app-shoes.js` 分出；跑步草稿改由 `app-runs.js` 登記。
