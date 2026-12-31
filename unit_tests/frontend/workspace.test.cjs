@@ -284,7 +284,7 @@ test('SPEC-193 a restore that ends after the sign-out redraws nothing for the ne
 
 function workspaceSyncContext() {
   let session = {}, reset, flushes = 0, loads = 0;
-  const makeElement = () => ({ disabled: false, textContent: '', children: [], classList: { remove() {} },
+  const makeElement = () => ({ disabled: false, textContent: '', dataset: {}, children: [], classList: { remove() {} },
     append(child) { this.children.push(child); }, replaceChildren() { this.children = []; }, setAttribute() {} });
   const elements = new Proxy({}, { get: (rows, id) => rows[id] ||= makeElement() });
   const controller = { account: 'synthetic-A', flush: async () => { flushes++; return { synced: 0 }; }, read: async () => [] };
@@ -1556,4 +1556,126 @@ test('SPEC-192 a restore gets the time a 10 MB file needs', () => {
   const source = fs.readFileSync('frontend/app-account-restore.js', 'utf8');
   assert.match(source, /preview: [^\n]*\{ timeoutMs: appApi\.TRANSFER_TIMEOUT_MS \}\),/);
   assert.match(source, /apply: [^\n]*timeoutMs: appApi\.TRANSFER_TIMEOUT_MS \}\),/);
+});
+
+// A <select> as a browser keeps it: only a listed option can be its value, and new options select
+// the first one.
+function browserSelect() {
+  let options = [], value = '';
+  const parse = html => [...html.matchAll(/<option value="([^"]*)"/g)].map(match => match[1]);
+  return { dataset: {}, html: '',
+    get value() { return value; }, set value(next) { value = options.includes(String(next)) ? String(next) : ''; },
+    get innerHTML() { return this.html; }, set innerHTML(html) { this.html = html; options = parse(html); value = options[0] ?? ''; },
+    insertAdjacentHTML(position, html) { assert.equal(position, 'afterbegin'); this.html = html + this.html; options = [...parse(html), ...options]; value = options[0]; },
+  };
+}
+
+// TENG-103: an account opens with a run draft (shoe 42) while the real shell owns presses and panels.
+async function draftShoePage({ cached = null, panel = 'runs', shoe = '42' } = {}) {
+  const { createWorkspaceController } = await import('../../frontend/runtime/workspace-controller.mjs');
+  const { context, elements, storage } = await workspaceBridgeFixture(async () => {});
+  const account = 'https://example.test|aid:aid-A', listeners = {}, timers = new Map();
+  const page = { panel }, select = elements['run-shoe'] = browserSelect();
+  elements['edit-run-shoe'] = browserSelect();
+  const put = (kind, name, value) => storage.update([account, kind, name], () => ({ key: [account, kind, name], value }));
+  if (cached) await put('resource', 'shoes', cached);
+  await put('drafts', 'forms', { runDraftId: 'draft-9', forms: { run: { 'run-km': '12.5', 'run-activity': 'trail', 'run-shoe': shoe } } });
+  context.coreData = { shoes: [], retiredShoes: [] };
+  context.window.addEventListener = (type, listener) => { listeners[type] = listener; };
+  context.document.querySelector = () => ({ dataset: { panel: page.panel } });
+  Object.assign(context, { currentTheme: 'dark', appCalendar: { localDateISO: () => '2026-12-31' }, updateRunFormHints() {}, updateRunDateWarning() {},
+    lastActivityTypeForShoe: () => 'road', runController: { state: { rows: [] } },
+    setTimeout: job => { timers.set(timers.size + 1, job); return timers.size; }, clearTimeout: id => timers.delete(id),
+    appFeatures: { panelHooksFor: name => (name === 'runs' ? [{ render: () => context.populateRunShoeSelects() }] : []), notifyDataHooks() {} },
+    appResources: { applyCoreResource: (name, value) => { if (name === 'shoes') context.coreData = { shoes: value, retiredShoes: [] }; } } });
+  const shell = fs.readFileSync('frontend/app-core.js', 'utf8');
+  vm.runInContext('let panelRevision = 0; const renderedPanels = new Map();\n'
+    + shell.slice(shell.indexOf('const PRESS_LIMIT_MS'), shell.indexOf('function invalidatePanels('))
+    + ['invalidatePanels', 'refreshPanels', 'renderActivePanel', 'allRunShoes', 'populateRunShoeSelects', 'onRunShoeChange'].map(extract).join('\n'), context);
+  context.appShell = { refreshPanels: context.refreshPanels, refreshCoreData: async () => {} };
+  context._controller = createWorkspaceController({ storage, send: async () => {}, clock: () => 1000, newKey: () => 'key',
+    session: { capture: () => context.captureAuthSession(), current: value => context.isCurrentAuthSession(value) } });
+  vm.runInContext('localWorkspace.controller = _controller;', context);
+  return { context, elements, select, press: type => listeners[type]({ pointerType: 'touch' }),
+    release() { const due = [...timers.values()]; timers.clear(); due.forEach(job => job()); },
+    async open() { await context.activateLocalWorkspace(); assert.equal(vm.runInContext('localWorkspace.error', context), ''); },
+    show(name) { page.panel = name; context.renderActivePanel(); },
+    arrive(shoes) { context.coreData = { shoes, retiredShoes: [] }; context.refreshPanels('shoes'); },
+    async savedShoe() { context.persistWorkspaceDrafts(); return (await context._controller.read('drafts'))[0].value.forms.run['run-shoe']; },
+  };
+}
+const SHOES = [{ id: 7, name: 'Other' }, { id: 42, name: 'Draft' }];
+const DELETED = /原鞋款已刪除，請重新選擇/;
+function assertDraftShoe({ select, elements }) {
+  assert.equal(select.value, '42');
+  assert.doesNotMatch(select.innerHTML, DELETED);
+  assert.deepEqual({ ...select.dataset }, {}, 'nothing stays pending or marked');
+  assert.equal(elements['run-activity'].value, 'trail', 'the draft keeps its own type');
+}
+
+test('TENG-103 a draft restored while a press holds the redraw keeps its shoe', async () => {
+  const page = await draftShoePage({ cached: SHOES });
+  page.press('pointerdown'); page.press('pointerup');
+  await page.open();
+  assert.equal(page.select.value, '', 'the menu is not drawn yet');
+  assert.equal(page.select.dataset.requiresSelection, undefined);
+  page.release();
+  assertDraftShoe(page);
+});
+
+test('TENG-103 a draft restored behind another tab keeps its shoe', async () => {
+  const page = await draftShoePage({ cached: SHOES, panel: 'monthly' });
+  await page.open();
+  assert.equal(page.select.value, '');
+  page.show('runs');
+  assertDraftShoe(page);
+});
+
+test('TENG-103 a draft restored before any shoe is loaded keeps its shoe, also when saved again meanwhile', async () => {
+  const page = await draftShoePage();
+  page.show('runs'); // the menu says there is no shoe yet
+  await page.open();
+  page.context.refreshPanels('goal');
+  assert.match(page.select.innerHTML, /請先新增跑鞋/);
+  assert.doesNotMatch(page.select.innerHTML, DELETED);
+  assert.equal(await page.savedShoe(), '42', 'a draft saved while waiting does not lose the shoe');
+  page.arrive(SHOES);
+  assertDraftShoe(page);
+});
+
+test('TENG-103 a draft shoe that is really gone still asks for a choice, until a newer list has it', async () => {
+  const page = await draftShoePage({ cached: [SHOES[0]] });
+  await page.open();
+  page.arrive([SHOES[0]]);
+  assert.equal(page.select.value, '');
+  assert.match(page.select.innerHTML, DELETED);
+  assert.equal(page.select.dataset.requiresSelection, 'true');
+  page.arrive(SHOES); // the cached list was older than the shoe
+  assertDraftShoe(page);
+});
+
+test('TENG-103 the shoe the user picks, or an emptied form, replaces the pending one', async () => {
+  const picked = await draftShoePage({ cached: [SHOES[0]] });
+  await picked.open();
+  picked.select.value = '7';
+  assert.equal(await picked.savedShoe(), '7');
+  picked.context.onRunShoeChange('run');
+  picked.arrive(SHOES);
+  assert.equal(picked.select.value, '7');
+  assert.equal(picked.select.dataset.pendingShoe, undefined);
+
+  const removed = await draftShoePage({ cached: [SHOES[0]] });
+  await removed.open();
+  removed.select.value = '7';
+  removed.context.onRunShoeChange('run');
+  removed.arrive([SHOES[1]]); removed.arrive([SHOES[1]]);
+  assert.equal(removed.select.value, '', 'the picked shoe is gone: the draft one does not come back unasked');
+  assert.match(removed.select.innerHTML, DELETED);
+
+  const cleared = await draftShoePage();
+  await cleared.open();
+  assert.equal(cleared.select.dataset.pendingShoe, '42');
+  await cleared.context.clearLocalWorkspace();
+  cleared.arrive(SHOES);
+  assert.equal(cleared.select.value, '7', 'a new form starts with the first shoe');
 });

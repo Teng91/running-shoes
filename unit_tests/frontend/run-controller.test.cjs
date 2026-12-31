@@ -81,7 +81,7 @@ test('SPEC-020 native run controllers isolate state, editor snapshots and reset 
 
 test('run form defaults activity type from the selected shoe', async () => {
   // SPEC-096 AC-8: the newest loaded run of the chosen shoe sets the type; a new shoe starts as road.
-  const nodes = { 'run-shoe': { value: '' }, 'run-activity': { value: 'road' }, 'run-activity-hint': { textContent: '' },
+  const nodes = { 'run-shoe': { value: '', dataset: {} }, 'run-activity': { value: 'road' }, 'run-activity-hint': { textContent: '' },
     'run-date': { value: '2026-10-05' }, 'run-km': { value: '12' }, 'run-duration': { value: '' },
     'run-month': { value: '2026-10' }, 'run-error': {}, 'add-run-btn': {} };
   const posts = [];

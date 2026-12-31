@@ -57,7 +57,7 @@ Python 3.13 · FastAPI · SQLAlchemy · SQLite · 原生 JavaScript（不需要�
 | 項目 | 數量 |
 | --- | --- |
 | 正式版本 | 2026-06 開始，目前 v5.8；每個版本都有 tag 與 GitHub Release |
-| 自動化測試 | Python 1393 項、前端 Node 回歸 445 項、26 組版面設定（WebKit／Chromium × 亮色 10 種、暗色 3 種尺寸）、真實 CRUD E2E 與 PWA 升級／離線測試 |
+| 自動化測試 | Python 1393 項、前端 Node 回歸 450 項、26 組版面設定（WebKit／Chromium × 亮色 10 種、暗色 3 種尺寸）、真實 CRUD E2E 與 PWA 升級／離線測試 |
 | 功能規格 | 192 份 SPEC，每份含 Goals、帳號隔離、migration／rollback 與 AC 追蹤 |
 | API | 76 個端點，與 `unit_tests/api_contract.json` 及下方 API 表自動比對 |
 | 資料庫 | SQLite schema 17，每一版都有守衛的回滾腳本 |
@@ -202,7 +202,7 @@ flowchart LR
 ## 品質：測試與規格
 
 - **Python 1393 項**：API、交易與並行、migration 與回滾、備份往返、帳號隔離、Agent 規劃與工具（外部 LLM 與搜尋一律 mock），一律使用暫存或記憶體資料庫，不碰正式 `shoes.db`。
-- **前端 Node 回歸 445 項**：以 `vm` 載入實際前端程式，驗證狀態、競態、草稿、串流與圖表資料。
+- **前端 Node 回歸 450 項**：以 `vm` 載入實際前端程式，驗證狀態、競態、草稿、串流與圖表資料。
 - **瀏覽器**：Playwright 在 WebKit 與 Chromium 跑 26 組版面設定（含幾何對齊與無溢出）、真實 FastAPI＋暫存 SQLite 的 CRUD E2E、Service Worker 升級與離線；失敗時保存截圖與 trace。
 - **修 bug 先寫重現測試**：例如 v4.17.0 的 CI 抓到新圖表檔案重複宣告全域常數，修正時同時加上掃描所有 script 的測試。
 - **文件也被測**：`docs-check` 比對 README 的測試數、工具數、API 表、目錄樹與規格的 AC 追蹤，數字對不上 CI 就失敗。
@@ -302,6 +302,7 @@ merge 到 main ─▶ 精確 tree SHA 已在 PR 全綠時跳過重複測試 → 
 | 2026-12-30 | v5.8.8 | 操作失敗時會說明原因；伺服器拒絕的新跑步留在表單；慢的網路也能還原大的備份；減量週的輕鬆跑不再比長距離還長；壽命進度到處一致（SPEC-192） |
 | 2026-12-31 | v5.8.10 | 連續修改同一雙鞋、中間有一次被拒絕時，之後仍能繼續修改（TENG-102） |
 | 2026-12-30 | v5.8.9 | 刪除的比賽立刻從清單消失；跑鞋視窗連按只送出一次；比賽日只帶入能儲存的時間；里程很大的帳號也能備份；登出後不留下前一個帳號的標題（SPEC-193） |
+| 2026-12-31 | v5.8.11 | 跑鞋清單較晚載入時，填到一半的跑步仍保留已選的鞋款，不再誤顯示「原鞋款已刪除」（TENG-103） |
 
 ---
 
@@ -1064,7 +1065,7 @@ GitHub Actions 會在 pull request 執行 `verify`，並以單一 `frontend-brow
 
 Coding Agent 完成你交代的工作後會開 PR；`verify` 與 `frontend-browser` 都通過就直接合併，不再另外詢問，並等 `main` 的部署、上線檢查與發版都成功才回報完成。檢查沒過就不合併；想先自己看過再合併，請在需求裡說明。
 
-本次驗證基線為 Python **1393 passed**、前端回歸測試 **445 passed**；測試數量會隨功能與修正持續增加，實際結果以 `python3 scripts/task.py verify` 與 CI 當次輸出為準。
+本次驗證基線為 Python **1393 passed**、前端回歸測試 **450 passed**；測試數量會隨功能與修正持續增加，實際結果以 `python3 scripts/task.py verify` 與 CI 當次輸出為準。
 版面檢查涵蓋 WebKit／Chromium、亮色模式的 10 組直橫向尺寸與暗色模式的 3 組（320、768、1440 寬；暗色只換顏色、不改版面），共 26 組設定，檢查四個功能分頁與月報、三個認證表單、圖表、全部彈窗、行內編輯、停用／錯誤及空資料狀態。
 
 主要表單、工具列與彈窗操作統一為 44px 控制項；桌面表格內的緊湊操作為 36px，手機至少 44px。
