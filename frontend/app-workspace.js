@@ -10,7 +10,8 @@ const workspaceModalViews = [];
 const workspaceModalClosers = [];
 let workspaceForegroundSyncTimer = null;
 
-// adapter: { isDraft(values) whether the values are worth keeping, restore(id, value), reset() }.
+// adapter: { isDraft(values) whether the values are worth keeping, restore(id, value), reset(),
+// capture(values) optionally adds what the fields cannot show yet }.
 function registerWorkspaceForm(name, ids, adapter) {
   workspaceForms[name] = ids;
   workspaceFormAdapters[name] = adapter;
@@ -125,8 +126,6 @@ function activateLocalWorkspace() {
             }
           }
         }
-        const select = document.getElementById('run-shoe');
-        if (draft.forms?.run?.['run-shoe'] && !select.value) select.dataset.requiresSelection = 'true';
         if (draft.forms?.run) workspaceRuns?.formRestored();
         // Monthly record editing was removed in SPEC-039; drafts saved by older versions are dropped.
         const editors = Object.entries(draft.editors || {}).filter(([, editor]) => editor.kind !== 'monthly');
@@ -213,7 +212,8 @@ function persistWorkspaceDrafts(event = null) {
   for (const [name, adapter] of Object.entries(workspaceFormAdapters)) {
     // A run already in the queue is no longer a draft, although its fields are cleared only later.
     if (name === 'run' && localWorkspace.runDraftId === localWorkspace.consumedRunDraftId) continue;
-    const values = appForms.readForm(workspaceForms[name]);
+    const shown = appForms.readForm(workspaceForms[name]);
+    const values = adapter.capture?.(shown) ?? shown;
     if (adapter.isDraft(values)) forms[name] = values;
   }
   const editor = captureWorkspaceEditor();

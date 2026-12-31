@@ -10,10 +10,21 @@ async function initializeRunFeature() {
     newKey: appApi.newOperationKey,
   });
 }
+// TENG-103: a draft can come back before the menu lists its shoe: the redraw waits for a press or for
+// the runs tab, or the shoes are not loaded yet. The shoe then stays on the menu as pendingShoe, and
+// populateRunShoeSelects() selects it once it is listed.
 appWorkspace.registerWorkspaceForm('run', ['run-date', 'run-km', 'run-activity', 'run-duration', 'run-shoe'], {
   isDraft: values => Boolean(values['run-km']),
-  restore: (id, value) => { document.getElementById(id).value = value; },
+  capture: values => ({ ...values, 'run-shoe': values['run-shoe'] || document.getElementById('run-shoe').dataset.pendingShoe || '' }),
+  restore: (id, value) => {
+    const field = document.getElementById(id);
+    field.value = value;
+    if (id !== 'run-shoe') return;
+    if (field.value === value) delete field.dataset.pendingShoe;
+    else field.dataset.pendingShoe = value;
+  },
   reset: () => {
+    delete document.getElementById('run-shoe').dataset.pendingShoe;
     document.getElementById('run-km').value = '';
     document.getElementById('run-duration').value = '';
     updateRunFormHints('run'); // the pace preview follows the emptied fields (SPEC-172)
@@ -35,6 +46,7 @@ appFeatures.registerFeatureReset('run-editor', () => {
   const select = document.getElementById('run-shoe');
   select.value = '';
   delete select.dataset.requiresSelection;
+  delete select.dataset.pendingShoe;
   updateRunFormHints('run');
 });
 
@@ -131,7 +143,9 @@ function updateRunFormHints(prefix) {
 
 function onRunShoeChange(prefix) {
   if (prefix === 'run') {
-    const shoeId = parseInt(document.getElementById('run-shoe').value, 10);
+    const select = document.getElementById('run-shoe');
+    delete select.dataset.pendingShoe; // the user's own choice replaces the draft's
+    const shoeId = parseInt(select.value, 10);
     if (shoeId) document.getElementById('run-activity').value = lastActivityTypeForShoe(shoeId, runController.state.rows);
   }
   updateRunFormHints(prefix);
@@ -146,12 +160,16 @@ function populateRunShoeSelects(selectedId = null) {
     const select = document.getElementById(id);
     if (!select) return;
     const previous = id === 'edit-run-shoe' && selectedId !== null
-      ? selectedId : parseInt(select.value, 10);
+      ? selectedId : parseInt(select.value || select.dataset.pendingShoe, 10);
+    // Without any shoe the draft's one is not known to be deleted: they may still be loading.
+    const waiting = !shoeList.length && !select.value && Boolean(select.dataset.pendingShoe);
     const requiresSelection = select.dataset.requiresSelection === 'true';
     select.innerHTML = options || '<option value="">請先新增跑鞋</option>';
+    if (waiting) return;
     if (previous && shoeList.some(shoe => shoe.id === previous)) {
       select.value = String(previous);
       delete select.dataset.requiresSelection;
+      delete select.dataset.pendingShoe;
     } else if (id === 'edit-run-shoe' || previous || requiresSelection) {
       select.dataset.requiresSelection = 'true';
       select.insertAdjacentHTML(
