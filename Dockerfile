@@ -1,6 +1,6 @@
 # SPEC-134: pinned to one image digest so every build gets the same base; Dependabot's
 # monthly docker update moves the pin (the tag keeps it readable).
-FROM python:3.13-slim@sha256:7249d5587b78209a006dc4a3b5340678f84ea729239193aa559962cd8c1fce50
+FROM python:3.14-slim@sha256:6d1ef73b35eb9aa9e2e268517bc82e2e8ec7a74dbac397b46c70b020331084d0
 WORKDIR /app
 COPY requirements.txt .
 RUN pip install --no-cache-dir --require-hashes -r requirements.txt
