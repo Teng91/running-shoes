@@ -7,7 +7,9 @@ const { spawn, spawnSync } = require('node:child_process');
 const root = path.resolve(__dirname, '..');
 const FORWARDED_SIGNALS = ['SIGTERM', 'SIGINT', 'SIGHUP'];
 const SIGNAL_EXIT_CODES = { SIGHUP: 129, SIGINT: 130, SIGTERM: 143 };
-const TERMINATE_GRACE_MS = 3000;
+// Must exceed claude_stop_hook.py's CHILD_TERMINATE_GRACE_SECONDS plus ps/reaping overhead
+// so the Python hook can escalate SIGKILL to start_new_session child trees before we SIGKILL it.
+const TERMINATE_GRACE_MS = 6000;
 
 function pythonCandidates(platform = process.platform) {
   return platform === 'win32'
@@ -128,4 +130,4 @@ function main() {
 
 if (require.main === module) main();
 
-module.exports = { commandRuns, findPython, pythonCandidates, runHook, terminateChild };
+module.exports = { TERMINATE_GRACE_MS, commandRuns, findPython, pythonCandidates, runHook, terminateChild };

@@ -51,6 +51,9 @@ BROWSER_PROBE_TIMEOUT_SECONDS = 120
 # The browser watchdog must fire first so it can reap the whole Playwright process tree (SPEC-024).
 WATCHDOG_HEADROOM_SECONDS = 30
 LAYOUT_WATCHDOG_SECONDS = CHECK_TIMEOUT_SECONDS - WATCHDOG_HEADROOM_SECONDS
+# Stay well below claude_stop_hook_launcher.cjs TERMINATE_GRACE_MS so _run_process() can
+# escalate SIGKILL to start_new_session child trees before the launcher SIGKILLs this hook.
+CHILD_TERMINATE_GRACE_SECONDS = 2
 MIN_LAYOUT_WATCHDOG_SECONDS = 60
 MIN_LAYOUT_BUDGET_SECONDS = MIN_LAYOUT_WATCHDOG_SECONDS + WATCHDOG_HEADROOM_SECONDS
 
@@ -157,7 +160,7 @@ def _run_process(
     try:
         stdout, stderr = process.communicate(timeout=timeout)
     finally:
-        stop_process_tree(process)
+        stop_process_tree(process, grace_seconds=CHILD_TERMINATE_GRACE_SECONDS)
         if process.stdout is not None:
             process.stdout.close()
         if process.stderr is not None:

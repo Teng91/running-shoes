@@ -2,6 +2,9 @@
 
 ## [Unreleased]
 
+### Fixed
+- **Stop hook 啟動器的強制終止寬限不再早於子程序樹清理**（TENG-105、#332）：`scripts/claude_stop_hook.py` 改以明確的 `CHILD_TERMINATE_GRACE_SECONDS = 2` 呼叫 `stop_process_tree()`，`scripts/claude_stop_hook_launcher.cjs` 將 `TERMINATE_GRACE_MS` 調高至 `6000` 毫秒並匯出，確保忽略 `SIGTERM` 的獨立 session 子程序與後代能由 Python hook 確實升級 `SIGKILL` 回收，不再因啟動器搶先殺掉 hook 而殘留為孤兒程序。
+
 ## [5.8.12] - 2026-12-31
 
 ### Fixed

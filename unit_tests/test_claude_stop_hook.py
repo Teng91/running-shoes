@@ -425,11 +425,80 @@ def test_launcher_forwards_stdin_stdout_and_exit_code(tmp_path):
     assert result.stderr == "warn:ok"
 
 
-@pytest.mark.skipif(os.name == "nt", reason="POSIX signal forwarding to hook child")
-def test_launcher_forwards_sigterm_and_reaps_hook_descendants(tmp_path):
+def _kill_if_alive(*pids: int) -> None:
+    sigkill = getattr(signal, "SIGKILL", None)
+    if sigkill is None:
+        return
+    for pid in pids:
+        try:
+            os.kill(pid, sigkill)
+        except (ProcessLookupError, PermissionError):
+            pass
+
+
+def _run_launcher_and_send_sigterm(
+    hook_script: Path,
+    ready_file: Path,
+    *,
+    timeout: float = 15,
+) -> int:
     node = shutil.which("node")
     if node is None:
         pytest.skip("node is not installed")
+    launcher = claude_stop_hook.ROOT / "scripts" / "claude_stop_hook_launcher.cjs"
+    runner_js = (
+        f"const launcher = require({json.dumps(str(launcher))});\n"
+        f"launcher.runHook({json.dumps(sys.executable)}, {json.dumps(str(hook_script))})"
+        ".then(code => process.exit(code));\n"
+    )
+    proc = subprocess.Popen((node, "-e", runner_js), stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+    try:
+        deadline = time.monotonic() + 10
+        while not ready_file.exists() and time.monotonic() < deadline:
+            assert proc.poll() is None, f"launcher exited early: {proc.stderr.read().decode()}"
+            time.sleep(0.02)
+        assert ready_file.exists(), "synthetic hook did not become ready"
+        proc.send_signal(signal.SIGTERM)
+        return proc.wait(timeout=timeout)
+    finally:
+        if proc.poll() is None:
+            proc.kill()
+            proc.wait(timeout=5)
+        if proc.stdout is not None:
+            proc.stdout.close()
+        if proc.stderr is not None:
+            proc.stderr.close()
+
+
+def test_launcher_terminate_grace_exceeds_hook_child_cleanup_grace(monkeypatch):
+    launcher_grace_ms = _launcher_find_python(
+        "process.stdout.write(JSON.stringify(launcher.TERMINATE_GRACE_MS));"
+    )
+    assert isinstance(launcher_grace_ms, (int, float))
+    child_grace_ms = claude_stop_hook.CHILD_TERMINATE_GRACE_SECONDS * 1000
+    assert child_grace_ms > 0
+    # Leave at least 2s of headroom for ps snapshots, SIGKILL escalation, and Python exit.
+    assert launcher_grace_ms >= child_grace_ms + 2000
+    assert launcher_grace_ms / 1000 < claude_stop_hook.HOOK_KILL_HEADROOM_SECONDS
+
+    recorded_grace: list[float] = []
+    real_stop = claude_stop_hook.stop_process_tree
+
+    def spy_stop(process: subprocess.Popen[str], *, grace_seconds: float = 3) -> None:
+        recorded_grace.append(grace_seconds)
+        real_stop(process, grace_seconds=grace_seconds)
+
+    monkeypatch.setattr(claude_stop_hook, "stop_process_tree", spy_stop)
+    returncode, _stdout, _stderr = claude_stop_hook._run_process(
+        (sys.executable, "-c", "pass"),
+        timeout=10,
+    )
+    assert returncode == 0
+    assert recorded_grace == [claude_stop_hook.CHILD_TERMINATE_GRACE_SECONDS]
+
+
+@pytest.mark.skipif(os.name == "nt", reason="POSIX signal forwarding to hook child")
+def test_launcher_forwards_sigterm_and_reaps_hook_descendants(tmp_path):
     pid_file = tmp_path / "descendant.pid"
     ready_file = tmp_path / "ready.flag"
     child_script = tmp_path / "child.py"
@@ -455,30 +524,51 @@ def test_launcher_forwards_sigterm_and_reaps_hook_descendants(tmp_path):
         f"    claude_stop_hook._run_process((sys.executable, {str(child_script)!r}), timeout=60)\n",
         encoding="utf-8",
     )
-    launcher = claude_stop_hook.ROOT / "scripts" / "claude_stop_hook_launcher.cjs"
-    runner_js = (
-        f"const launcher = require({json.dumps(str(launcher))});\n"
-        f"launcher.runHook({json.dumps(sys.executable)}, {json.dumps(str(hook_script))})"
-        ".then(code => process.exit(code));\n"
-    )
-    proc = subprocess.Popen((node, "-e", runner_js), stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+    exit_code = _run_launcher_and_send_sigterm(hook_script, ready_file)
+    descendant_pid = int(pid_file.read_text(encoding="utf-8"))
     try:
-        deadline = time.monotonic() + 10
-        while not ready_file.exists() and time.monotonic() < deadline:
-            assert proc.poll() is None, f"launcher exited early: {proc.stderr.read().decode()}"
-            time.sleep(0.02)
-        assert ready_file.exists(), "synthetic hook did not become ready"
-        descendant_pid = int(pid_file.read_text(encoding="utf-8"))
-        proc.send_signal(signal.SIGTERM)
-        exit_code = proc.wait(timeout=10)
+        assert exit_code == 143
+        assert _wait_process_dead(descendant_pid), f"descendant {descendant_pid} survived SIGTERM"
     finally:
-        if proc.poll() is None:
-            proc.kill()
-            proc.wait(timeout=5)
-        if proc.stdout is not None:
-            proc.stdout.close()
-        if proc.stderr is not None:
-            proc.stderr.close()
+        _kill_if_alive(descendant_pid)
 
-    assert exit_code == 143
-    assert _wait_process_dead(descendant_pid), f"descendant {descendant_pid} survived SIGTERM"
+
+@pytest.mark.skipif(os.name == "nt", reason="POSIX signal forwarding to SIGTERM-ignoring hook child")
+def test_launcher_forwards_sigterm_and_reaps_sigterm_ignoring_child(tmp_path):
+    child_pid_file = tmp_path / "child.pid"
+    grandchild_pid_file = tmp_path / "grandchild.pid"
+    ready_file = tmp_path / "ready.flag"
+    child_script = tmp_path / "stubborn_child.py"
+    child_script.write_text(
+        "import os, signal, subprocess, sys, time\n"
+        "from pathlib import Path\n"
+        "signal.signal(signal.SIGTERM, signal.SIG_IGN)\n"
+        "grandchild = subprocess.Popen(\n"
+        "    [sys.executable, '-c', "
+        "'import signal, time; signal.signal(signal.SIGTERM, signal.SIG_IGN); time.sleep(60)'],\n"
+        "    start_new_session=True,\n"
+        ")\n"
+        f"Path({str(child_pid_file)!r}).write_text(str(os.getpid()), encoding='utf-8')\n"
+        f"Path({str(grandchild_pid_file)!r}).write_text(str(grandchild.pid), encoding='utf-8')\n"
+        f"Path({str(ready_file)!r}).write_text('ok', encoding='utf-8')\n"
+        "time.sleep(60)\n",
+        encoding="utf-8",
+    )
+    hook_script = tmp_path / "synthetic_hook.py"
+    hook_script.write_text(
+        "import sys\n"
+        f"sys.path.insert(0, {str(claude_stop_hook.ROOT)!r})\n"
+        "from scripts import claude_stop_hook\n"
+        "with claude_stop_hook._termination_handlers():\n"
+        f"    claude_stop_hook._run_process((sys.executable, {str(child_script)!r}), timeout=60)\n",
+        encoding="utf-8",
+    )
+    exit_code = _run_launcher_and_send_sigterm(hook_script, ready_file)
+    child_pid = int(child_pid_file.read_text(encoding="utf-8"))
+    grandchild_pid = int(grandchild_pid_file.read_text(encoding="utf-8"))
+    try:
+        assert exit_code == 143
+        assert _wait_process_dead(child_pid), f"direct child {child_pid} survived SIGTERM"
+        assert _wait_process_dead(grandchild_pid), f"grandchild {grandchild_pid} survived SIGTERM"
+    finally:
+        _kill_if_alive(child_pid, grandchild_pid)
